@@ -43,6 +43,7 @@ export default function LandingIntro({ locale }: { locale: string }) {
     { href: "#meta-analysis-heading", text: english ? "AI analysis" : "Análise IA" },
     { href: "#call-analysis-heading", text: "Calls" },
     { href: "#planos", text: english ? "Pricing" : "Planos" },
+    { href: english ? "/en/relatorios" : "/pt/relatorios", text: english ? "Reports" : "Relatórios" },
   ];
 
   useEffect(() => {

@@ -47,6 +47,14 @@ def apply(path):
         tag = soup.new_tag(name, attrs=attrs)
         anchor.insert_after(tag)
         anchor = tag
+    locale = 'en' if en else 'pt'
+    back = soup.select_one('a.back-to-reports')
+    if back:  # was the login-gated dashboard list
+        back['href'] = f'/{locale}/relatorios'
+    if not soup.select_one('a.report-cta'):
+        cta = soup.new_tag('a', attrs={'class': 'back-to-reports report-cta', 'href': f'/{locale}/dashboard'})
+        cta.string = 'Analyze any company free' if en else 'Analise qualquer empresa grátis'
+        back.insert_after(cta)
     path.write_text(str(soup), encoding='utf-8')
 
 
