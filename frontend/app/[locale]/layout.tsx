@@ -5,6 +5,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { getMessages } from 'next-intl/server';
 import "../globals.css";
 import CookieConsent from "../../components/CookieConsent";
+import { SITE_URL, pageAlternates } from "@/lib/seo";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -23,7 +24,9 @@ export async function generateMetadata({
   const isEnglish = locale === "en";
 
   return {
-    metadataBase: new URL("https://finanalyser.com.br"),
+    metadataBase: new URL(SITE_URL),
+    // Home canonical; legal pages override via their own layout.tsx.
+    alternates: pageAlternates(locale, ""),
     title: {
       default: isEnglish
         ? "FinAnalyser | AI-powered financial statement analysis"
@@ -78,7 +81,7 @@ export default async function RootLayout({
 
   return (
     <ClerkProvider>
-      <html lang={locale} className={playfair.variable}>
+      <html lang={locale === "pt" ? "pt-BR" : locale} className={playfair.variable}>
         <body className={inter.className}>
           <CookieConsent locale={locale} />
           <NextIntlClientProvider messages={messages}>
