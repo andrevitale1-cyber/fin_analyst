@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { ArrowRight } from "lucide-react";
 import BrandLogo from "@/components/BrandLogo";
 import { publishedReportsForLocale } from "@/lib/publishedReports";
-import { pageAlternates } from "@/lib/seo";
+import { SITE_URL, pageAlternates } from "@/lib/seo";
 
 type Props = { params: Promise<{ locale: string }> };
 
@@ -25,8 +25,20 @@ export default async function ReportsHub({ params }: Props) {
   const reports = publishedReportsForLocale(locale);
   const date = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString(en ? "en-US" : "pt-BR", { day: "numeric", month: "short", year: "numeric" });
 
+  const itemList = {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    itemListElement: reports.map((report, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      url: `${SITE_URL}${report.url}`,
+      name: `${report.company_name} (${report.symbol})`,
+    })),
+  };
+
   return (
     <div className="min-h-screen bg-[#0A0D14] text-gray-300 font-sans">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(itemList) }} />
       <nav className="border-b border-white/10">
         <div className="max-w-5xl mx-auto px-6 h-16 flex items-center justify-between">
           <Link href={`/${locale}`} className="flex items-center gap-2.5">

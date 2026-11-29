@@ -1,10 +1,13 @@
 """Add search/social metadata to published report HTML. Safe to re-run."""
+import json
 from pathlib import Path
 from bs4 import BeautifulSoup
 
 SITE = 'https://finanalyser.com.br'
 REPORTS = Path(__file__).resolve().parents[1] / 'public' / 'published-reports'
 NAMES = {'aapl': 'Apple', 'nvda': 'NVIDIA'}
+LEGAL = {'aapl': 'Apple Inc.', 'nvda': 'NVIDIA Corporation'}  # exchange is NASDAQ for both
+DATE = '2026-10-22'
 
 
 def summary(text, limit=155):
@@ -17,9 +20,12 @@ def apply(path):
     en = stem.endswith('-en')
     base = stem.removesuffix('-en')
     ticker = base.split('-')[0]
-    pt_url, en_url = f'{SITE}/published-reports/{base}.html', f'{SITE}/published-reports/{base}-en.html'
+    slug = f'{NAMES[ticker].lower()}-{ticker}'
+    pt_url, en_url = f'{SITE}/pt/relatorios/{slug}', f'{SITE}/en/relatorios/{slug}'
     soup = BeautifulSoup(path.read_text(encoding='utf-8'), 'html.parser')
     head = soup.head
+    for tag in head.select('script[type="application/ld+json"]'):
+        tag.decompose()
     for tag in head.select('meta[name=description], meta[property^="og:"], meta[name^="twitter:"], link[rel=canonical], link[rel=alternate]'):
         tag.decompose()
     title = (f'{NAMES[ticker]} ({ticker.upper()}) stock analysis and investment thesis | FinAnalyser' if en
@@ -42,9 +48,22 @@ def apply(path):
         ('meta', {'property': 'og:image', 'content': image}),
         ('meta', {'name': 'twitter:card', 'content': 'summary_large_image'}),
     ]
+    ld = soup.new_tag('script', attrs={'type': 'application/ld+json'})
+    ld.string = json.dumps({
+        '@context': 'https://schema.org', '@type': 'Article',
+        'headline': title.rsplit(' | ', 1)[0], 'description': desc,
+        'inLanguage': 'en-US' if en else 'pt-BR',
+        'datePublished': DATE, 'dateModified': DATE,
+        'mainEntityOfPage': en_url if en else pt_url, 'image': image,
+        'author': {'@type': 'Organization', 'name': 'FinAnalyser', 'url': SITE},
+        'publisher': {'@type': 'Organization', 'name': 'FinAnalyser', 'url': SITE,
+                      'logo': {'@type': 'ImageObject', 'url': f'{SITE}/brand/favicon-v3-512.png'}},
+        'about': {'@type': 'Corporation', 'name': LEGAL[ticker], 'tickerSymbol': f'NASDAQ: {ticker.upper()}'},
+    }, ensure_ascii=False)
+    tags.append(ld)
     anchor = head.title
-    for name, attrs in tags:
-        tag = soup.new_tag(name, attrs=attrs)
+    for item in tags:
+        tag = item if not isinstance(item, tuple) else soup.new_tag(item[0], attrs=item[1])
         anchor.insert_after(tag)
         anchor = tag
     locale = 'en' if en else 'pt'

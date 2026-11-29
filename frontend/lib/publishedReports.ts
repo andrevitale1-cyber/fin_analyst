@@ -13,18 +13,19 @@ export const PUBLISHED_REPORTS = [{
   score: 5,
   is_public: true,
   url: "/published-reports/nvda-20261022.html",
+  slug: "nvidia-nvda",
 }, {
   id: "editorial-aapl-20261022", company: "AAPL", company_name: "Apple Inc.", symbol: "AAPL",
   period: "Company overview", scope: "company" as const, locale: "pt" as const, kind: "company" as const,
   created_at: "2026-10-22T15:00:00Z", as_of: "2026-10-22", score: 4, is_public: true,
-  url: "/published-reports/aapl-20261022.html",
+  url: "/published-reports/aapl-20261022.html", slug: "apple-aapl",
 }];
 
 export function publishedReportsForLocale(locale: string) {
   return PUBLISHED_REPORTS.map(report => ({
     ...report,
     locale: locale === "en" ? "en" as const : "pt" as const,
-    url: locale === "en" ? report.url.replace(/\.html$/, "-en.html") : report.url,
+    url: `/${locale === "en" ? "en" : "pt"}/relatorios/${report.slug}`,
   }));
 }
 
@@ -33,3 +34,7 @@ export function publishedReportForCompany(company: string, locale = "pt") {
   const aliases: Record<string, string> = { NVIDIA: "NVDA", NVIDIACORPORATION: "NVDA", APPLE: "AAPL", APPLEINC: "AAPL" };
   return publishedReportsForLocale(locale).find(report => report.company === (aliases[normalized] || normalized));
 }
+
+// Static HTML file behind each locale's friendly URL (served via rewrites in next.config.ts).
+export const reportFile = (report: { url: string }, locale: string) =>
+  locale === "en" ? report.url.replace(/\.html$/, "-en.html") : report.url;
