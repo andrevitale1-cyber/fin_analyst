@@ -10,8 +10,8 @@ for (const locale of ['pt', 'en']) {
   assert.equal(reports[1].score, 4);
   assert.equal(reports[1].is_public, true);
   assert.equal(reports[1].locale, locale);
-  assert.equal(reports[1].url, `/published-reports/aapl-20261022${locale === 'en' ? '-en' : ''}.html`);
-  assert.equal(reports[0].url, `/published-reports/nvda-20261022${locale === 'en' ? '-en' : ''}.html`);
+  assert.equal(reports[1].url, `/${locale}/relatorios/apple-aapl`);
+  assert.equal(reports[0].url, `/${locale}/relatorios/nvidia-nvda`);
   for (const name of ['NVDA', 'NVIDIA', 'NVIDIA Corporation']) {
     assert.equal(publishedReportForCompany(name, locale)?.id, reports[0].id);
   }

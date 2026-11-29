@@ -1,12 +1,26 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from 'next-intl/plugin';
+import { PUBLISHED_REPORTS, reportFile } from './lib/publishedReports';
 
 const withNextIntl = createNextIntlPlugin('./i18n/request.ts');
 
 const nextConfig: NextConfig = {
-  // One canonical host for SEO: www → apex (308).
+  // Friendly report URLs serve the static HTML; old file URLs 308 to them.
+  async rewrites() {
+    return {
+      beforeFiles: PUBLISHED_REPORTS.flatMap(report => (["pt", "en"] as const).map(locale => ({
+        source: `/${locale}/relatorios/${report.slug}`,
+        destination: reportFile(report, locale),
+      }))),
+    };
+  },
   async redirects() {
-    return [{
+    return [...PUBLISHED_REPORTS.flatMap(report => (["pt", "en"] as const).map(locale => ({
+      source: reportFile(report, locale),
+      destination: `/${locale}/relatorios/${report.slug}`,
+      permanent: true,
+    }))), {
+      // One canonical host for SEO: www → apex (308).
       source: "/:path*",
       has: [{ type: "host", value: "www.finanalyser.com.br" }],
       destination: "https://finanalyser.com.br/:path*",

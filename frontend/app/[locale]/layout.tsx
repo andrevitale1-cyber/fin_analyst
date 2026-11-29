@@ -69,6 +69,32 @@ export async function generateMetadata({
   };
 }
 
+function siteJsonLd(locale: string) {
+  const en = locale === "en";
+  return [
+    {
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      name: "FinAnalyser",
+      url: SITE_URL,
+      logo: `${SITE_URL}/brand/favicon-v3-512.png`,
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      name: "FinAnalyser",
+      url: `${SITE_URL}/${en ? "en" : "pt"}`,
+      applicationCategory: "FinanceApplication",
+      operatingSystem: "Web",
+      inLanguage: en ? "en-US" : "pt-BR",
+      offers: [
+        { "@type": "Offer", name: en ? "Free" : "Grátis", price: "0", priceCurrency: "BRL" },
+        { "@type": "Offer", name: "Premium", price: "29", priceCurrency: "BRL" },
+      ],
+    },
+  ];
+}
+
 export default async function RootLayout({
   children,
   params,
@@ -83,6 +109,7 @@ export default async function RootLayout({
     <ClerkProvider>
       <html lang={locale === "pt" ? "pt-BR" : locale} className={playfair.variable}>
         <body className={inter.className}>
+          <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(siteJsonLd(locale)) }} />
           <CookieConsent locale={locale} />
           <NextIntlClientProvider messages={messages}>
             {children}

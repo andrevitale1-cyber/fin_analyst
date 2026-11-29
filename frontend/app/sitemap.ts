@@ -13,16 +13,14 @@ export default function sitemap(): MetadataRoute.Sitemap {
       alternates: { languages: pageAlternates(locale, page).languages },
     })),
   );
-  const reports = PUBLISHED_REPORTS.flatMap((report) => {
-    const pt = `${siteUrl}${report.url}`;
-    const en = pt.replace(/\.html$/, "-en.html");
-    return [pt, en].map((url) => ({
-      url,
+  const reports = PUBLISHED_REPORTS.flatMap((report) =>
+    (["pt", "en"] as const).map((locale) => ({
+      url: `${siteUrl}/${locale}/relatorios/${report.slug}`,
       lastModified: report.as_of,
       changeFrequency: "monthly" as const,
       priority: 0.8,
-      alternates: { languages: { "pt-BR": pt, en, "x-default": pt } },
-    }));
-  });
+      alternates: { languages: pageAlternates(locale, `/relatorios/${report.slug}`).languages },
+    })),
+  );
   return [...pages, ...reports];
 }
