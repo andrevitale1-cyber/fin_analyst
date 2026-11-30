@@ -405,6 +405,8 @@ class AutoFetcher:
         # A public text archive avoids paid web search when IR only offers audio.
         if re.fullmatch(r"[A-Z]{1,5}(?:[.-][A-Z])?", issuer):
             return self._download_transcript(f"https://stockanalysis.com/stocks/{issuer.lower()}/transcripts/", year, quarter, company)
+        if re.fullmatch(r"[A-Z]{4}\d{1,2}", issuer):  # B3 issuers (VIVA3, WEGE3) have the same archive under /quote/bvmf/
+            return self._download_transcript(f"https://stockanalysis.com/quote/bvmf/{issuer}/transcripts/", year, quarter, company)
         return None
 
     def _download_transcript(self, url, year, quarter, company=None, depth=0):
@@ -413,7 +415,7 @@ class AutoFetcher:
         try:
             def same_archive_issuer(candidate):
                 parsed = urlparse(candidate)
-                match = re.match(r"/stocks/([^/]+)/transcripts(?:/|$)", parsed.path)
+                match = re.match(r"/(?:stocks|quote/bvmf)/([^/]+)/transcripts(?:/|$)", parsed.path)
                 return not (company and parsed.hostname in ("stockanalysis.com", "www.stockanalysis.com") and match
                             and match[1].upper() != self.resolve_ticker(company))
             if not same_archive_issuer(url):

@@ -449,3 +449,22 @@ def test_us_tickers_are_not_expanded_into_b3_tickers_that_share_a_prefix():
     assert fetcher.resolve_ticker('CMI') == 'CMI' and fetcher.resolve_ticker('EQT') == 'EQT'
     assert fetcher.resolve_ticker('PETR') == 'PETR4' and fetcher.resolve_ticker('VALE') == 'VALE3'
 
+
+
+def test_b3_issuer_uses_public_bvmf_transcript_archive(tmp_path, monkeypatch):
+    fetcher = AutoFetcher(tmp_path)
+    fetcher.ir_urls = {}
+    archive = "https://stockanalysis.com/quote/bvmf/WEGE3/transcripts/"
+    other = "https://stockanalysis.com/quote/bvmf/BBAS3/transcripts/1-q3-2026/"
+    target = "https://stockanalysis.com/quote/bvmf/WEGE3/transcripts/728000-q3-2026/"
+    transcript = "WEG S.A. (BVMF:WEGE3) Q3 2026 Earnings Call Transcript\nOperator: " + "Prepared remarks and question answers. " * 25
+    pages = {
+        archive: html_response(archive, f'<main><a href="{other}">Q3 2026 Transcript</a><a href="{target}">Q3 2026 Earnings Call Transcript</a></main>'),
+        target: html_response(target, f"<article><h1>{transcript.splitlines()[0]}</h1><p>{transcript.splitlines()[1]}</p></article>"),
+    }
+    calls = []
+    monkeypatch.setattr("requests.get", lambda url, **kwargs: calls.append(url) or pages[url])
+    fetcher.search_client.search_transcripts = Mock(side_effect=AssertionError("archive should resolve the transcript"))
+    doc = fetcher.fetch_transcript("WEGE3", 2026, "3T")
+    assert doc and doc.url == target
+    assert other not in calls
