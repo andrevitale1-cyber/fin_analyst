@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { ArrowRight } from "lucide-react";
 import BrandLogo from "@/components/BrandLogo";
 import { publishedReportsForLocale } from "@/lib/publishedReports";
+import { PUBLIC_ANALYSES, analysisPath, periodLabel } from "@/lib/publicAnalyses";
 import { SITE_URL, pageAlternates } from "@/lib/seo";
 
 type Props = { params: Promise<{ locale: string }> };
@@ -28,12 +29,10 @@ export default async function ReportsHub({ params }: Props) {
   const itemList = {
     "@context": "https://schema.org",
     "@type": "ItemList",
-    itemListElement: reports.map((report, index) => ({
-      "@type": "ListItem",
-      position: index + 1,
-      url: `${SITE_URL}${report.url}`,
-      name: `${report.company_name} (${report.symbol})`,
-    })),
+    itemListElement: [
+      ...reports.map(report => ({ url: `${SITE_URL}${report.url}`, name: `${report.company_name} (${report.symbol})` })),
+      ...PUBLIC_ANALYSES.map(a => ({ url: `${SITE_URL}${analysisPath(a)}`, name: `${a.name} (${a.ticker}) ${periodLabel(a)}` })),
+    ].map((item, index) => ({ "@type": "ListItem", position: index + 1, ...item })),
   };
 
   return (
@@ -79,6 +78,32 @@ export default async function ReportsHub({ params }: Props) {
             </li>
           ))}
         </ul>
+
+        {(["quarterly", "call"] as const).map(kind => {
+          const items = PUBLIC_ANALYSES.filter(a => a.kind === kind);
+          if (!items.length) return null;
+          return (
+            <section key={kind} className="mt-14">
+              <h2 className="text-2xl font-bold text-white">
+                {kind === "call" ? (en ? "Earnings call analyses" : "Análises de calls de resultados") : (en ? "Quarterly results analyses" : "Análises de resultados trimestrais")}
+              </h2>
+              <ul className="mt-5 grid gap-3 sm:grid-cols-2">
+                {items.map(a => (
+                  <li key={a.id}>
+                    <Link href={analysisPath(a)} className="group flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 hover:border-white/30 hover:bg-white/[0.06] transition-colors">
+                      <span className="min-w-0">
+                        <span className="font-semibold text-white">{a.name}</span>{" "}
+                        <span className="text-gray-500">({a.ticker}) · {periodLabel(a)}</span>
+                        {a.locale !== (en ? "en" : "pt") && <span className="ml-2 rounded bg-white/10 px-1.5 py-0.5 text-xs uppercase text-gray-300">{a.locale}</span>}
+                      </span>
+                      <span className="shrink-0 text-sm text-gray-400">{a.scores ? `${a.scores.nota_geral}/5` : ""}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
 
         <section className="mt-16 rounded-2xl border border-white/10 bg-white/[0.03] p-8">
           <h2 className="text-2xl font-bold text-white">

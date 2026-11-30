@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { PUBLISHED_REPORTS } from "@/lib/publishedReports";
 import { SITE_URL as siteUrl, pageAlternates } from "@/lib/seo";
+import { PUBLIC_ANALYSES, analysisPath } from "@/lib/publicAnalyses";
 
 const publicPages = ["", "/relatorios", "/privacy", "/terms", "/refund"];
 
@@ -22,5 +23,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
       alternates: { languages: pageAlternates(locale, `/relatorios/${report.slug}`).languages },
     })),
   );
-  return [...pages, ...reports];
+  const analyses = PUBLIC_ANALYSES.map((a) => ({
+    url: `${siteUrl}${analysisPath(a)}`,
+    lastModified: a.analyzed_at,
+    changeFrequency: "yearly" as const,
+    priority: 0.6,
+  }));
+  return [...pages, ...reports, ...analyses];
 }
