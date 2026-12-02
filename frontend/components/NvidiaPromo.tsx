@@ -5,8 +5,8 @@ import { useAuth, useClerk } from "@clerk/nextjs";
 import { ArrowRight, X } from "lucide-react";
 import styles from "./NvidiaPromo.module.css";
 
-// NVIDIA reported fiscal Q3 2027 on Nov 17, 2026; the invitation runs for 10 days.
-const ENDS_AT = Date.parse("2026-11-28T00:00:00-03:00");
+// Fiscal Q3 2027 (reported Nov 17, 2026) stays NVIDIA's latest result until its Q4 report in late February.
+const ENDS_AT = Date.parse("2027-02-24T00:00:00-03:00");
 const DISMISSED = "nvidia-promo-dismissed";
 
 declare global { interface Window { gtag?: (...args: unknown[]) => void } }
@@ -46,8 +46,8 @@ export default function NvidiaPromo({ locale }: { locale: string }) {
     <div className={styles.card} role="dialog" aria-modal="true" aria-labelledby="nvidia-promo-title">
       <button className={styles.close} onClick={close} aria-label={english ? "Close" : "Fechar"}><X size={18} /></button>
       <div className={styles.logo}><img src="/benefits/company-logos/NVDA.webp" alt="" width={44} height={44} /></div>
-      <span className={styles.eyebrow}>{english ? "NEW RESULTS" : "RESULTADO NOVO"}</span>
-      <h2 id="nvidia-promo-title">{english ? "NVIDIA just reported its fiscal Q3 2027" : "A NVIDIA acabou de divulgar o 3º trimestre fiscal de 2027"}</h2>
+      <span className={styles.eyebrow}>{english ? "LATEST RESULTS" : "ÚLTIMO RESULTADO"}</span>
+      <h2 id="nvidia-promo-title">{english ? "NVIDIA’s latest quarter: fiscal Q3 2027" : "O último trimestre da NVIDIA: 3º trimestre fiscal de 2027"}</h2>
       <p>{english
         ? "See in minutes what drove revenue, margins and guidance, how the market reacted, and the AI’s score for the quarter, with links to the official filing."
         : "Veja em minutos o que explica a receita, as margens e o guidance, como o mercado reagiu e a nota da IA para o trimestre, com links para o documento oficial."}</p>
