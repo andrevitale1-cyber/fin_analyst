@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, Playfair_Display } from "next/font/google";
+import localFont from "next/font/local";
 import { ClerkProvider } from "@clerk/nextjs";
 import { Analytics } from "@vercel/analytics/next";
 import { NextIntlClientProvider } from 'next-intl';
@@ -8,12 +8,16 @@ import "../globals.css";
 import CookieConsent from "../../components/CookieConsent";
 import { SITE_URL, pageAlternates } from "@/lib/seo";
 
-const inter = Inter({ subsets: ["latin"] });
+// Fonts live in the repo so builds don't download them from Google Fonts.
+const inter = localFont({
+  src: "../fonts/inter-latin-wght-normal.woff2",
+  weight: "100 900",
+});
 
-const playfair = Playfair_Display({ 
-  subsets: ["latin"],
-  weight: ["700", "800", "900"],
-  variable: "--font-playfair"
+const playfair = localFont({
+  src: "../fonts/playfair-display-latin-wght-normal.woff2",
+  weight: "400 900",
+  variable: "--font-playfair",
 });
 
 export async function generateMetadata({
