@@ -222,3 +222,14 @@ def test_prompts_ask_for_non_gaap_only_when_the_adjustment_matters():
     pt, en = detailed.detailed_requirements('pt'), detailed.detailed_requirements('en')
     assert 'Item | Lucro operacional | Lucro líquido' in pt and 'omita o tema' in pt and '74,8% ± 50 bps' in pt and 'direção explícita' in pt
     assert 'Item | Operating income | Net income' in en and 'leave the topic out' in en and '74.8% ± 50 bps' in en and 'direction explicit' in en
+
+
+def test_quarterly_prompt_follows_the_detailed_analysis_rules():
+    from agents.prompt_builder import PromptBuilder, QUALITY_RULES
+    pt = PromptBuilder().build_prompt('AAPL', 'Texto do release', 'pt', '3T/2026')
+    en = PromptBuilder().build_prompt('AAPL', 'Release text', 'en', '3Q/2026')
+    assert '74,8% ± 50 bps' in pt and 'ponto médio' in pt and 'Caixa operacional abaixo do lucro' in pt
+    assert 'Nunca escreva sobre dados ausentes' in pt and 'causa documentada' in pt and '(5) a condição' in pt
+    assert 'vírgula decimal' in pt and 'direction explicit' in en
+    assert 'diga explicitamente o que não é possível concluir' not in pt and 'explicite a limitação' not in pt
+    assert 'diga explicitamente o que não é possível concluir' in QUALITY_RULES  # scoring versions stay unchanged
