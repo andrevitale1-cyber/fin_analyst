@@ -36,6 +36,7 @@ def test_each_task_can_be_configured_independently(monkeypatch):
 @pytest.mark.parametrize("task,method,args,expected_model", [
     ("analysis", "analyze_document", ("Prompt",), "gpt-6-luna"),
     ("analysis", "analyze_transcript", ("Prompt", "Public call transcript"), "gpt-6-luna"),
+    ("call", "analyze_transcript", ("Prompt", "Public call transcript"), "gpt-6.1-sol"),
     ("full_report", "analyze_full_report", ("Evidence", {"type": "object"}), "gpt-6.1-sol"),
     ("full_report", "research_company", ("Public company research",), "gpt-6.1-sol"),
     ("general", "search_pdf_links", ("Official earnings release",), "gpt-4.1"),

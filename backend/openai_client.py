@@ -14,6 +14,7 @@ def model_for_task(task="general"):
         "general": ("OPENAI_MODEL", "gpt-4.1"),
         "analysis": ("OPENAI_ANALYSIS_MODEL", "gpt-6-luna"),
         "full_report": ("OPENAI_FULL_REPORT_MODEL", "gpt-6.1-sol"),
+        "call": ("OPENAI_CALL_MODEL", "gpt-6.1-sol"),
     }[task]
     return os.getenv(variable, "").strip() or default
 

@@ -541,7 +541,7 @@ async def analyze_earnings_call_auto(
     prompt += await call_market_context(company, ano, trimestre, document.text)
     try:
         response_text = await asyncio.wait_for(asyncio.to_thread(
-            OpenAIClient(task="analysis").analyze_transcript, prompt, document.text,
+            OpenAIClient(task="call").analyze_transcript, prompt, document.text,
         ), timeout=320.0)
         response_text = with_reaction_table(response_text, prompt)
         result = {"metadata": {"empresa": company, "periodo": f"{trimestre}/{ano}", "tipo": "Earnings Call"}, "analise_completa": without_key_moments(response_text), "data": {}, "source": {"name": document.source, "url": document.url}}
@@ -597,8 +597,8 @@ async def analyze_earnings_call(
         prompt += await call_market_context(empresa, ano, trimestre, texto_transcricao or "", contents)
 
         response_text = await asyncio.wait_for(
-            (asyncio.to_thread(OpenAIClient(task="analysis").analyze_transcript, prompt, texto_transcricao)
-             if texto_transcricao else asyncio.to_thread(OpenAIClient(task="analysis").analyze_document, prompt, pdf_bytes=contents)),
+            (asyncio.to_thread(OpenAIClient(task="call").analyze_transcript, prompt, texto_transcricao)
+             if texto_transcricao else asyncio.to_thread(OpenAIClient(task="call").analyze_document, prompt, pdf_bytes=contents)),
             timeout=320.0,
         )
 

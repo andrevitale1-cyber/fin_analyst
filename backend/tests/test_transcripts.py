@@ -236,7 +236,7 @@ def test_auto_transcript_route_keeps_body_out_of_prompt_and_sends_text_once(api,
     assert "Apple" in prompt and transcript not in prompt
     assert prompt == PromptBuilder().build_call_prompt("Apple", "1T/2026", locale="en")
     assert text == transcript
-    factory.assert_called_once_with(task="analysis")
+    factory.assert_called_once_with(task="call")
 
 
 def test_search_error_is_returned_as_502_not_not_found(api, monkeypatch):
