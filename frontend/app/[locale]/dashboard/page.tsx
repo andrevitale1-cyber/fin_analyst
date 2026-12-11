@@ -7,6 +7,7 @@ import { formatPeriod } from "../../../lib/analysisText";
 import DashboardSidebar from "../../../components/DashboardSidebar";
 import ReportFeedback from "../../../components/ReportFeedback";
 import LanguageSwitcher from "../../../components/LanguageSwitcher";
+import QuarterlyUpdateNotice from "../../../components/QuarterlyUpdateNotice";
 import CompanyLogo from "../../../components/CompanyLogo";
 import AnalysisMarketChart from "../../../components/AnalysisMarketChart";
 import AnalysisText from "../../../components/AnalysisText";
@@ -573,6 +574,7 @@ export default function FinancialDashboard() {
             <UserButton appearance={{ elements: { avatarBox: "w-8 h-8" } }} />
           </div>
         </div>
+        {currentView === 'dashboard' && <QuarterlyUpdateNotice locale={locale} />}
 
         {currentView === 'comparison' && <CompanyComparison key={`${user?.id}:${locale}`} premium={isPremium} unlimited={unlimitedAnalyses} onUpgrade={() => setShowUpgradeModal(true)} onOpenAnalysis={id => void openComparedAnalysis(id)} onUsageChange={() => setAccessRetry(value => value+1)} />}
         {currentView === 'table' && (
