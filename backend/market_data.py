@@ -112,31 +112,49 @@ def reaction_prompt(symbol, text, call=False):
     call_words = r'|earnings call|conference call|teleconfer[eê]ncia|webcast|transcri' if call else ''
     def period_end(match):
         prefix = text[max(0,match.start()-100):match.start()]
-        return bool(re.search(r'(?:quarter|months?|year|period)\s+(?:ended|ending)\s*$|(?:trimestre|meses|ano|per[ií]odo)\s+encerrad[oa]s?\s+(?:em\s+)?$', prefix, re.I))
+        return bool(re.search(r'(?:quarter|months?|year|period)\s+(?:ended|ending)\s*$|(?:trimestre|meses|ano|per[ií]odo)\s+(?:encerrad[oa]s?|findo|terminad[oa]s?)\s+(?:em\s+)?$|(?:findo|encerrad[oa]s?)\s+em\s+$', prefix, re.I))
     months = {name: i for i, name in enumerate(('january','february','march','april','may','june','july','august','september','october','november','december'), 1)}
     months.update({name[:3]: value for name, value in list(months.items())})
     months['sept'] = 9
-    candidates = set()
     pt_months = {name: i for i, name in enumerate(('janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'), 1)}
-    for match in re.finditer(r'\b(\d{1,2})\s+de\s+(' + '|'.join(pt_months) + r')\s+de\s+(20\d{2})', text[:5000], re.I):
-        if period_end(match):
-            continue
-        if not re.search(r'anuncia|divulga|release' + call_words, text[max(0,match.start()-150):match.end()+200], re.I):
-            continue
-        try:
-            candidates.add(datetime(int(match[3]),pt_months[match[2].lower()],int(match[1]),tzinfo=timezone.utc).date().isoformat())
-        except ValueError:
-            pass
-    for match in re.finditer(r"\b(" + '|'.join(months) + r")\.?\s+(\d{1,2}),?\s+(20\d{2})", text[:5000], re.I):
-        if period_end(match):
-            continue
-        nearby = text[max(0,match.start()-150):match.end()+200]
-        if not re.search(r'announc|newswire|press release|published|today\s+reported|reports?\s+(?:financial\s+|quarterly\s+)?results' + call_words, nearby, re.I):
-            continue
-        try:
-            candidates.add(datetime(int(match[3]), months[match[1].lower()], int(match[2]), tzinfo=timezone.utc).date().isoformat())
-        except ValueError:
-            pass
+    def scan(limit, keywords):
+        found = set()
+        for match in re.finditer(r'\b(\d{1,2})\s+de\s+(' + '|'.join(pt_months) + r')\s+de\s+(20\d{2})', text[:limit], re.I):
+            if period_end(match):
+                continue
+            nearby = text[max(0,match.start()-150):match.end()+200]
+            # A call date (e.g. "Teleconferência ... Quinta-feira, 12 de novembro") is not the release date.
+            if re.search(r'(?:teleconfer[eê]ncia|webcast|conference call)[^\n]{0,40}\n?[^\n]{0,40}$', text[max(0,match.start()-80):match.start()], re.I) and not call:
+                continue
+            if not re.search(keywords + call_words, nearby, re.I):
+                continue
+            try:
+                found.add(datetime(int(match[3]),pt_months[match[2].lower()],int(match[1]),tzinfo=timezone.utc).date().isoformat())
+            except ValueError:
+                pass
+        for match in re.finditer(r"\b(" + '|'.join(months) + r")\.?\s+(\d{1,2}),?\s+(20\d{2})", text[:limit], re.I):
+            if period_end(match):
+                continue
+            nearby = text[max(0,match.start()-150):match.end()+200]
+            if not re.search(r'announc|newswire|press release|published|today\s+reported|reports?\s+(?:financial\s+|quarterly\s+)?results' + call_words, nearby, re.I):
+                continue
+            try:
+                found.add(datetime(int(match[3]), months[match[1].lower()], int(match[2]), tzinfo=timezone.utc).date().isoformat())
+            except ValueError:
+                pass
+        return found
+    pt_keywords = r'anuncia|divulga|release'
+    # shortcut: wider scans only run when the cover page has no dated announcement; a release that
+    # dates itself outside these patterns still yields no reaction section.
+    candidates = scan(5000, pt_keywords) or scan(15000, r'anuncia\s+seus|divulga\s+hoje|apresenta\s+seus')
+    if not candidates:
+        head = re.search(r'^\s*(?:Resultados?|Release)[^\n]*\n(?:[^\n]*\n)?\s*(\d{1,2})\s+de\s+(' + '|'.join(pt_months) + r')\s+de\s+(20\d{2})\s*$', text[:600], re.I | re.M)
+        board = re.findall(r'Aprovad[oa]\s+na\s+Reuni[ãa]o\s+do\s+Conselho\s+de\s+Administra[çc][ãa]o\s+de\s+(\d{1,2})\s+de\s+(' + '|'.join(pt_months) + r')\s+de\s+(20\d{2})', text, re.I)
+        for day, month, year in ([head.groups()] if head else []) or (board if len(set(board)) == 1 else []):
+            try:
+                candidates.add(datetime(int(year), pt_months[month.lower()], int(day), tzinfo=timezone.utc).date().isoformat())
+            except ValueError:
+                pass
     if len(candidates) != 1:
         logger.info('market_reaction issuer=%s outcome=publication_date_unresolved candidates=%s', symbol, len(candidates))
         return ""

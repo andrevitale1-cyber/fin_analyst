@@ -539,3 +539,23 @@ def test_call_transcript_date_anchors_the_reaction_window(monkeypatch):
     assert '"publicationDateFromRelease": "2026-11-05"' in market_data.reaction_prompt('FRAS3', transcript, True)
     pt = 'Transcrição da teleconferência de resultados do 3T26 – 5 de novembro de 2026'
     assert '"publicationDateFromRelease": "2026-11-05"' in market_data.reaction_prompt('FRAS3', pt, True)
+
+
+@pytest.mark.parametrize('text,event', [
+    # real cover layouts: call date listed before the release date, quarter end after "findo em"
+    ('DIVULGAÇÃO DE \nRESULTADOS 3T26 \nTeleconferência de Resultados do 3T26 \nQuinta-feira, 12 de novembro de 2026 \n10h00 (BRT)\n\n'
+     'Rio de Janeiro, 11 de novembro de 2026 - ENEVA S.A. (B3: ENEV3), divulga hoje os resultados do terceiro trimestre findo em 30 de setembro de 2026 (“3T26”).', '2026-11-11'),
+    # date alone on the header line, no announcement verb
+    ('Resultados\n3T26\n10 de novembro de 2026\nTelefônica Brasil S.A.\nRelações com Investidores\nA Vivo apresentou novamente um sólido crescimento.', '2026-11-10'),
+    # announcement after the first 5,000 characters
+    ('x ' * 3000 + '\nSão Paulo, 12 de novembro de 2026 – A Track & Field CO S.A. (B3: TFCO4) anuncia seus\nresultados do terceiro trimestre de 2026.', '2026-11-12'),
+    # only the board approval date is present
+    ('relatório ' * 20 + '(Aprovado na Reunião do Conselho de Administração de 03 de novembro de 2026).', '2026-11-03'),
+])
+def test_brazilian_release_layouts_resolve_publication_date(monkeypatch, text, event):
+    prices = Mock(return_value={'points':[{'time':'2026-10-01','close':10},{'time':'2026-11-02','close':10},{'time':'2026-11-13','close':11}],
+        'source':'brapi','sourceUrl':'https://brapi.dev'})
+    monkeypatch.setattr(market_data,'earnings_prices',prices)
+    monkeypatch.setattr(market_data,'completed_price_day',lambda symbol:'2026-11-16')
+    market_data.reaction_prompt('TFCO4',text)
+    prices.assert_called_once_with('TFCO4',event)
