@@ -20,7 +20,7 @@ def test_full_report_uses_active_quarterly_field_instructions_without_quarter_ou
     company = builder.company_field_rules("WEGE3", locale)
     for instruction in QUARTERLY_FIELDS.values():
         assert instruction in company
-    for rule in ("Separe crescimento orgânico de crescimento adquirido", "Ausência de uma métrica não é evidência negativa"):
+    for rule in ("Separe crescimento orgânico de crescimento adquirido", "Ausência de dado não é evidência negativa"):
         assert rule in quarterly and rule in company
     assert "Backlog" in company and "industrial_logistica" in company
     assert "company-wide, multi-year" in company and "do not import" in company

@@ -131,7 +131,7 @@ def test_prompt_and_parser_support_english_analysis_and_long_term_score(api):
     prompt = PromptBuilder().build_prompt("MRVL", "Release text", locale="en", periodo="2T/2026")
     assert "OUTPUT LANGUAGE: English" in prompt
     assert "Section 1: Operating Performance and Top Line" in prompt
-    assert "backlog" in prompt and "40%" in prompt
+    assert "backlog" in prompt and "NÃO é uma média aritmética" in prompt
 
     main, _ = api
     analysis = """Quarter overview in English.
@@ -548,8 +548,8 @@ def test_quarterly_prompt_experiment_preserves_ratings_without_chart_section(loc
     prompt=PromptBuilder().build_prompt("WEGE3","Supplied release",locale=locale,periodo="1T/2026")
     assert heading in prompt and overall in prompt
     assert "Seção 7" not in prompt and "Section 7" not in prompt and "```json" not in prompt
-    assert "40%" in prompt and "25%" in prompt and "20%" in prompt and "15%" in prompt
-    assert "não são falhas nem justificam desconto automático" in prompt
-    assert "resultando em 4,85 arredondado para 5/5" in prompt
-    assert "Não atribua 5 por empresa" in prompt
+    assert "NÃO é uma média aritmética" in prompt and "Não use 3 ou 4 como refúgio" in prompt
+    assert "merece 1/5" in prompt and "merece 5/5" in prompt
+    assert "Nunca escreva frases sobre o que o release" in prompt
+    assert "Não atribua nota por empresa" in prompt
     assert "Supplied release" in prompt
