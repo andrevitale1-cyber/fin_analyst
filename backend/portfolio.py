@@ -2,6 +2,7 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
+import hashlib
 import logging
 import os
 import re
@@ -273,6 +274,8 @@ def save(user, values, trade_id=None):
     conn = connection()
     try:
         with conn.cursor() as cur:
+            # Serialise one account's writes so the limits and the no-oversell check see every committed trade.
+            cur.execute('SELECT pg_advisory_xact_lock(%s)', (int.from_bytes(hashlib.sha256(f'portfolio:{user}'.encode()).digest()[:8], 'big', signed=True),))
             cur.execute('''SELECT id,symbol,side,status,quantity,price,trade_date,note FROM portfolio_transactions
                 WHERE user_id=%s''', (user,))
             trades = [row_trade(row) for row in cur.fetchall()]
