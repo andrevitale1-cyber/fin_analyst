@@ -1,0 +1,318 @@
+"""Private portfolio: the user's trades and planned trades, valued with the app's own market data."""
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
+import logging
+import os
+import re
+import time
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, Field
+from psycopg2 import Error as DatabaseError
+
+from account_limits import require_active_user
+import market_data
+
+
+def private_response(response: Response):
+    response.headers['Cache-Control'] = 'no-store'
+
+
+router = APIRouter(prefix='/api/portfolio', tags=['Portfolio'], dependencies=[Depends(private_response)])
+logger = logging.getLogger('uvicorn.error')
+SYMBOL = re.compile(r'[A-Z0-9][A-Z0-9.-]{0,14}')
+B3 = re.compile(r'[A-Z]{4}\d{1,2}')  # same rule market_data uses to pick brapi
+EPSILON = 1e-9
+_dividends = {}
+
+
+def connection():
+    from main import get_db_connection
+    return get_db_connection()
+
+
+def create_tables(cur):
+    cur.execute('''CREATE TABLE IF NOT EXISTS portfolio_transactions (
+        id SERIAL PRIMARY KEY, user_id TEXT NOT NULL, symbol TEXT NOT NULL,
+        side TEXT NOT NULL CHECK(side IN ('buy','sell')), status TEXT NOT NULL CHECK(status IN ('executed','planned')),
+        quantity NUMERIC NOT NULL CHECK(quantity>0), price NUMERIC NOT NULL CHECK(price>=0),
+        trade_date DATE NOT NULL, note TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())''')
+    cur.execute('CREATE INDEX IF NOT EXISTS portfolio_transactions_user ON portfolio_transactions(user_id,trade_date)')
+
+
+class Trade(BaseModel):
+    symbol: str = Field(min_length=1, max_length=15)
+    side: Literal['buy', 'sell']
+    status: Literal['executed', 'planned'] = 'executed'
+    quantity: float = Field(gt=0, le=1e9)
+    price: float = Field(ge=0, le=1e9)
+    trade_date: date
+    note: str = Field('', max_length=200)
+
+
+def as_date(value):
+    return value if isinstance(value, date) and not isinstance(value, datetime) else date.fromisoformat(str(value)[:10])
+
+
+def row_trade(row):
+    id, symbol, side, status, quantity, price, trade_date, note = row
+    return {'id': id, 'symbol': symbol, 'side': side, 'status': status, 'quantity': float(quantity),
+            'price': float(price), 'trade_date': as_date(trade_date), 'note': note or ''}
+
+
+def executed(trades):
+    return sorted((t for t in trades if t['status'] == 'executed'), key=lambda t: (t['trade_date'], t['id'] or 0))
+
+
+def positions(trades):
+    """Average-cost positions from executed trades; a sale never exceeds what was held on its date."""
+    book = {}
+    for t in executed(trades):
+        p = book.setdefault(t['symbol'], {'symbol': t['symbol'], 'quantity': 0.0, 'cost': 0.0, 'realized': 0.0})
+        if t['side'] == 'buy':
+            p['quantity'] += t['quantity']
+            p['cost'] += t['quantity'] * t['price']
+            continue
+        if t['quantity'] > p['quantity'] + EPSILON:
+            raise ValueError(t['symbol'])
+        average = p['cost'] / p['quantity']
+        p['realized'] += t['quantity'] * (t['price'] - average)
+        p['cost'] -= average * t['quantity']
+        p['quantity'] -= t['quantity']
+        if p['quantity'] <= EPSILON:
+            p['quantity'] = p['cost'] = 0.0
+    return {s: p for s, p in book.items() if p['quantity'] > EPSILON}
+
+
+def held_before(trades, symbol, day):
+    """Shares held at the end of the day before `day` (the dividend record rule: hold before the ex-date)."""
+    return sum(t['quantity'] * (1 if t['side'] == 'buy' else -1) for t in executed(trades)
+               if t['symbol'] == symbol and t['trade_date'] < day)
+
+
+def time_weighted_return(trades, closes, start):
+    """Daily time-weighted return since `start`; buys and sales are flows, not gains.
+    closes: {symbol: [(date, close)]} sorted, already in the portfolio currency."""
+    trades = executed(trades)
+
+    def price(symbol, day):
+        series = closes.get(symbol) or []
+        before = [close for d, close in series if d <= day]
+        return before[-1] if before else (series[0][1] if series else None)
+
+    def value(day):
+        held = {}
+        for t in trades:
+            if t['trade_date'] <= day:
+                held[t['symbol']] = held.get(t['symbol'], 0.0) + t['quantity'] * (1 if t['side'] == 'buy' else -1)
+        return sum(q * (price(s, day) or 0.0) for s, q in held.items() if q > EPSILON)
+
+    days = sorted({d for series in closes.values() for d, _ in series if d > start})
+    growth, previous, last, since = 1.0, value(start), start, start if value(start) > 0 else None
+    for day in days:
+        flow = sum(t['quantity'] * t['price'] * (1 if t['side'] == 'buy' else -1)
+                   for t in trades if last < t['trade_date'] <= day)
+        current = value(day)
+        if previous > 0:
+            growth *= (current - flow) / previous
+        elif current > 0 and since is None:
+            since = day
+        previous, last = current, day
+    return (growth - 1) if since else None, since
+
+
+def usd_brl():
+    key = ('fx', 'USDBRL')
+    cached = market_data._cache.get(key)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    token = os.getenv('TWELVE_DATA_API_KEY', '').strip()
+    rate = None
+    if token:
+        quote = market_data._json('https://api.twelvedata.com/quote', {'symbol': 'USD/BRL'}, {'Authorization': f'apikey {token}'})
+        rate = market_data.number(quote.get('close'))
+    if not rate:
+        chart = market_data._json('https://query1.finance.yahoo.com/v8/finance/chart/BRL=X', {'range': '1d', 'interval': '1d'},
+                                  {'User-Agent': 'Mozilla/5.0'})
+        rate = market_data.number((((chart.get('chart') or {}).get('result') or [{}])[0].get('meta') or {}).get('regularMarketPrice'))
+    rate = rate if rate and rate > 0 else None
+    market_data._cache[key] = (time.monotonic() + (600 if rate else 30), rate)
+    return rate
+
+
+def dividends(symbol):
+    """Cash dividends per share in the last 12 months (Yahoo chart events), cached for six hours."""
+    cached = _dividends.get(symbol)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    chart = market_data._json('https://query1.finance.yahoo.com/v8/finance/chart/' + (symbol + '.SA' if B3.fullmatch(symbol) else symbol),
+                              {'range': '1y', 'interval': '1mo', 'events': 'div'}, {'User-Agent': 'Mozilla/5.0'})
+    events = ((((chart.get('chart') or {}).get('result') or [{}])[0].get('events') or {}).get('dividends') or {})
+    rows = []
+    for event in events.values():
+        amount = market_data.number(event.get('amount')) if isinstance(event, dict) else None
+        if amount and amount > 0 and isinstance(event.get('date'), (int, float)):
+            rows.append((datetime.fromtimestamp(event['date'], timezone.utc).date(), amount))
+    rows.sort()
+    _dividends[symbol] = (time.monotonic() + (6 * 3600 if chart else 60), rows)
+    return rows
+
+
+def released_results(symbols):
+    """Latest official release the app has verified for each held issuer."""
+    if not symbols:
+        return []
+    conn = None
+    try:
+        conn = connection()
+        with conn.cursor() as cur:
+            cur.execute(f'''SELECT symbol,fiscal_year,fiscal_quarter,document FROM official_release_cache
+                WHERE status='found' AND symbol IN ({','.join(['%s'] * len(symbols))})''', tuple(symbols))
+            rows = cur.fetchall()
+    except (DatabaseError, ValueError):
+        logger.warning('portfolio_events outcome=release_cache_unavailable')
+        return []
+    finally:
+        if conn:
+            conn.close()
+    latest = {}
+    for symbol, year, quarter, document in rows:
+        if symbol not in latest or (year, quarter) > latest[symbol][:2]:
+            latest[symbol] = (year, quarter, document if isinstance(document, dict) else {})
+    return [{'type': 'results', 'symbol': s, 'date': None, 'year': y, 'quarter': q, 'url': (doc or {}).get('url')}
+            for s, (y, q, doc) in sorted(latest.items())]
+
+
+def load_trades(user):
+    conn = connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('''SELECT id,symbol,side,status,quantity,price,trade_date,note FROM portfolio_transactions
+                WHERE user_id=%s ORDER BY trade_date,id''', (user,))
+            return [row_trade(row) for row in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def currency_of(symbol, snapshot):
+    return (snapshot.get('currency') or ('BRL' if B3.fullmatch(symbol) else 'USD')).upper()
+
+
+def build(user, today=None):
+    today = today or date.today()
+    trades = load_trades(user)
+    book = positions(trades)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        snapshots = dict(zip(book, pool.map(lambda s: market_data.market_snapshot(s, '1y'), book)))
+        payouts = dict(zip(book, pool.map(dividends, book)))
+    fx = usd_brl() if any(currency_of(s, snapshots[s]) != 'BRL' for s in book) else None
+    rows, closes = [], {}
+    for symbol, p in book.items():
+        snap = snapshots[symbol]
+        currency = currency_of(symbol, snap)
+        rate = 1.0 if currency == 'BRL' else fx if currency == 'USD' else None
+        price, change = market_data.number(snap.get('price')), market_data.number(snap.get('changePercent'))
+        value = p['quantity'] * price * rate if price is not None and rate else None
+        day_change = value * change / (100 + change) if value is not None and change is not None and change > -100 else None
+        cost = p['cost'] * rate if rate else None
+        if rate:
+            # shortcut: history converted at today's USD/BRL, so 12m return of US holdings ignores FX moves; store FX history to fix.
+            closes[symbol] = [(as_date(pt['time']), pt['close'] * rate) for pt in snap.get('points', [])]
+        rows.append({'symbol': symbol, 'quantity': p['quantity'], 'averagePrice': p['cost'] / p['quantity'],
+                     'currency': currency, 'price': price, 'changePercent': change, 'value': value, 'dayChange': day_change,
+                     'cost': cost, 'gain': value - cost if value is not None and cost is not None else None,
+                     'gainPercent': (value / cost - 1) * 100 if value is not None and cost else None,
+                     'realized': p['realized'], 'asOf': snap.get('asOf'), 'source': snap.get('source')})
+    total = sum(r['value'] for r in rows if r['value'] is not None)
+    for r in rows:
+        r['weight'] = r['value'] / total * 100 if total and r['value'] is not None else None
+    rows.sort(key=lambda r: -(r['value'] or 0))
+    day = sum(r['dayChange'] for r in rows if r['dayChange'] is not None)
+    base = total - day
+    twr, since = time_weighted_return(trades, closes, today - timedelta(days=365)) if closes else (None, None)
+    events = [{'type': 'planned', 'id': t['id'], 'symbol': t['symbol'], 'side': t['side'], 'date': t['trade_date'].isoformat(),
+               'quantity': t['quantity'], 'price': t['price']}
+              for t in trades if t['status'] == 'planned']
+    for symbol, rows_ in payouts.items():
+        for ex_date, amount in rows_:
+            shares = held_before(trades, symbol, ex_date)
+            if shares > EPSILON:
+                events.append({'type': 'dividend', 'symbol': symbol, 'date': ex_date.isoformat(), 'perShare': amount,
+                               'amount': amount * shares, 'currency': currency_of(symbol, snapshots[symbol])})
+    events.sort(key=lambda e: e['date'], reverse=True)
+    events = released_results(list(book)) + events
+    return {
+        'summary': {'value': total, 'cost': sum(r['cost'] for r in rows if r['value'] is not None),
+                    'dayChange': day, 'dayChangePercent': day / base * 100 if base > 0 else None,
+                    'return12m': twr * 100 if twr is not None else None,
+                    'return12mSince': since.isoformat() if since else None, 'currency': 'BRL',
+                    'fxUsdBrl': fx, 'unpriced': [r['symbol'] for r in rows if r['value'] is None]},
+        'positions': rows, 'events': events,
+        'transactions': [{**t, 'trade_date': t['trade_date'].isoformat()} for t in reversed(trades)],
+    }
+
+
+def checked(trade: Trade, today=None):
+    symbol = trade.symbol.strip().upper()
+    if not SYMBOL.fullmatch(symbol):
+        raise HTTPException(400, 'Ticker inválido. / Invalid ticker.')
+    if trade.status == 'executed' and trade.trade_date > (today or date.today()):
+        raise HTTPException(400, 'Operação executada não pode ter data futura. / An executed trade cannot be in the future.')
+    return {**trade.model_dump(), 'symbol': symbol, 'note': trade.note.strip()}
+
+
+def save(user, values, trade_id=None):
+    conn = connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('''SELECT id,symbol,side,status,quantity,price,trade_date,note FROM portfolio_transactions
+                WHERE user_id=%s''', (user,))
+            trades = [row_trade(row) for row in cur.fetchall()]
+            if trade_id is not None and not any(t['id'] == trade_id for t in trades):
+                raise HTTPException(404, 'Operação não encontrada. / Trade not found.')
+            try:
+                positions([t for t in trades if t['id'] != trade_id] + ([{**values, 'id': trade_id}] if values else []))
+            except ValueError:
+                raise HTTPException(400, 'A venda supera a quantidade em carteira nessa data. / The sale exceeds the shares held on that date.') from None
+            params = (values or {}).get
+            if values is None:
+                cur.execute('DELETE FROM portfolio_transactions WHERE id=%s AND user_id=%s', (trade_id, user))
+            elif trade_id is None:
+                cur.execute('''INSERT INTO portfolio_transactions(user_id,symbol,side,status,quantity,price,trade_date,note)
+                    VALUES(%s,%s,%s,%s,%s,%s,%s,%s)''', (user, params('symbol'), params('side'), params('status'),
+                                                        params('quantity'), params('price'), params('trade_date'), params('note')))
+            else:
+                cur.execute('''UPDATE portfolio_transactions SET symbol=%s,side=%s,status=%s,quantity=%s,price=%s,trade_date=%s,note=%s
+                    WHERE id=%s AND user_id=%s''', (params('symbol'), params('side'), params('status'), params('quantity'),
+                                                    params('price'), params('trade_date'), params('note'), trade_id, user))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+@router.get('')
+async def get_portfolio(user: str = Depends(require_active_user)):
+    return await asyncio.to_thread(build, user)
+
+
+@router.post('/transactions', status_code=201)
+async def add_trade(trade: Trade, user: str = Depends(require_active_user)):
+    await asyncio.to_thread(save, user, checked(trade))
+    return {'ok': True}
+
+
+@router.put('/transactions/{trade_id}')
+async def edit_trade(trade_id: int, trade: Trade, user: str = Depends(require_active_user)):
+    await asyncio.to_thread(save, user, checked(trade), trade_id)
+    return {'ok': True}
+
+
+@router.delete('/transactions/{trade_id}')
+async def delete_trade(trade_id: int, user: str = Depends(require_active_user)):
+    await asyncio.to_thread(save, user, None, trade_id)
+    return {'ok': True}

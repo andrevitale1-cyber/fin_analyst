@@ -13,6 +13,7 @@ import AnalysisMarketChart from "../../../components/AnalysisMarketChart";
 import AnalysisText from "../../../components/AnalysisText";
 import ExportAnalysisPdf from "../../../components/ExportAnalysisPdf";
 import CompanyComparison from "../../../components/CompanyComparison";
+import Portfolio from "../../../components/Portfolio";
 import DetailedQuarterlyAnalysis from "../../../components/DetailedQuarterlyAnalysis";
 import AnalysisWaitEstimate from "../../../components/AnalysisWaitEstimate";
 import ConfirmDeleteDialog from "../../../components/ConfirmDeleteDialog";
@@ -110,7 +111,7 @@ export default function FinancialDashboard() {
   accountRef.current = user?.id;
   useEffect(() => { setPendingDelete(null); setDeletingHistory(false); setDeleteHistoryError(""); }, [user?.id]);
 
-  const [currentView, setCurrentView] = useState<'dashboard' | 'history' | 'result' | 'table' | 'comparison'>('dashboard');
+  const [currentView, setCurrentView] = useState<'dashboard' | 'history' | 'result' | 'table' | 'comparison' | 'portfolio'>('dashboard');
   const [openingAnalysis, setOpeningAnalysis] = useState(true);
   const [openAnalysisError, setOpenAnalysisError] = useState(false);
   const analysisRequest = useRef<AbortController | null>(null);
@@ -206,7 +207,7 @@ export default function FinancialDashboard() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const view = params.get("view");
-    if (view === "history" || view === "table" || view === "comparison") setCurrentView(view);
+    if (view === "history" || view === "table" || view === "comparison" || view === "portfolio") setCurrentView(view);
     const company = params.get("company")?.trim() || "";
     const known = QUICK_COMPANIES.find(item => item.ticker === company.toUpperCase());
     if (known) chooseCompany(known);
@@ -346,7 +347,7 @@ export default function FinancialDashboard() {
     }
   };
 
-  const handleNavClick = (view: 'dashboard' | 'history' | 'table' | 'comparison') => {
+  const handleNavClick = (view: 'dashboard' | 'history' | 'table' | 'comparison' | 'portfolio') => {
     analysisRequest.current?.abort(); setOpeningAnalysis(false); setOpenAnalysisError(false);
     setIsSidebarOpen(false);
     window.history.replaceState(null, '', `/${locale}/dashboard${view === 'dashboard' ? '' : `?view=${view}`}`);
@@ -576,6 +577,7 @@ export default function FinancialDashboard() {
         </div>
         {currentView === 'dashboard' && <QuarterlyUpdateNotice locale={locale} />}
 
+        {currentView === 'portfolio' && <Portfolio key={`${user?.id}:${locale}`} />}
         {currentView === 'comparison' && <CompanyComparison key={`${user?.id}:${locale}`} premium={isPremium} unlimited={unlimitedAnalyses} onUpgrade={() => setShowUpgradeModal(true)} onOpenAnalysis={id => void openComparedAnalysis(id)} onUsageChange={() => setAccessRetry(value => value+1)} />}
         {currentView === 'table' && (
           <div className="animate-in fade-in duration-500 max-w-6xl mx-auto pb-20">
