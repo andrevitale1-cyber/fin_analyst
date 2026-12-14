@@ -207,23 +207,24 @@ def currency_of(symbol, snapshot):
 def build(user, today=None):
     today = today or date.today()
     trades = load_trades(user)
-    book = positions(trades)
+    book, start = positions(trades), today - timedelta(days=365)
+    # Positions sold inside the window still need prices, or their sale would count as a loss.
+    traded = list(dict.fromkeys([*book, *(t['symbol'] for t in executed(trades) if t['trade_date'] > start)]))
     with ThreadPoolExecutor(max_workers=8) as pool:
-        snapshots = dict(zip(book, pool.map(lambda s: market_data.market_snapshot(s, '1y'), book)))
+        snapshots = dict(zip(traded, pool.map(lambda s: market_data.market_snapshot(s, '1y'), traded)))
         payouts = dict(zip(book, pool.map(dividends, book)))
-    fx = usd_brl() if any(currency_of(s, snapshots[s]) != 'BRL' for s in book) else None
-    rows, closes = [], {}
+    fx = usd_brl() if any(currency_of(s, snapshots[s]) != 'BRL' for s in traded) else None
+    rates = {s: 1.0 if currency_of(s, snap) == 'BRL' else fx if currency_of(s, snap) == 'USD' else None for s, snap in snapshots.items()}
+    # shortcut: history and flows converted at today's USD/BRL, so 12m return of US holdings ignores FX moves; store FX history to fix.
+    closes = {s: [(as_date(pt['time']), pt['close'] * rates[s]) for pt in snapshots[s].get('points', [])] for s in traded if rates[s]}
+    rows = []
     for symbol, p in book.items():
         snap = snapshots[symbol]
-        currency = currency_of(symbol, snap)
-        rate = 1.0 if currency == 'BRL' else fx if currency == 'USD' else None
+        currency, rate = currency_of(symbol, snap), rates[symbol]
         price, change = market_data.number(snap.get('price')), market_data.number(snap.get('changePercent'))
         value = p['quantity'] * price * rate if price is not None and rate else None
         day_change = value * change / (100 + change) if value is not None and change is not None and change > -100 else None
         cost = p['cost'] * rate if rate else None
-        if rate:
-            # shortcut: history converted at today's USD/BRL, so 12m return of US holdings ignores FX moves; store FX history to fix.
-            closes[symbol] = [(as_date(pt['time']), pt['close'] * rate) for pt in snap.get('points', [])]
         rows.append({'symbol': symbol, 'quantity': p['quantity'], 'averagePrice': p['cost'] / p['quantity'],
                      'currency': currency, 'price': price, 'changePercent': change, 'value': value, 'dayChange': day_change,
                      'cost': cost, 'gain': value - cost if value is not None and cost is not None else None,
@@ -235,7 +236,8 @@ def build(user, today=None):
     rows.sort(key=lambda r: -(r['value'] or 0))
     day = sum(r['dayChange'] for r in rows if r['dayChange'] is not None)
     base = total - day
-    twr, since = time_weighted_return(trades, closes, today - timedelta(days=365)) if closes else (None, None)
+    priced = [{**t, 'price': t['price'] * rates[t['symbol']]} for t in trades if closes.get(t['symbol'])]
+    twr, since = time_weighted_return(priced, closes, start) if priced else (None, None)
     events = [{'type': 'planned', 'id': t['id'], 'symbol': t['symbol'], 'side': t['side'], 'date': t['trade_date'].isoformat(),
                'quantity': t['quantity'], 'price': t['price']}
               for t in trades if t['status'] == 'planned']

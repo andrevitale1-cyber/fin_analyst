@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from fastapi import FastAPI
@@ -116,3 +116,20 @@ def test_each_account_has_a_ticker_limit(client, monkeypatch):
     assert post(api, symbol='VALE3', quantity=1, price=30, trade_date='2026-03-01').status_code == 201
     assert post(api, symbol='WEGE3', quantity=1, price=30, trade_date='2026-03-01').status_code == 400
     assert post(api, symbol='PETR4', quantity=1, price=31, trade_date='2026-03-02').status_code == 201
+
+
+def test_twelve_month_return_converts_us_purchases_and_prices_closed_positions(client, monkeypatch):
+    api, _ = client
+    today = date.today()
+    days = [today - timedelta(days=n) for n in (30, 20, 10, 0)]
+    series = {'AAPL': [100.0, 100.0, 110.0, 110.0], 'VALE3': [50.0, 50.0, 50.0, 50.0]}
+    monkeypatch.setattr(portfolio.market_data, 'market_snapshot', lambda symbol, period: {
+        'price': series[symbol][-1], 'changePercent': 0.0, 'currency': 'USD' if symbol == 'AAPL' else 'BRL',
+        'points': [{'time': d.isoformat(), 'close': c} for d, c in zip(days, series[symbol])]})
+    assert post(api, symbol='AAPL', quantity=10, price=100, trade_date=days[0].isoformat()).status_code == 201
+    assert post(api, symbol='AAPL', quantity=10, price=110, trade_date=days[2].isoformat()).status_code == 201
+    assert post(api, symbol='VALE3', quantity=10, price=50, trade_date=days[0].isoformat()).status_code == 201
+    assert post(api, symbol='VALE3', side='sell', quantity=10, price=50, trade_date=days[1].isoformat()).status_code == 201
+    summary = api.get('/api/portfolio').json()['summary']
+    # AAPL rose 10%; its second buy is a flow in reais, and the flat VALE3 round trip adds nothing.
+    assert summary['return12m'] == pytest.approx(10)
