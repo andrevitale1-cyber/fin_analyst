@@ -107,3 +107,12 @@ def test_invalid_trades_and_other_users_rows_are_refused(client):
     assert api.get('/api/portfolio').json()['positions'][0]['quantity'] == 20
     assert api.delete(f'/api/portfolio/transactions/{trade_id}').status_code == 200
     assert api.get('/api/portfolio').json()['positions'] == []
+
+
+def test_each_account_has_a_ticker_limit(client, monkeypatch):
+    api, _ = client
+    monkeypatch.setattr(portfolio, 'MAX_SYMBOLS', 2)
+    assert post(api, symbol='PETR4', quantity=1, price=30, trade_date='2026-03-01').status_code == 201
+    assert post(api, symbol='VALE3', quantity=1, price=30, trade_date='2026-03-01').status_code == 201
+    assert post(api, symbol='WEGE3', quantity=1, price=30, trade_date='2026-03-01').status_code == 400
+    assert post(api, symbol='PETR4', quantity=1, price=31, trade_date='2026-03-02').status_code == 201

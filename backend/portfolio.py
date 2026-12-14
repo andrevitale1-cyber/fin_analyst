@@ -25,6 +25,8 @@ logger = logging.getLogger('uvicorn.error')
 SYMBOL = re.compile(r'[A-Z0-9][A-Z0-9.-]{0,14}')
 B3 = re.compile(r'[A-Z]{4}\d{1,2}')  # same rule market_data uses to pick brapi
 EPSILON = 1e-9
+# Each held ticker costs quote and dividend calls on shared provider keys, so bound what one account can store.
+MAX_SYMBOLS, MAX_TRADES = 50, 2000
 _dividends = {}
 
 
@@ -156,6 +158,8 @@ def dividends(symbol):
         if amount and amount > 0 and isinstance(event.get('date'), (int, float)):
             rows.append((datetime.fromtimestamp(event['date'], timezone.utc).date(), amount))
     rows.sort()
+    if len(_dividends) > 1000:
+        _dividends.clear()
     _dividends[symbol] = (time.monotonic() + (6 * 3600 if chart else 60), rows)
     return rows
 
@@ -272,8 +276,13 @@ def save(user, values, trade_id=None):
             trades = [row_trade(row) for row in cur.fetchall()]
             if trade_id is not None and not any(t['id'] == trade_id for t in trades):
                 raise HTTPException(404, 'Operação não encontrada. / Trade not found.')
+            others = [t for t in trades if t['id'] != trade_id]
+            if values and trade_id is None and len(trades) >= MAX_TRADES:
+                raise HTTPException(400, f'Limite de {MAX_TRADES} operações atingido. / Limit of {MAX_TRADES} trades reached.')
+            if values and len({t['symbol'] for t in others} | {values['symbol']}) > MAX_SYMBOLS:
+                raise HTTPException(400, f'Limite de {MAX_SYMBOLS} ativos atingido. / Limit of {MAX_SYMBOLS} tickers reached.')
             try:
-                positions([t for t in trades if t['id'] != trade_id] + ([{**values, 'id': trade_id}] if values else []))
+                positions(others + ([{**values, 'id': trade_id}] if values else []))
             except ValueError:
                 raise HTTPException(400, 'A venda supera a quantidade em carteira nessa data. / The sale exceeds the shares held on that date.') from None
             params = (values or {}).get
