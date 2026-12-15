@@ -577,7 +577,7 @@ export default function FinancialDashboard() {
         </div>
         {currentView === 'dashboard' && <QuarterlyUpdateNotice locale={locale} />}
 
-        {currentView === 'portfolio' && <Portfolio key={`${user?.id}:${locale}`} />}
+        {currentView === 'portfolio' && <Portfolio key={`${user?.id}:${locale}`} onOpenAnalysis={id => void openComparedAnalysis(id)} onUpgrade={() => setShowUpgradeModal(true)} onUsageChange={() => setAccessRetry(value => value + 1)} />}
         {currentView === 'comparison' && <CompanyComparison key={`${user?.id}:${locale}`} premium={isPremium} unlimited={unlimitedAnalyses} onUpgrade={() => setShowUpgradeModal(true)} onOpenAnalysis={id => void openComparedAnalysis(id)} onUsageChange={() => setAccessRetry(value => value+1)} />}
         {currentView === 'table' && (
           <div className="animate-in fade-in duration-500 max-w-6xl mx-auto pb-20">
