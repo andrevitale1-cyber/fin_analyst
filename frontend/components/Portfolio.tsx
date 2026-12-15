@@ -11,7 +11,7 @@ type AssetClass = "shares" | "funds" | "bdrs" | "stocks";
 type Position = { symbol: string; quantity: number; averagePrice: number; currency: string; price: number | null; changePercent: number | null; value: number | null; dayChange: number | null; cost: number | null; gain: number | null; gainPercent: number | null; weight: number | null; assetClass: AssetClass };
 type Event = { type: "planned" | "dividend" | "results"; symbol: string; date: string | null; side?: "buy" | "sell"; quantity?: number; price?: number; perShare?: number; amount?: number; currency?: string; year?: number; quarter?: number; url?: string | null };
 type Trade = { id: number; symbol: string; side: "buy" | "sell"; status: "executed" | "planned"; quantity: number; price: number; trade_date: string; note: string };
-type Data = { summary: { value: number; cost: number; dayChange: number; dayChangePercent: number | null; return12m: number | null; return12mSince: string | null; unpriced: string[] }; positions: Position[]; events: Event[]; transactions: Trade[]; history: { month: string; value: number; invested: number }[] };
+type Data = { summary: { value: number; cost: number; dayChange: number; dayChangePercent: number | null; return12m: number | null; return12mSince: string | null; unpriced: string[]; noHistory: string[] }; positions: Position[]; events: Event[]; transactions: Trade[]; history: { month: string; value: number; invested: number }[] };
 type Draft = Omit<Trade, "id" | "quantity" | "price"> & { id?: number; quantity: string; price: string };
 type Tab = "summary" | "positions" | "income" | "trades";
 
@@ -67,7 +67,7 @@ function Card({ title, action, children, className = "" }: { title: React.ReactN
 function Donut({ slices }: { slices: { label: string; value: number; color: string }[] }) {
   const total = slices.reduce((sum, s) => sum + s.value, 0), r = 15.915;
   let offset = 0;
-  return <svg viewBox="0 0 42 42" className="mx-auto h-52 w-52 -rotate-90" role="img" aria-label={slices.map(s => `${s.label} ${Math.round(s.value / total * 100)}%`).join(", ")}>
+  return <svg viewBox="0 0 42 42" className="mx-auto h-52 w-52 -rotate-90" role="img" aria-label={total > 0 ? slices.map(s => `${s.label} ${Math.round(s.value / total * 100)}%`).join(", ") : ""}>
     <circle cx="21" cy="21" r={r} fill="none" stroke="#f0f0f3" strokeWidth="7" />
     {total > 0 && slices.map(s => { const share = s.value / total * 100, arc = <circle key={s.label} cx="21" cy="21" r={r} fill="none" stroke={s.color} strokeWidth="7" strokeDasharray={`${share} ${100 - share}`} strokeDashoffset={-offset} />; offset += share; return arc; })}
   </svg>;
@@ -142,6 +142,9 @@ export default function Portfolio() {
   const slices = mix === "class" ? groups.map(g => ({ label: label(g.key), value: g.value, color: CLASSES[g.key].color }))
     : (data?.positions ?? []).filter(p => p.value).map((p, i) => ({ label: p.symbol, value: p.value!, color: PALETTE[i % PALETTE.length] }));
   const peak = Math.max(1, ...(data?.history ?? []).map(h => Math.max(h.value, h.invested)));
+  const peakValue = Math.max(0, ...(data?.history ?? []).map(h => h.value));
+  // Undated official results would otherwise fill the short preview ahead of dividends and planned trades.
+  const preview = [...(data?.events ?? []).filter(e => e.date), ...(data?.events ?? []).filter(e => !e.date)].slice(0, 3);
   const dividends = (data?.events ?? []).filter(e => e.type === "dividend");
   const received = dividends.filter(e => e.currency === "BRL").reduce((sum, e) => sum + (e.amount ?? 0), 0);
 
@@ -175,7 +178,7 @@ export default function Portfolio() {
       <p className="mt-3 text-xs leading-5 text-[#70707d]">{s.return12mSince && s.return12mSince > new Date(Date.now() - 360 * 864e5).toLocaleDateString("en-CA") ? `${en ? "Since" : "Desde"} ${date(s.return12mSince)} · ` : ""}{en ? "Time-weighted, price only" : "Ponderada no tempo, só preço"}</p>
     </Card>,
     <Card key="events" title={en ? "Events" : "Eventos"} action={data!.events.length > 3 && <button type="button" onClick={() => setTab("income")} className="text-sm text-[#5266eb] hover:underline">{en ? "View all" : "Ver todos"}</button>}>
-      {data!.events.length ? <ul className="-mx-2">{data!.events.slice(0, 3).map(eventRow)}</ul> : <p className="text-sm text-[#70707d]">{en ? "Dividends, earnings releases and your planned trades show up here." : "Proventos, resultados divulgados e suas operações planejadas aparecem aqui."}</p>}
+      {data!.events.length ? <ul className="-mx-2">{preview.map(eventRow)}</ul> : <p className="text-sm text-[#70707d]">{en ? "Dividends, earnings releases and your planned trades show up here." : "Proventos, resultados divulgados e suas operações planejadas aparecem aqui."}</p>}
     </Card>,
   ];
 
@@ -207,22 +210,28 @@ export default function Portfolio() {
           </div>
 
           {data.positions.length > 0 && <>
-            <Card title={en ? "Holdings" : "Ativos na carteira"} action={<select value={mix} onChange={e => setMix(e.target.value as "class" | "asset")} aria-label={en ? "Group by" : "Agrupar por"} className="h-9 rounded-lg border border-[#dcdce3] bg-white px-3 text-sm"><option value="class">{en ? "Type" : "Tipo"}</option><option value="asset">{en ? "Asset" : "Ativo"}</option></select>}>
+            {s.value > 0 && <Card title={en ? "Holdings" : "Ativos na carteira"} action={<select value={mix} onChange={e => setMix(e.target.value as "class" | "asset")} aria-label={en ? "Group by" : "Agrupar por"} className="h-9 rounded-lg border border-[#dcdce3] bg-white px-3 text-sm"><option value="class">{en ? "Type" : "Tipo"}</option><option value="asset">{en ? "Asset" : "Ativo"}</option></select>}>
               <div className="grid items-center gap-6 border-t border-[#ededf0] pt-5 sm:grid-cols-[auto_1fr]">
                 <Donut slices={slices} />
-                <ul className="space-y-3">{slices.map(sl => <li key={sl.label} className="flex items-center gap-3 text-sm"><span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded" style={{ background: sl.color }} /><span className="flex-1">{sl.label}</span><Percent value={sl.value / s.value * 100} className="text-[#1e1e2a]" /></li>)}</ul>
+                <ul className="space-y-3">{slices.map(sl => <li key={sl.label} className="flex items-center gap-3 text-sm"><span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded" style={{ background: sl.color }} /><span className="flex-1">{sl.label}</span><Percent value={s.value ? sl.value / s.value * 100 : null} className="text-[#1e1e2a]" /></li>)}</ul>
               </div>
-            </Card>
+            </Card>}
 
-            {data.history.length > 0 && <Card title={en ? "Portfolio over time" : "Evolução do patrimônio"} action={<span className="flex items-center gap-3 text-xs text-[#70707d]"><span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#5266eb]" />{en ? "Invested" : "Investido"}</span><span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#b9c2f7]" />{en ? "Gain" : "Ganho"}</span></span>}>
+            {data.history.length > 0 && <Card title={en ? "Portfolio over time" : "Evolução do patrimônio"} action={<span className="flex items-center gap-3 text-xs text-[#70707d]"><span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#5266eb]" />{en ? "Invested" : "Investido"}</span><span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#b9c2f7]" />{en ? "Gain" : "Ganho"}</span>{data.history.some(h => h.value < h.invested) && <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#f1b3b3]" />{en ? "Below cost" : "Abaixo do investido"}</span>}</span>}>
               <div className="flex h-48 items-end gap-1.5 border-b border-[#ededf0] sm:gap-2" role="img" aria-label={data.history.map(h => `${monthLabel(h.month)}: ${Math.round(h.value)}`).join(", ")}>
-                {data.history.map(h => { const base = Math.min(h.value, h.invested), gain = Math.max(0, h.value - h.invested); return <div key={h.month} className="flex h-full min-w-0 flex-1 flex-col justify-end" title={monthLabel(h.month)}>
-                  {gain > 0 && <div className="rounded-t-[4px] bg-[#b9c2f7]" style={{ height: `${gain / peak * 100}%` }} />}
-                  <div className={`bg-[#5266eb] ${gain > 0 ? "" : "rounded-t-[4px]"}`} style={{ height: `${base / peak * 100}%` }} />
+                {data.history.map(h => { const gain = h.value - h.invested; return <div key={h.month} className="relative flex h-full min-w-0 flex-1 flex-col justify-end" title={monthLabel(h.month)}>
+                  {gain >= 0 ? <>
+                    {gain > 0 && <div className="rounded-t-[4px] bg-[#b9c2f7]" style={{ height: `${gain / peak * 100}%` }} />}
+                    <div className={`bg-[#5266eb] ${gain > 0 ? "" : "rounded-t-[4px]"}`} style={{ height: `${h.invested / peak * 100}%` }} />
+                  </> : <>
+                    <div className="absolute inset-x-0 border-t-2 border-[#5266eb]" style={{ bottom: `${h.invested / peak * 100}%` }} />
+                    <div className="rounded-t-[4px] bg-[#f1b3b3]" style={{ height: `${h.value / peak * 100}%` }} />
+                  </>}
                 </div>; })}
               </div>
               <div className="mt-2 flex gap-1.5 sm:gap-2">{data.history.map((h, i) => <span key={h.month} className={`min-w-0 flex-1 text-center text-[10px] text-[#70707d] sm:text-xs ${i % 2 ? "invisible sm:visible" : ""}`}>{monthLabel(h.month)}</span>)}</div>
-              <p className="mt-3 text-xs text-[#70707d]">{en ? "Peak" : "Máximo"} <Money value={peak} compact /> · {en ? "month-end values" : "valores no fim de cada mês"}</p>
+              <p className="mt-3 text-xs text-[#70707d]">{en ? "Peak" : "Máximo"} <Money value={peakValue} compact /> · {en ? "month-end values; under cost, the line marks what was invested" : "valores no fim de cada mês; abaixo do investido, a linha marca o valor investido"}</p>
+              {s.noHistory.length > 0 && <p className="mt-1 text-xs text-[#a15c00]">{en ? "No price history for " : "Sem histórico de preço para "}{s.noHistory.join(", ")}{en ? ", left out of the chart." : ", fora do gráfico."}</p>}
             </Card>}
 
             <section>

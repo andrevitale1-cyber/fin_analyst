@@ -478,12 +478,13 @@ def _market_snapshot(symbol, period, quote_only=False):
                 history = history.get("historicalDataPrice", history.get("prices", []))
             points = []
             for row in history if isinstance(history, list) else []:
-                value = number(row.get("adjustedClose") or row.get("close"))
+                value, raw = number(row.get("adjustedClose") or row.get("close")), number(row.get("close"))
                 stamp = row.get("date") or row.get("datetime")
                 if isinstance(stamp, (int, float)):
                     stamp = datetime.fromtimestamp(stamp, timezone.utc).isoformat()
                 if value is not None and value > 0 and isinstance(stamp, str):
-                    points.append({"time": stamp, "close": value})
+                    # Keep the traded price too: the portfolio values past holdings at it, not at the dividend-adjusted one.
+                    points.append({"time": stamp, "close": value, **({"nominal": raw} if raw and raw > 0 and raw != value else {})})
             result = {"symbol": symbol, "price": number(quote.get("regularMarketPrice")), "changePercent": number(quote.get("regularMarketChangePercent")), "asOf": quote.get("regularMarketTime"), "currency": quote.get("currency"), "points": points, "source": "brapi", "sourceUrl": "https://brapi.dev/docs/acoes/historico"}
             result['interval'] = used_interval
             result['unavailableReason'] = unavailable_reason or ('plan_interval' if period == '1d' and used_interval == '1d' else None)

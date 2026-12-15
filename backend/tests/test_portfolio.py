@@ -146,3 +146,20 @@ def test_monthly_history_values_holdings_and_cost_at_each_month_end():
     assert rows == [{'month': '2026-01', 'value': 110.0, 'invested': 100.0},
                     {'month': '2026-02', 'value': 260.0, 'invested': 220.0},
                     {'month': '2026-03', 'value': 280.0, 'invested': 220.0}]
+
+
+def test_history_uses_traded_prices_and_flags_holdings_without_history(client, monkeypatch):
+    api, _ = client
+    today = date.today()
+    points = {'PETR4': [{'time': (today - timedelta(days=40)).isoformat(), 'close': 9.0, 'nominal': 10.0},
+                        {'time': today.isoformat(), 'close': 12.0}], 'AAPL': []}
+    monkeypatch.setattr(portfolio.market_data, 'market_snapshot', lambda symbol, period: {
+        'price': 12.0 if symbol == 'PETR4' else 100.0, 'changePercent': 0.0, 'currency': 'USD' if symbol == 'AAPL' else 'BRL', 'points': points[symbol]})
+    day = (today - timedelta(days=60)).isoformat()
+    assert post(api, symbol='PETR4', quantity=10, price=10, trade_date=day).status_code == 201
+    assert post(api, symbol='AAPL', quantity=1, price=90, trade_date=day).status_code == 201
+    body = api.get('/api/portfolio').json()
+    assert body['summary']['noHistory'] == ['AAPL']
+    month = (today - timedelta(days=40)).strftime('%Y-%m')
+    if month != today.strftime('%Y-%m'):
+        assert next(h for h in body['history'] if h['month'] == month)['value'] == 100  # traded close, not the adjusted 9.0

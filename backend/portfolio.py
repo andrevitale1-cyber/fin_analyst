@@ -243,7 +243,7 @@ def build(user, today=None):
     fx = usd_brl() if any(currency_of(s, snapshots[s]) != 'BRL' for s in traded) else None
     rates = {s: 1.0 if currency_of(s, snap) == 'BRL' else fx if currency_of(s, snap) == 'USD' else None for s, snap in snapshots.items()}
     # shortcut: history and flows converted at today's USD/BRL, so 12m return of US holdings ignores FX moves; store FX history to fix.
-    closes = {s: [(as_date(pt['time']), pt['close'] * rates[s]) for pt in snapshots[s].get('points', [])] for s in traded if rates[s]}
+    closes = {s: [(as_date(pt['time']), pt.get('nominal', pt['close']) * rates[s]) for pt in snapshots[s].get('points', [])] for s in traded if rates[s]}
     rows = []
     for symbol, p in book.items():
         snap = snapshots[symbol]
@@ -282,7 +282,8 @@ def build(user, today=None):
                     'dayChange': day, 'dayChangePercent': day / base * 100 if base > 0 else None,
                     'return12m': twr * 100 if twr is not None else None,
                     'return12mSince': since.isoformat() if since else None, 'currency': 'BRL',
-                    'fxUsdBrl': fx, 'unpriced': [r['symbol'] for r in rows if r['value'] is None]},
+                    'fxUsdBrl': fx, 'unpriced': [r['symbol'] for r in rows if r['value'] is None],
+                    'noHistory': [s for s in book if not closes.get(s)]},
         'positions': rows, 'events': events,
         'history': monthly_history(priced, closes, today) if priced else [],
         'transactions': [{**t, 'trade_date': t['trade_date'].isoformat()} for t in reversed(trades)],
