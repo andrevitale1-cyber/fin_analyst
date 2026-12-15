@@ -8,10 +8,11 @@ import { Money } from "./Portfolio";
 type Status = "ready" | "review" | "duplicate" | "oversold" | "future";
 type Row = { symbol: string; side: "buy" | "sell"; quantity: number; price: number; trade_date: string; note: string; status: Status };
 type Preview = { label: string; rows: Row[]; skipped: { reason: string; count: number }[] };
-type Request = (path: string, init?: RequestInit) => Promise<{ imported?: number } & Partial<Preview>>;
+type Request = (path: string, init?: RequestInit) => Promise<{ imported?: number; alreadySaved?: boolean } & Partial<Preview>>;
 
 // Rows that would save as they are; the others start unticked so the person decides.
 const PICKED: Status[] = ["ready", "review"];
+const MAX_BATCH = 2000; // the API takes one account's whole trade limit per import
 const pill = "inline-flex h-9 items-center gap-2 rounded-full px-4 text-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5266eb] disabled:opacity-60";
 
 export default function StatementImport({ request, onImported, variant, onDismiss }: { request: Request; onImported: () => void; variant: "banner" | "pill"; onDismiss?: () => void }) {
@@ -42,11 +43,13 @@ export default function StatementImport({ request, onImported, variant, onDismis
 
   const save = async () => {
     if (!preview) return;
+    if (picked.size > MAX_BATCH) { setError(en ? `Pick at most ${MAX_BATCH} trades per import.` : `Escolha no máximo ${MAX_BATCH} operações por importação.`); return; }
     setBusy(true); setError("");
     const trades = preview.rows.filter((_, i) => picked.has(i)).map(({ symbol, side, quantity, price, trade_date, note }) => ({ symbol, side, quantity, price, trade_date, note }));
     try {
       const body = await request("/import", { method: "POST", body: JSON.stringify({ trades }) });
-      setPreview(null); setDone(en ? `${body.imported} trades imported.` : `${body.imported} operações importadas.`); onImported();
+      setPreview(null); onImported();
+      setDone(body.alreadySaved ? (en ? "These trades were already saved." : "Essas operações já estavam salvas.") : en ? `${body.imported} trades imported.` : `${body.imported} operações importadas.`);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 

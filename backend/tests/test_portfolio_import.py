@@ -125,7 +125,7 @@ def test_preview_then_import_saves_all_rows_or_none(api):
     refused = test_client.post('/api/portfolio/import', json={'trades': oversell})
     assert refused.status_code == 400 and 'PETR4' in refused.json()['detail']
     assert portfolio.load_trades(user['id']) == []
-    assert test_client.post('/api/portfolio/import', json={'trades': trades}).json() == {'imported': 3}
+    assert test_client.post('/api/portfolio/import', json={'trades': trades}).json() == {'imported': 3, 'alreadySaved': False}
     assert len(portfolio.load_trades(user['id'])) == 3
     again = test_client.post('/api/portfolio/import/preview', files={'file': ('mov.xlsx', xlsx(MOVIMENTACAO))}).json()
     assert {r['status'] for r in again['rows']} == {'duplicate'}
@@ -136,3 +136,48 @@ def test_import_respects_the_ticker_limit(api, monkeypatch):
     monkeypatch.setattr(portfolio, 'MAX_SYMBOLS', 1)
     trades = [{'symbol': s, 'side': 'buy', 'quantity': 1, 'price': 10, 'trade_date': '2026-01-05'} for s in ('PETR4', 'VALE3')]
     assert test_client.post('/api/portfolio/import', json={'trades': trades}).status_code == 400
+
+
+def saved(id, symbol, side, quantity, price, day):
+    return {'id': id, 'symbol': symbol, 'side': side, 'status': 'executed', 'quantity': quantity, 'price': price,
+            'trade_date': date.fromisoformat(day), 'note': ''}
+
+
+def test_a_sale_before_a_later_saved_purchase_is_oversold():
+    rows = portfolio_import.mark([row('PETR4', 'sell', 10, 30, '2026-01-10')], [saved(1, 'PETR4', 'buy', 10, 30, '2026-02-01')], date(2026, 12, 15))
+    assert rows[0]['status'] == 'oversold'
+
+
+def test_a_sale_that_leaves_a_later_saved_sale_short_is_oversold():
+    existing = [saved(1, 'PETR4', 'buy', 100, 30, '2026-01-02'), saved(2, 'PETR4', 'sell', 100, 35, '2026-03-02')]
+    rows = portfolio_import.mark([row('PETR4', 'sell', 50, 32, '2026-02-02')], existing, date(2026, 12, 15))
+    assert rows[0]['status'] == 'oversold'
+
+
+def test_duplicates_match_the_nearest_trade_and_future_rows_reserve_nothing():
+    existing = [saved(1, 'PETR4', 'buy', 10, 30, '2026-01-02'), saved(2, 'PETR4', 'buy', 10, 30, '2026-01-07')]
+    rows = portfolio_import.mark([row('PETR4', 'buy', 10, 30, '2026-01-07'), row('PETR4', 'buy', 10, 30, '2026-01-04')], existing, date(2026, 12, 15))
+    assert [r['status'] for r in rows] == ['duplicate', 'duplicate']
+    rows = portfolio_import.mark([row('VALE3', 'buy', 1, 60, '2026-12-20'), row('VALE3', 'buy', 1, 60, '2026-12-14')],
+                                 [saved(3, 'VALE3', 'buy', 1, 60, '2026-12-15')], date(2026, 12, 15))
+    assert [r['status'] for r in rows] == ['future', 'duplicate']
+
+
+def test_semicolon_csv_keeps_dot_decimals():
+    assert [portfolio_import.number(v, True) for v in ('35.20', '1.5', '1.000', '1.234.567', '1.234,5')] == [35.2, 1.5, 1000.0, 1234567.0, 1234.5]
+
+
+def test_xml_declared_in_another_encoding_is_refused():
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as z:
+        z.writestr('xl/workbook.xml', '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE x [<!ENTITY a "b">]><workbook/>'.encode('utf-16'))
+    with pytest.raises(portfolio_import.HTTPException):
+        list(portfolio_import.xlsx_rows(buffer.getvalue()))
+
+
+def test_a_retried_import_saves_nothing_twice(api):
+    test_client, user = api
+    trades = [{'symbol': 'PETR4', 'side': 'buy', 'quantity': 10, 'price': 30, 'trade_date': '2026-01-05', 'note': 'Extrato B3 · Negociação'}]
+    assert test_client.post('/api/portfolio/import', json={'trades': trades}).json() == {'imported': 1, 'alreadySaved': False}
+    assert test_client.post('/api/portfolio/import', json={'trades': trades}).json() == {'imported': 1, 'alreadySaved': True}
+    assert len(portfolio.load_trades(user['id'])) == 1

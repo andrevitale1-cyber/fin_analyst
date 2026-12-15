@@ -44,10 +44,12 @@ def xlsx_rows(content):
             raise bad_file()
 
         def xml(name):
-            data = book.read(name)
-            if b'<!DOCTYPE' in data or b'<!ENTITY' in data:
+            # Parse as UTF-8 text without its declaration, so no other encoding can hide a DOCTYPE or entity.
+            text = book.read(name).decode('utf-8-sig')
+            text = re.sub(r'^\s*<\?xml[^>]*\?>', '', text)
+            if re.search(r'<!\s*(DOCTYPE|ENTITY)', text, re.I):
                 raise bad_file()
-            return ElementTree.fromstring(data)
+            return ElementTree.fromstring(text)
 
         names = set(book.namelist())
         shared = []
@@ -89,7 +91,7 @@ def xlsx_rows(content):
             yield table, False
     except HTTPException:
         raise
-    except (zipfile.BadZipFile, KeyError, ElementTree.ParseError, ValueError, IndexError):
+    except (zipfile.BadZipFile, KeyError, ElementTree.ParseError, ValueError, IndexError):  # UnicodeDecodeError is a ValueError
         raise bad_file() from None
 
 
@@ -115,8 +117,8 @@ def number(value, comma_decimal=False):
         text = text.replace('.', '').replace(',', '.') if text.rfind(',') > text.rfind('.') else text.replace(',', '')
     elif ',' in text:
         text = text.replace('.', '').replace(',', '.')
-    elif text.count('.') > 1 or comma_decimal:
-        text = text.replace('.', '')
+    elif text.count('.') > 1 or (comma_decimal and re.fullmatch(r'-?\d{1,3}(\.\d{3})+', text)):
+        text = text.replace('.', '')  # '1.234.567', or '1.000' where commas are the decimals
     try:
         return float(text)
     except ValueError:
@@ -239,24 +241,38 @@ def parse(content):
 def mark(rows, existing, today):
     """Status of each row: ready, review (shares B3 credits at no cost), duplicate (already in the portfolio), oversold or future."""
     existing, taken = portfolio.executed(existing), set()
-    for r in rows:
-        match = next((t['id'] for t in existing if t['id'] not in taken and t['symbol'] == r['symbol'] and t['side'] == r['side']
+    for r in sorted(rows, key=order):
+        review = r.pop('review')
+        if r['trade_date'] > today:
+            r['status'] = 'future'
+            continue
+        # The nearest unused saved trade with the same terms; B3 settles two business days after the trade.
+        candidates = [t for t in existing if t['id'] not in taken and t['symbol'] == r['symbol'] and t['side'] == r['side']
                       and abs(t['quantity'] - r['quantity']) < 1e-9 and abs(t['price'] - r['price']) < 0.005
-                      and abs((t['trade_date'] - r['trade_date']).days) <= 7), None)  # B3 settles two business days later
-        if match is not None:
-            taken.add(match)
-        r['status'] = ('future' if r['trade_date'] > today else 'duplicate' if match is not None
-                       else 'review' if r.pop('review') else 'ready')
-    # Replay holdings so a sale of shares bought before the statement's period is flagged, not silently rejected later.
-    held = {}
-    for t in existing:
-        held[t['symbol']] = held.get(t['symbol'], 0.0) + t['quantity'] * (1 if t['side'] == 'buy' else -1)
-    for r in sorted((r for r in rows if r['status'] in ('ready', 'review')), key=order):
-        change = r['quantity'] * (1 if r['side'] == 'buy' else -1)
-        if held.get(r['symbol'], 0.0) + change < -portfolio.EPSILON:
-            r['status'] = 'oversold'
-        else:
-            held[r['symbol']] = held.get(r['symbol'], 0.0) + change
+                      and abs((t['trade_date'] - r['trade_date']).days) <= 7]
+        match = min(candidates, key=lambda t: abs((t['trade_date'] - r['trade_date']).days), default=None)
+        if match:
+            taken.add(match['id'])
+        r['status'] = 'duplicate' if match else 'review' if review else 'ready'
+    # Replay each ticker in the order save_many checks it (date, saved trades first, then new buys before sales),
+    # so a sale is kept only if it leaves every later balance, saved sales included, at zero or above.
+    for symbol in {r['symbol'] for r in rows}:
+        events = [(t['trade_date'], 0, i, t['quantity'] * (1 if t['side'] == 'buy' else -1), None)
+                  for i, t in enumerate(t for t in existing if t['symbol'] == symbol)]
+        new = sorted((r for r in rows if r['symbol'] == symbol and r['status'] in ('ready', 'review')), key=order)
+        events += [(r['trade_date'], 1, i, r['quantity'] * (1 if r['side'] == 'buy' else -1), r) for i, r in enumerate(new)]
+        events.sort(key=lambda e: e[:3])
+        sells = [k for k, e in enumerate(events) if e[4] is not None and e[3] < 0]
+        pending, balance, running = set(sells), [], 0.0
+        for k, e in enumerate(events):
+            running += e[3] if k not in pending else 0.0
+            balance.append(running)
+        for k in sells:
+            amount = -events[k][3]
+            if min(balance[k:]) + portfolio.EPSILON < amount:
+                events[k][4]['status'] = 'oversold'
+            else:
+                balance[k:] = [b - amount for b in balance[k:]]
     return rows
 
 
@@ -285,5 +301,5 @@ class Batch(BaseModel):
 @router.post('', status_code=201)
 async def import_trades(batch: Batch, user: str = Depends(require_active_user)):
     values = sorted((portfolio.checked(t) for t in batch.trades), key=order)
-    await asyncio.to_thread(portfolio.save_many, user, values)
-    return {'imported': len(values)}
+    added = await asyncio.to_thread(portfolio.save_many, user, values)
+    return {'imported': len(values), 'alreadySaved': added == 0}

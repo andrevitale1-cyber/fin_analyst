@@ -1,5 +1,6 @@
 """Private portfolio: the user's trades and planned trades, valued with the app's own market data."""
 import asyncio
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 import hashlib
@@ -397,6 +398,11 @@ def save_many(user, rows):
     try:
         with conn.cursor() as cur:
             trades = lock_trades(cur, user)
+            # A retried request after a lost response finds its rows already saved: report them, insert nothing.
+            key = lambda t: (t['symbol'], t['side'], round(t['quantity'], 9), round(t['price'], 6), t['trade_date'], t['note'])  # noqa: E731
+            saved = Counter(key(t) for t in trades)
+            if rows and not Counter(key(r) for r in rows) - saved:
+                return 0
             check_limits(trades, len(rows), [r['symbol'] for r in rows])
             # Provisional ids after the saved ones, matching the order the new rows get once inserted.
             top = max((t['id'] for t in trades), default=0)
@@ -404,6 +410,7 @@ def save_many(user, rows):
             for r in rows:
                 insert(cur, user, r)
         conn.commit()
+        return len(rows)
     except Exception:
         conn.rollback()
         raise
