@@ -17,6 +17,21 @@ from portfolio import B3, SYMBOL, logger, private_response
 router = APIRouter(prefix='/api/assets', tags=['Assets'], dependencies=[Depends(private_response)])
 QUARTERS = 4
 _multiples = {}
+# Live transcript searches spend shared search and OpenAI budget without using an analysis, so bound them per account.
+# shortcut: counters live in this process and reset on restart; move them to the database if the API runs several instances.
+LIVE_SEARCHES_PER_DAY, MISS_SECONDS = 10, 6 * 3600
+_live, _busy, _misses = {}, set(), {}
+
+
+def claim_live_search(user, today):
+    """One live search at a time per account and a daily cap; returns False when the account must wait."""
+    day, count = _live.get(user, (today, 0))
+    count = count if day == today else 0
+    if user in _busy or count >= LIVE_SEARCHES_PER_DAY:
+        return False
+    _busy.add(user)
+    _live[user] = (today, count + 1)
+    return True
 
 
 def connection():
@@ -254,13 +269,24 @@ async def transcript(symbol: str, year: int, quarter: int, user: str = Depends(r
     if not found:
         from agents.auto_fetcher import AutoFetcher
         from agents.search_client import SearchError
+        key = (symbol, year, quarter)
+        if _misses.get(key, 0) > time.monotonic():
+            raise HTTPException(404, 'Não encontramos uma transcrição pública desta call. / No public transcript of this call was found.')
+        if not claim_live_search(user, date.today()):
+            raise HTTPException(429, f'Você pode buscar até {LIVE_SEARCHES_PER_DAY} transcrições novas por dia, uma de cada vez. Tente mais tarde. / You can search up to {LIVE_SEARCHES_PER_DAY} new transcripts a day, one at a time. Please try later.')
+        # The search thread keeps running after a timeout, so the account stays busy until it really ends.
+        search = asyncio.ensure_future(asyncio.to_thread(AutoFetcher().fetch_transcript, symbol, str(year), f'{quarter}T'))
+        search.add_done_callback(lambda _: _busy.discard(user))
         try:
-            document = await asyncio.wait_for(asyncio.to_thread(AutoFetcher().fetch_transcript, symbol, str(year), f'{quarter}T'), timeout=90.0)
+            document = await asyncio.wait_for(asyncio.shield(search), timeout=90.0)
         except (asyncio.TimeoutError, TimeoutError):
             raise HTTPException(504, 'A busca pela transcrição demorou muito. Tente novamente. / The transcript search took too long. Please try again.') from None
         except (ValueError, SearchError):
             raise HTTPException(502, 'A busca de transcrições está indisponível agora. / Transcript search is unavailable right now.') from None
         if not document or not (document.text or '').strip():
+            if len(_misses) > 1000:
+                _misses.clear()
+            _misses[key] = time.monotonic() + MISS_SECONDS
             raise HTTPException(404, 'Não encontramos uma transcrição pública desta call. / No public transcript of this call was found.')
         found = document.text, document.source
     text, title = found

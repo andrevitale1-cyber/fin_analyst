@@ -54,3 +54,16 @@ def test_recent_quarters_follow_the_calendar_for_b3_and_known_fiscal_periods_abr
     assert asset_page.recent_quarters('NVDA', {(2027, 3), (2027, 2)}, today) == [(2027, 3), (2027, 2), (2027, 1), (2026, 4)]
     assert asset_page.latest_calendar_quarter(date(2026, 11, 14)) == (2026, 3) and asset_page.latest_calendar_quarter(date(2026, 11, 13)) == (2026, 2)
     assert asset_page.period_of('2026', '1T') == (2026, 1) and asset_page.period_of('26', '1T') is None
+
+
+def test_live_transcript_searches_are_one_at_a_time_and_capped_per_day(monkeypatch):
+    monkeypatch.setattr(asset_page, '_live', {}); monkeypatch.setattr(asset_page, '_busy', set())
+    day = date(2026, 12, 15)
+    assert asset_page.claim_live_search('u', day)
+    assert not asset_page.claim_live_search('u', day)  # still searching
+    for _ in range(asset_page.LIVE_SEARCHES_PER_DAY - 1):
+        asset_page._busy.discard('u')
+        assert asset_page.claim_live_search('u', day)
+    asset_page._busy.discard('u')
+    assert not asset_page.claim_live_search('u', day)
+    assert asset_page.claim_live_search('u', date(2026, 12, 16))
