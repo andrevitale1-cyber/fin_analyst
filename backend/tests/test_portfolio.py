@@ -54,11 +54,13 @@ def client(database, monkeypatch):
     db, factory = database
     db.execute('''CREATE TABLE portfolio_transactions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id TEXT,symbol TEXT,side TEXT,
         status TEXT,quantity REAL,price REAL,trade_date TEXT,note TEXT DEFAULT '',created_at TEXT DEFAULT CURRENT_TIMESTAMP)''')
+    db.execute('CREATE TABLE portfolio_targets(user_id TEXT,symbol TEXT,price REAL,updated_at TEXT,PRIMARY KEY(user_id,symbol))')
     monkeypatch.setattr(portfolio, 'connection', factory)
     quotes = {'PETR4': {'price': 40.0, 'changePercent': 2.0, 'currency': 'BRL', 'points': []},
               'AAPL': {'price': 200.0, 'changePercent': 0.0, 'currency': 'USD', 'points': []}}
     monkeypatch.setattr(portfolio.market_data, 'market_snapshot', lambda symbol, period: quotes[symbol])
     monkeypatch.setattr(portfolio, 'dividends', lambda symbol: [(date(2026, 8, 1), 0.5)] if symbol == 'PETR4' else [])
+    monkeypatch.setattr(portfolio, 'splits', lambda symbol: [(date(2026, 9, 1), 2.0, 1.0)] if symbol == 'PETR4' else [])
     monkeypatch.setattr(portfolio, 'usd_brl', lambda: 5.0)
     monkeypatch.setattr(portfolio, 'released_results', lambda symbols: [])
     app = FastAPI()
@@ -163,3 +165,26 @@ def test_history_uses_traded_prices_and_flags_holdings_without_history(client, m
     month = (today - timedelta(days=40)).strftime('%Y-%m')
     if month != today.strftime('%Y-%m'):
         assert next(h for h in body['history'] if h['month'] == month)['value'] == 100  # traded close, not the adjusted 9.0
+
+
+def test_price_changes_need_history_that_reaches_back():
+    today = date(2026, 12, 14)
+    series = [(today - timedelta(days=100), 50.0), (today - timedelta(days=30), 80.0), (today, 100.0)]
+    assert portfolio.change_since(series, today, 30) == pytest.approx(25)
+    assert portfolio.change_since(series, today, 90) == pytest.approx(100)
+    assert portfolio.change_since(series, today, 365) is None
+
+
+def test_target_price_upside_splits_and_ownership(client):
+    api, user = client
+    assert post(api, symbol='PETR4', quantity=10, price=30, trade_date='2026-03-01').status_code == 201
+    assert api.put('/api/portfolio/targets/petr4', json={'price': 50}).status_code == 200
+    body = api.get('/api/portfolio').json()
+    row = body['positions'][0]
+    assert row['target'] == 50 and row['targetUpside'] == pytest.approx(25)  # price 40 in the fixture
+    assert {'type': 'split', 'symbol': 'PETR4', 'date': '2026-09-01', 'numerator': 2.0, 'denominator': 1.0} in body['events']
+    assert api.put('/api/portfolio/targets/PETR4', json={'price': None}).status_code == 200
+    assert api.get('/api/portfolio').json()['positions'][0]['target'] is None
+    assert api.put('/api/portfolio/targets/VALE3', json={'price': 10}).status_code == 404
+    user['id'] = 'user_b'
+    assert api.put('/api/portfolio/targets/PETR4', json={'price': 10}).status_code == 404

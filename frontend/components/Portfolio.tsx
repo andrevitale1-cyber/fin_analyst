@@ -3,17 +3,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { useLocale } from "next-intl";
-import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Building2, CalendarClock, ChevronDown, ChevronRight, Coins, FileText, Globe, Layers, LayoutGrid, Loader2, PieChart, Plus, Repeat, X } from "lucide-react";
+import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Bell, Building2, CalendarClock, ChevronRight, Coins, Columns3, FileText, Globe, Layers, LayoutGrid, Loader2, PieChart, Plus, Repeat, Split, X } from "lucide-react";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api-finanalyzer.onrender.com";
 
 type AssetClass = "shares" | "funds" | "bdrs" | "stocks";
-type Position = { symbol: string; quantity: number; averagePrice: number; currency: string; price: number | null; changePercent: number | null; value: number | null; dayChange: number | null; cost: number | null; gain: number | null; gainPercent: number | null; weight: number | null; assetClass: AssetClass };
-type Event = { type: "planned" | "dividend" | "results"; symbol: string; date: string | null; side?: "buy" | "sell"; quantity?: number; price?: number; perShare?: number; amount?: number; currency?: string; year?: number; quarter?: number; url?: string | null };
+type Position = { symbol: string; quantity: number; averagePrice: number; currency: string; price: number | null; changePercent: number | null; value: number | null; dayChange: number | null; cost: number | null; gain: number | null; gainPercent: number | null; weight: number | null; assetClass: AssetClass; target: number | null; targetUpside: number | null; changes: Record<"5d" | "30d" | "60d" | "90d" | "365d", number | null> };
+type Event = { type: "planned" | "dividend" | "results" | "split"; numerator?: number; denominator?: number; symbol: string; date: string | null; side?: "buy" | "sell"; quantity?: number; price?: number; perShare?: number; amount?: number; currency?: string; year?: number; quarter?: number; url?: string | null };
 type Trade = { id: number; symbol: string; side: "buy" | "sell"; status: "executed" | "planned"; quantity: number; price: number; trade_date: string; note: string };
 type Data = { summary: { value: number; cost: number; dayChange: number; dayChangePercent: number | null; return12m: number | null; return12mSince: string | null; unpriced: string[]; noHistory: string[] }; positions: Position[]; events: Event[]; transactions: Trade[]; history: { month: string; value: number; invested: number }[] };
 type Draft = Omit<Trade, "id" | "quantity" | "price"> & { id?: number; quantity: string; price: string };
-type Tab = "summary" | "positions" | "income" | "trades";
+type Tab = "overview" | "summary" | "positions" | "income" | "trades";
+type Kind = "all" | Event["type"];
+type Column = "qty" | "avg" | "price" | "vsAvg" | "weight" | "value" | "5d" | "30d" | "60d" | "90d" | "365d" | "target" | "upside";
+const COLUMNS: Column[] = ["qty", "avg", "price", "vsAvg", "weight", "value", "5d", "30d", "60d", "90d", "365d", "target", "upside"];
+const DEFAULT_COLUMNS: Column[] = ["qty", "avg", "price", "vsAvg", "weight", "30d", "365d", "target", "upside"];
+const COLUMNS_KEY = "finanalyser.portfolio.columns";
 
 // API errors come as "pt / en"; show the reader's half.
 const message = (detail: unknown, en: boolean, fallback: string) => typeof detail === "string" ? (detail.split(" / ")[en ? 1 : 0] || detail) : fallback;
@@ -63,6 +68,22 @@ function Card({ title, action, children, className = "" }: { title: React.ReactN
   return <section className={`rounded-xl border border-[#e6e6eb] bg-white p-5 sm:p-6 ${className}`}><div className="mb-3 flex min-h-8 items-center justify-between gap-3"><h3 className="text-[15px] text-[#1e1e2a]">{title}</h3>{action}</div>{children}</section>;
 }
 
+// Saves when the field loses focus or on Enter; an empty field clears the target. Keyed by the saved value, so it resets after a reload.
+function TargetInput({ position, onSave }: { position: Position; onSave: (symbol: string, price: number | null) => Promise<void> }) {
+  const locale = useLocale();
+  const shown = position.target == null ? "" : String(position.target).replace(".", locale === "en" ? "." : ",");
+  const [text, setText] = useState(shown), [state, setState] = useState<"idle" | "saving" | "error">("idle");
+  const commit = async () => {
+    const value = text.trim() === "" ? null : Number(text.replace(",", "."));
+    if (text === shown || (value !== null && !(value > 0))) { if (value !== null && !(value > 0)) setState("error"); return; }
+    setState("saving");
+    try { await onSave(position.symbol, value); setState("idle"); } catch { setState("error"); }
+  };
+  return <input value={text} inputMode="decimal" placeholder="—" aria-label={`${locale === "en" ? "Target price for" : "Preço alvo de"} ${position.symbol}`} aria-invalid={state === "error"}
+    onChange={e => { setText(e.target.value); setState("idle"); }} onBlur={() => void commit()} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
+    className={`h-9 w-24 rounded-lg border px-2 text-right text-sm tabular-nums focus:border-[#5266eb] focus:outline-none focus:ring-2 focus:ring-[#5266eb]/20 ${state === "error" ? "border-[#d03f3f]" : "border-[#dcdce3]"} ${state === "saving" ? "opacity-60" : ""}`} />;
+}
+
 // Donut drawn as stroked circle arcs, one per slice, starting at 12 o'clock.
 function Donut({ slices }: { slices: { label: string; value: number; color: string }[] }) {
   const total = slices.reduce((sum, s) => sum + s.value, 0), r = 15.915;
@@ -78,9 +99,12 @@ export default function Portfolio() {
   const { getToken } = useAuth();
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(true), [error, setError] = useState("");
-  const [tab, setTab] = useState<Tab>("summary");
+  const [tab, setTab] = useState<Tab>("overview");
   const [mix, setMix] = useState<"class" | "asset">("class");
-  const [slide, setSlide] = useState(0), [open, setOpen] = useState<AssetClass | null>(null);
+  const [slide, setSlide] = useState(0), [kind, setKind] = useState<Kind>("all"), [classFilter, setClassFilter] = useState<AssetClass | null>(null);
+  const [columns, setColumns] = useState<Column[]>(DEFAULT_COLUMNS), [picking, setPicking] = useState(false);
+  useEffect(() => { try { const saved = JSON.parse(localStorage.getItem(COLUMNS_KEY) || "null"); if (Array.isArray(saved)) setColumns(COLUMNS.filter(c => saved.includes(c))); } catch { /* keep defaults */ } }, []);
+  const toggleColumn = (column: Column) => setColumns(current => { const next = COLUMNS.filter(c => c === column ? !current.includes(c) : current.includes(c)); try { localStorage.setItem(COLUMNS_KEY, JSON.stringify(next)); } catch { /* not saved */ } return next; });
   const [draft, setDraft] = useState<Draft | null>(null), [saving, setSaving] = useState(false), [formError, setFormError] = useState("");
   const [confirming, setConfirming] = useState<number | null>(null);
   const dialog = useRef<HTMLDialogElement>(null), carousel = useRef<HTMLDivElement>(null);
@@ -126,6 +150,11 @@ export default function Portfolio() {
     catch (e) { setError((e as Error).message); setConfirming(null); }
   };
 
+  const saveTarget = async (symbol: string, price: number | null) => {
+    await request(`/targets/${encodeURIComponent(symbol)}`, { method: "PUT", body: JSON.stringify({ price }) });
+    load();
+  };
+
   const edit = (t: Trade, execute = false) => { setFormError(""); setDraft({ ...t, quantity: String(t.quantity), price: String(t.price), ...(execute ? { status: "executed", trade_date: today() } : {}) }); };
   const goTo = (index: number) => { const el = carousel.current?.children[index] as HTMLElement | undefined; el?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "start" }); };
   const s = data?.summary;
@@ -149,20 +178,21 @@ export default function Portfolio() {
   const received = dividends.filter(e => e.currency === "BRL").reduce((sum, e) => sum + (e.amount ?? 0), 0);
 
   const eventRow = (e: Event, i: number) => {
-    const Icon = e.type === "dividend" ? Coins : e.type === "results" ? FileText : CalendarClock;
-    const title = e.type === "dividend" ? `${en ? "Dividends" : "Proventos"} · ${e.symbol}` : e.type === "results" ? `${e.symbol} ${en ? `reported Q${e.quarter} ${e.year}` : `divulgou o ${e.quarter}T${String(e.year).slice(2)}`}` : `${e.side === "buy" ? (en ? "Planned buy" : "Compra planejada") : (en ? "Planned sale" : "Venda planejada")} · ${e.symbol}`;
+    const Icon = e.type === "dividend" ? Coins : e.type === "results" ? FileText : e.type === "split" ? Split : CalendarClock;
+    const title = e.type === "split" ? `${(e.numerator ?? 0) > (e.denominator ?? 0) ? (en ? "Stock split" : "Desdobramento") : (en ? "Reverse split" : "Grupamento")} ${e.numerator}:${e.denominator} · ${e.symbol}` : e.type === "dividend" ? `${en ? "Dividends" : "Proventos"} · ${e.symbol}` : e.type === "results" ? `${e.symbol} ${en ? `reported Q${e.quarter} ${e.year}` : `divulgou o ${e.quarter}T${String(e.year).slice(2)}`}` : `${e.side === "buy" ? (en ? "Planned buy" : "Compra planejada") : (en ? "Planned sale" : "Venda planejada")} · ${e.symbol}`;
     return <li key={`${e.type}-${e.symbol}-${e.date}-${i}`} className="flex items-center gap-3 rounded-lg px-2 py-2.5 hover:bg-[#f7f7f9]">
       <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#f0f0f3] text-[#5a5a68]"><Icon size={15} /></span>
       <span className="min-w-0 flex-1"><span className="block truncate text-sm">{title}</span><span className="block truncate text-xs text-[#70707d]">
         {e.type === "dividend" && <>{en ? "Ex-date" : "Data ex"} {date(e.date!)} · <Money value={e.perShare} currency={e.currency} /> {en ? "per share" : "por ação"}</>}
         {e.type === "results" && (e.url?.startsWith("https://") ? <a href={e.url} target="_blank" rel="noopener noreferrer" className="text-[#5266eb] hover:underline">{en ? "Official release" : "Release oficial"}</a> : (en ? "Official release available" : "Release oficial disponível"))}
+        {e.type === "split" && <>{en ? "Effective" : "Com data de"} {date(e.date!)}</>}
         {e.type === "planned" && <>{date(e.date!)} · {e.quantity} × <Money value={e.price} currency={currencyOf(e.symbol)} /></>}
       </span></span>
       {e.type === "dividend" && <Money value={e.amount} currency={e.currency} className="text-sm text-[#188a5a]" />}
     </li>;
   };
 
-  const tabs = [["summary", PieChart, en ? "Summary" : "Resumo"], ["positions", LayoutGrid, en ? "Positions" : "Posições"], ["income", Coins, en ? "Dividends" : "Proventos"], ["trades", ArrowLeftRight, en ? "Trades" : "Movimentações"]] as const;
+  const tabs = [["overview", Bell, en ? "Overview" : "Visão geral"], ["summary", PieChart, en ? "Summary" : "Resumo"], ["positions", LayoutGrid, en ? "Positions" : "Posições"], ["income", Coins, en ? "Dividends" : "Proventos"], ["trades", ArrowLeftRight, en ? "Trades" : "Movimentações"]] as const;
   const kpis = s && [
     <Card key="value" title={en ? "Total portfolio" : "Patrimônio total"}>
       <p className="flex flex-wrap items-baseline gap-x-3 text-[30px] leading-tight"><Money value={s.value} /><Trend value={s.value - s.cost}><Percent value={s.cost ? (s.value / s.cost - 1) * 100 : null} className="text-base" /></Trend></p>
@@ -182,6 +212,26 @@ export default function Portfolio() {
     </Card>,
   ];
 
+  const kinds: [Kind, string][] = [["all", en ? "All" : "Todos"], ["results", en ? "Earnings" : "Resultados"], ["dividend", en ? "Dividends" : "Proventos"], ["split", en ? "Corporate actions" : "Eventos acionários"], ["planned", en ? "Planned trades" : "Planejadas"]];
+  const notices = (data?.events ?? []).filter(e => kind === "all" || e.type === kind);
+  const columnLabel: Record<Column, string> = en
+    ? { qty: "Qty", avg: "Avg. price", price: "Price", vsAvg: "vs. avg.", weight: "% of portfolio", value: "Value", "5d": "5 days", "30d": "30 days", "60d": "60 days", "90d": "90 days", "365d": "1 year", target: "Target price", upside: "To target" }
+    : { qty: "Qtde", avg: "Preço médio", price: "Preço atual", vsAvg: "Var. s/ PM", weight: "% carteira", value: "Valor", "5d": "5 dias", "30d": "30 dias", "60d": "60 dias", "90d": "90 dias", "365d": "1 ano", target: "Preço alvo", upside: "Até o alvo" };
+  const cell = (p: Position, column: Column) => {
+    switch (column) {
+      case "qty": return <span className="tabular-nums">{p.quantity.toLocaleString(en ? "en-US" : "pt-BR")}</span>;
+      case "avg": return <Money value={p.averagePrice} currency={p.currency} />;
+      case "price": return <Money value={p.price} currency={p.currency} />;
+      case "vsAvg": return <Trend value={p.gainPercent}><Percent value={p.gainPercent} /></Trend>;
+      case "weight": return <Percent value={p.weight} />;
+      case "value": return <Money value={p.value} />;
+      case "target": return <TargetInput key={`${p.symbol}:${p.target}`} position={p} onSave={saveTarget} />;
+      case "upside": return <Trend value={p.targetUpside}><Percent value={p.targetUpside} /></Trend>;
+      default: return <Trend value={p.changes[column]}><Percent value={p.changes[column]} /></Trend>;
+    }
+  };
+  const shownPositions = (data?.positions ?? []).filter(p => !classFilter || p.assetClass === classFilter);
+
   return <div className="-mx-4 -mb-4 min-h-full bg-white p-4 text-[#1e1e2a] md:-m-8 md:p-8">
     <div className="mx-auto max-w-[934px] pb-20">
       <h1 className="text-[28px] font-normal tracking-tight sm:text-[32px]">{en ? "Portfolio" : "Carteira"}</h1>
@@ -198,6 +248,19 @@ export default function Portfolio() {
       {loading && !data && <p className="mt-10 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading your portfolio…" : "Carregando sua carteira…"}</p>}
 
       {data && s && kpis && <div role="tabpanel" className="mt-6">
+        {tab === "overview" && <div className="grid gap-6">
+          <Card title={en ? "Portfolio value" : "Valor da carteira"}>
+            <p className="flex flex-wrap items-baseline gap-x-3 text-[34px] leading-tight"><Money value={s.value} /><Trend value={s.dayChange}><Money value={s.dayChange} signed className="text-base" /><Percent value={s.dayChangePercent} className="text-base" /></Trend></p>
+            <p className="mt-2 text-sm text-[#70707d]">{en ? "Today · invested" : "Hoje · investido"} <Money value={s.cost} /> · <Trend value={s.value - s.cost}><Percent value={s.cost ? (s.value / s.cost - 1) * 100 : null} /></Trend></p>
+          </Card>
+          <Card title={<span className="flex items-center gap-2"><Bell size={16} aria-hidden="true" />{en ? "Notifications" : "Notificações"}</span>}>
+            <div role="group" aria-label={en ? "Filter notifications" : "Filtrar notificações"} className="-mx-5 mb-3 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
+              {kinds.map(([key, text]) => { const count = key === "all" ? data.events.length : data.events.filter(e => e.type === key).length; return <button key={key} type="button" aria-pressed={kind === key} onClick={() => setKind(key)} className={`h-8 shrink-0 rounded-full border px-3 text-sm transition ${kind === key ? "border-transparent bg-[#e8ebfc] text-[#3b4bc8]" : "border-[#e6e6eb] text-[#1e1e2a] hover:bg-[#f7f7f9]"}`}>{text} <span className="text-[#70707d]">{count}</span></button>; })}
+            </div>
+            {notices.length ? <ul className="-mx-2">{notices.map(eventRow)}</ul> : <p className="py-4 text-sm text-[#70707d]">{en ? "Nothing of this kind for your holdings in the last 12 months." : "Nada desse tipo para os seus ativos nos últimos 12 meses."}</p>}
+          </Card>
+        </div>}
+
         {tab === "summary" && <div className="grid gap-6">
           {/* Swipeable on phones, a grid from md up. */}
           <div>
@@ -217,65 +280,65 @@ export default function Portfolio() {
               </div>
             </Card>}
 
-            {data.history.length > 0 && <Card title={en ? "Portfolio over time" : "Evolução do patrimônio"} action={<span className="flex items-center gap-3 text-xs text-[#70707d]"><span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#5266eb]" />{en ? "Invested" : "Investido"}</span><span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#b9c2f7]" />{en ? "Gain" : "Ganho"}</span>{data.history.some(h => h.value < h.invested) && <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#f1b3b3]" />{en ? "Below cost" : "Abaixo do investido"}</span>}</span>}>
-              <div className="flex h-48 items-end gap-1.5 border-b border-[#ededf0] sm:gap-2" role="img" aria-label={data.history.map(h => `${monthLabel(h.month)}: ${Math.round(h.value)}`).join(", ")}>
-                {data.history.map(h => { const gain = h.value - h.invested; return <div key={h.month} className="relative flex h-full min-w-0 flex-1 flex-col justify-end" title={monthLabel(h.month)}>
-                  {gain >= 0 ? <>
-                    {gain > 0 && <div className="rounded-t-[4px] bg-[#b9c2f7]" style={{ height: `${gain / peak * 100}%` }} />}
-                    <div className={`bg-[#5266eb] ${gain > 0 ? "" : "rounded-t-[4px]"}`} style={{ height: `${h.invested / peak * 100}%` }} />
-                  </> : <>
-                    <div className="absolute inset-x-0 border-t-2 border-[#5266eb]" style={{ bottom: `${h.invested / peak * 100}%` }} />
-                    <div className="rounded-t-[4px] bg-[#f1b3b3]" style={{ height: `${h.value / peak * 100}%` }} />
-                  </>}
-                </div>; })}
+            {data.history.length > 0 && <Card title={en ? "Portfolio over time" : "Evolução do patrimônio"}>
+              <div className="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#70707d]"><span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[#5266eb]" />{en ? "Invested" : "Investido"}</span><span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[#b9c2f7]" />{en ? "Gain" : "Ganho"}</span>{data.history.some(h => h.value < h.invested) && <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[#f1b3b3]" />{en ? "Below cost (line = invested)" : "Abaixo do investido (linha = investido)"}</span>}</div>
+              {/* Phones scroll the months sideways instead of squeezing twelve bars into a few pixels each. */}
+              <div className="-mx-5 overflow-x-auto px-5 [scrollbar-width:none] sm:mx-0 sm:px-0">
+                <div className="flex min-w-[520px] gap-2 sm:min-w-0">
+                  <div className="relative h-52 w-12 shrink-0 text-right text-[11px] text-[#70707d]">{[1, 0.5, 0].map(f => <span key={f} className="absolute right-1 -translate-y-1/2" style={{ top: `${(1 - f) * 100}%` }}><Money value={peak * f} compact /></span>)}</div>
+                  <div className="min-w-0 flex-1">
+                    <div className="relative flex h-52 items-end gap-2 border-b border-[#ededf0]" role="img" aria-label={data.history.map(h => `${monthLabel(h.month)}: ${Math.round(h.value)}`).join(", ")}>
+                      {[1, 0.5].map(f => <div key={f} aria-hidden="true" className="pointer-events-none absolute inset-x-0 border-t border-dashed border-[#ededf0]" style={{ top: `${(1 - f) * 100}%` }} />)}
+                      {data.history.map(h => { const gain = h.value - h.invested; return <div key={h.month} className="relative flex h-full min-w-0 flex-1 flex-col justify-end" title={monthLabel(h.month)}>
+                        {gain >= 0 ? <>
+                          {gain > 0 && <div className="rounded-t-[4px] bg-[#b9c2f7]" style={{ height: `${gain / peak * 100}%` }} />}
+                          <div className={`bg-[#5266eb] ${gain > 0 ? "" : "rounded-t-[4px]"}`} style={{ height: `${h.invested / peak * 100}%` }} />
+                        </> : <>
+                          <div className="absolute inset-x-0 border-t-2 border-[#5266eb]" style={{ bottom: `${h.invested / peak * 100}%` }} />
+                          <div className="rounded-t-[4px] bg-[#f1b3b3]" style={{ height: `${h.value / peak * 100}%` }} />
+                        </>}
+                      </div>; })}
+                    </div>
+                    <div className="mt-2 flex gap-2">{data.history.map(h => <span key={h.month} className="min-w-0 flex-1 text-center text-[11px] text-[#70707d]">{monthLabel(h.month)}</span>)}</div>
+                  </div>
+                </div>
               </div>
-              <div className="mt-2 flex gap-1.5 sm:gap-2">{data.history.map((h, i) => <span key={h.month} className={`min-w-0 flex-1 text-center text-[10px] text-[#70707d] sm:text-xs ${i % 2 ? "invisible sm:visible" : ""}`}>{monthLabel(h.month)}</span>)}</div>
-              <p className="mt-3 text-xs text-[#70707d]">{en ? "Peak" : "Máximo"} <Money value={peakValue} compact /> · {en ? "month-end values; under cost, the line marks what was invested" : "valores no fim de cada mês; abaixo do investido, a linha marca o valor investido"}</p>
+              <p className="mt-3 text-xs text-[#70707d]">{en ? "Peak" : "Máximo"} <Money value={peakValue} compact /> · {en ? "month-end values" : "valores no fim de cada mês"}</p>
             </Card>}
             {s.noHistory.length > 0 && <p className="-mt-4 text-xs text-[#a15c00]">{en ? "No price history for " : "Sem histórico de preço para "}{s.noHistory.join(", ")}{en ? ", left out of the portfolio chart." : ", fora do gráfico de evolução."}</p>}
 
             <section>
               <h2 className="mb-3 text-xl">{en ? "My holdings" : "Meus ativos"} <span className="text-base text-[#70707d]">({data.positions.length})</span></h2>
-              <div className="grid gap-3">{groups.map(g => { const Icon = CLASSES[g.key].icon, expanded = open === g.key; return <div key={g.key} className="rounded-xl border border-[#e6e6eb] bg-white">
-                <button type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : g.key)} className="w-full p-4 text-left sm:p-5">
-                  <span className="flex items-center gap-3"><span aria-hidden="true" className="flex h-9 w-9 items-center justify-center rounded-full bg-[#f0f0f3] text-[#5a5a68]"><Icon size={17} /></span><span className="flex-1 text-base">{label(g.key)} <span className="text-[#70707d]">({g.rows.length} {g.rows.length === 1 ? (en ? "asset" : "ativo") : (en ? "assets" : "ativos")})</span></span>{expanded ? <ChevronDown size={18} className="text-[#70707d]" aria-hidden="true" /> : <ChevronRight size={18} className="text-[#70707d]" aria-hidden="true" />}</span>
-                  <span className="mt-4 grid grid-cols-3 gap-2 text-sm">
-                    <span><span className="block text-xs text-[#70707d]">{en ? "Total value" : "Valor total"}</span><Money value={g.value} compact className="text-base" /></span>
-                    <span><span className="block text-xs text-[#70707d]">{en ? "Return" : "Rentabilidade"}</span><Pill value={g.gainPercent} /></span>
-                    <span><span className="block text-xs text-[#70707d]">{en ? "% of portfolio" : "% na carteira"}</span><span className="inline-flex items-center gap-1 text-base"><PieChart size={14} aria-hidden="true" className="text-[#70707d]" /><Percent value={g.weight} digits={0} /></span></span>
-                  </span>
-                </button>
-                {expanded && <ul className="border-t border-[#ededf0] px-4 py-2 sm:px-5">{g.rows.map(p => <li key={p.symbol} className="flex items-center gap-3 py-2.5 text-sm"><Avatar symbol={p.symbol} /><span className="flex-1"><span className="block">{p.symbol}</span><span className="block text-xs text-[#70707d]">{p.quantity.toLocaleString(en ? "en-US" : "pt-BR")} × <Money value={p.price} currency={p.currency} /></span></span><span className="text-right"><Money value={p.value} className="block" /><Trend value={p.gainPercent}><Percent value={p.gainPercent} className="text-xs" /></Trend></span></li>)}</ul>}
-              </div>; })}</div>
+              <div className="grid gap-3">{groups.map(g => { const Icon = CLASSES[g.key].icon; return <button key={g.key} type="button" onClick={() => { setClassFilter(g.key); setTab("positions"); }} className="w-full rounded-xl border border-[#e6e6eb] bg-white p-4 text-left transition hover:border-[#c9cdf5] sm:p-5">
+                <span className="flex items-center gap-3"><span aria-hidden="true" className="flex h-9 w-9 items-center justify-center rounded-full bg-[#f0f0f3] text-[#5a5a68]"><Icon size={17} /></span><span className="flex-1 text-base">{label(g.key)} <span className="text-[#70707d]">({g.rows.length} {g.rows.length === 1 ? (en ? "asset" : "ativo") : (en ? "assets" : "ativos")})</span></span><ChevronRight size={18} className="text-[#70707d]" aria-hidden="true" /></span>
+                <span className="mt-4 grid grid-cols-3 gap-2 text-sm">
+                  <span><span className="block text-xs text-[#70707d]">{en ? "Total value" : "Valor total"}</span><Money value={g.value} compact className="text-base" /></span>
+                  <span><span className="block text-xs text-[#70707d]">{en ? "Return" : "Rentabilidade"}</span><Pill value={g.gainPercent} /></span>
+                  <span><span className="block text-xs text-[#70707d]">{en ? "% of portfolio" : "% na carteira"}</span><span className="inline-flex items-center gap-1 text-base"><PieChart size={14} aria-hidden="true" className="text-[#70707d]" /><Percent value={g.weight} digits={0} /></span></span>
+                </span>
+              </button>; })}</div>
             </section>
           </>}
           {data.positions.length === 0 && <div className="rounded-xl border border-dashed border-[#dcdce3] p-10 text-center"><p className="text-sm text-[#70707d]">{en ? "Your portfolio is empty." : "Sua carteira está vazia."}</p><button type="button" onClick={() => setDraft(blank("executed"))} className={`${pill} mt-4 bg-[#5266eb] text-white hover:bg-[#4255d6]`}><Plus size={16} aria-hidden="true" />{en ? "Add your first position" : "Registrar primeira posição"}</button></div>}
         </div>}
 
         {tab === "positions" && (data.positions.length === 0 ? <p className="rounded-xl border border-dashed border-[#dcdce3] p-10 text-center text-sm text-[#70707d]">{en ? "Your portfolio is empty." : "Sua carteira está vazia."}</p> : <>
-          <ul className="grid gap-3 md:hidden">{data.positions.map(p => <li key={p.symbol} className="rounded-xl border border-[#e6e6eb] p-4">
-            <div className="flex items-center gap-3"><Avatar symbol={p.symbol} /><span className="flex-1 text-base">{p.symbol}</span><Money value={p.value} className="text-base" /></div>
-            <dl className="mt-3 grid grid-cols-3 gap-2 text-sm">
-              <div><dt className="text-xs text-[#70707d]">{en ? "Qty · avg." : "Qtde · PM"}</dt><dd>{p.quantity.toLocaleString(en ? "en-US" : "pt-BR")} · <Money value={p.averagePrice} currency={p.currency} /></dd></div>
-              <div><dt className="text-xs text-[#70707d]">{en ? "Price · day" : "Preço · dia"}</dt><dd><Money value={p.price} currency={p.currency} /> <Trend value={p.changePercent}><Percent value={p.changePercent} className="text-xs" /></Trend></dd></div>
-              <div><dt className="text-xs text-[#70707d]">{en ? "Return" : "Resultado"}</dt><dd><Pill value={p.gainPercent} /></dd></div>
-            </dl>
-            <div className="mt-3 flex items-center gap-2 text-xs text-[#70707d]"><span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#ededf0]"><span className="block h-full rounded-full bg-[#5266eb]" style={{ width: `${Math.min(100, p.weight ?? 0)}%` }} /></span><Percent value={p.weight} /> {en ? "of portfolio" : "da carteira"}</div>
-          </li>)}</ul>
-          <div className="hidden overflow-x-auto md:block"><table className="w-full min-w-[760px] border-collapse text-left">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <button type="button" aria-expanded={picking} onClick={() => setPicking(!picking)} className={`${pill} border border-[#e6e6eb] text-[#1e1e2a] hover:bg-[#f7f7f9]`}><Columns3 size={16} aria-hidden="true" />{en ? "Columns" : "Colunas"}</button>
+            {classFilter && <button type="button" onClick={() => setClassFilter(null)} className={`${pill} bg-[#e8ebfc] text-[#3b4bc8]`}>{label(classFilter)}<X size={14} aria-label={en ? "Clear filter" : "Limpar filtro"} /></button>}
+          </div>
+          {picking && <fieldset className="mb-4 rounded-xl border border-[#e6e6eb] p-4"><legend className="px-1 text-sm text-[#70707d]">{en ? "Show columns" : "Mostrar colunas"}</legend>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">{COLUMNS.map(c => <label key={c} className="flex min-h-9 items-center gap-2 text-sm"><input type="checkbox" checked={columns.includes(c)} onChange={() => toggleColumn(c)} className="h-4 w-4 accent-[#5266eb]" />{columnLabel[c]}</label>)}</div>
+          </fieldset>}
+          <div className="-mx-4 overflow-x-auto md:mx-0"><table className="w-full border-collapse text-left">
             <caption className="sr-only">{en ? "Holdings" : "Ativos da carteira"}</caption>
-            <thead><tr><th className={th}>Ticker</th><th className={`${th} text-right`}>{en ? "Qty" : "Qtde"}</th><th className={`${th} text-right`}>{en ? "Avg. price" : "Preço médio"}</th><th className={`${th} text-right`}>{en ? "Price" : "Preço atual"}</th><th className={`${th} text-right`}>{en ? "Day" : "Dia"}</th><th className={`${th} text-right`}>{en ? "Value" : "Valor"}</th><th className={`${th} text-right`}>{en ? "Gain" : "Resultado"}</th><th className={`${th} w-36`}>{en ? "% of portfolio" : "% da carteira"}</th></tr></thead>
-            <tbody>{data.positions.map(p => <tr key={p.symbol} className="hover:bg-[#fafafb]">
-              <td className={td}><span className="flex items-center gap-3"><Avatar symbol={p.symbol} />{p.symbol}</span></td>
-              <td className={`${td} text-right tabular-nums`}>{p.quantity.toLocaleString(en ? "en-US" : "pt-BR")}</td>
-              <td className={`${td} text-right`}><Money value={p.averagePrice} currency={p.currency} /></td>
-              <td className={`${td} text-right`}><Money value={p.price} currency={p.currency} /></td>
-              <td className={`${td} text-right`}><Trend value={p.changePercent}><Percent value={p.changePercent} /></Trend></td>
-              <td className={`${td} text-right`}><Money value={p.value} /></td>
-              <td className={`${td} text-right`}><Trend value={p.gain}><Money value={p.gain} signed /></Trend><span className="block text-xs text-[#70707d]"><Percent value={p.gainPercent} /></span></td>
-              <td className={td}><span className="flex items-center gap-2"><span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#ededf0]"><span className="block h-full rounded-full bg-[#5266eb]" style={{ width: `${Math.min(100, p.weight ?? 0)}%` }} /></span><Percent value={p.weight} className="w-14 text-right text-xs" /></span></td>
+            <thead><tr><th className={`${th} sticky left-0 z-10 bg-white pl-4 md:pl-3`}>Ticker</th>{columns.map(c => <th key={c} className={`${th} whitespace-nowrap text-right`}>{columnLabel[c]}</th>)}</tr></thead>
+            <tbody>{shownPositions.map(p => <tr key={p.symbol} className="group">
+              <td className={`${td} sticky left-0 z-10 bg-white pl-4 group-hover:bg-[#fafafb] md:pl-3`}><span className="flex items-center gap-2"><Avatar symbol={p.symbol} />{p.symbol}</span></td>
+              {columns.map(c => <td key={c} className={`${td} whitespace-nowrap text-right group-hover:bg-[#fafafb]`}>{cell(p, c)}</td>)}
             </tr>)}</tbody>
           </table></div>
+          <p className="mt-3 text-xs text-[#70707d]">{en ? "Changes use the traded price over calendar days. Type a target price and leave the field to save it; clear it to remove." : "As variações usam o preço negociado em dias corridos. Digite um preço alvo e saia do campo para salvar; apague para remover."}</p>
         </>)}
 
         {tab === "income" && <div className="grid gap-6">

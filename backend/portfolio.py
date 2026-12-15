@@ -43,6 +43,9 @@ def create_tables(cur):
         quantity NUMERIC NOT NULL CHECK(quantity>0), price NUMERIC NOT NULL CHECK(price>=0),
         trade_date DATE NOT NULL, note TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())''')
     cur.execute('CREATE INDEX IF NOT EXISTS portfolio_transactions_user ON portfolio_transactions(user_id,trade_date)')
+    cur.execute('''CREATE TABLE IF NOT EXISTS portfolio_targets (
+        user_id TEXT NOT NULL, symbol TEXT NOT NULL, price NUMERIC NOT NULL CHECK(price>0),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(user_id,symbol))''')
 
 
 class Trade(BaseModel):
@@ -171,24 +174,56 @@ def usd_brl():
     return rate
 
 
-def dividends(symbol):
-    """Cash dividends per share in the last 12 months (Yahoo chart events), cached for six hours."""
+def corporate_events(symbol):
+    """Last 12 months of cash dividends per share and splits (Yahoo chart events), cached for six hours."""
     cached = _dividends.get(symbol)
     if cached and cached[0] > time.monotonic():
         return cached[1]
     chart = market_data._json('https://query1.finance.yahoo.com/v8/finance/chart/' + (symbol + '.SA' if B3.fullmatch(symbol) else symbol),
-                              {'range': '1y', 'interval': '1mo', 'events': 'div'}, {'User-Agent': 'Mozilla/5.0'})
-    events = ((((chart.get('chart') or {}).get('result') or [{}])[0].get('events') or {}).get('dividends') or {})
-    rows = []
-    for event in events.values():
+                              {'range': '1y', 'interval': '1mo', 'events': 'div,split'}, {'User-Agent': 'Mozilla/5.0'})
+    found = (((chart.get('chart') or {}).get('result') or [{}])[0].get('events') or {})
+    result = {'dividends': [], 'splits': []}
+    for event in (found.get('dividends') or {}).values():
         amount = market_data.number(event.get('amount')) if isinstance(event, dict) else None
         if amount and amount > 0 and isinstance(event.get('date'), (int, float)):
-            rows.append((datetime.fromtimestamp(event['date'], timezone.utc).date(), amount))
-    rows.sort()
+            result['dividends'].append((datetime.fromtimestamp(event['date'], timezone.utc).date(), amount))
+    for event in (found.get('splits') or {}).values():
+        top, bottom = (market_data.number(event.get(k)) if isinstance(event, dict) else None for k in ('numerator', 'denominator'))
+        if top and bottom and top > 0 and bottom > 0 and top != bottom and isinstance(event.get('date'), (int, float)):
+            result['splits'].append((datetime.fromtimestamp(event['date'], timezone.utc).date(), top, bottom))
+    result['dividends'].sort()
+    result['splits'].sort()
     if len(_dividends) > 1000:
         _dividends.clear()
-    _dividends[symbol] = (time.monotonic() + (6 * 3600 if chart else 60), rows)
-    return rows
+    _dividends[symbol] = (time.monotonic() + (6 * 3600 if chart else 60), result)
+    return result
+
+
+def dividends(symbol):
+    return corporate_events(symbol)['dividends']
+
+
+def splits(symbol):
+    return corporate_events(symbol)['splits']
+
+
+def change_since(series, today, days):
+    """Price change in % over `days` calendar days, or None when the history does not reach that far."""
+    start = today - timedelta(days=days)
+    if not series or series[0][0] > start + timedelta(days=7):
+        return None
+    before, now = close_on(series, start), close_on(series, today)
+    return (now / before - 1) * 100 if before and now else None
+
+
+def load_targets(user):
+    conn = connection()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('SELECT symbol,price FROM portfolio_targets WHERE user_id=%s', (user,))
+            return {symbol: float(price) for symbol, price in cur.fetchall()}
+    finally:
+        conn.close()
 
 
 def released_results(symbols):
@@ -240,6 +275,8 @@ def build(user, today=None):
     with ThreadPoolExecutor(max_workers=8) as pool:
         snapshots = dict(zip(traded, pool.map(lambda s: market_data.market_snapshot(s, '1y'), traded)))
         payouts = dict(zip(book, pool.map(dividends, book)))
+        breaks = dict(zip(book, pool.map(splits, book)))
+    targets = load_targets(user)
     fx = usd_brl() if any(currency_of(s, snapshots[s]) != 'BRL' for s in traded) else None
     rates = {s: 1.0 if currency_of(s, snap) == 'BRL' else fx if currency_of(s, snap) == 'USD' else None for s, snap in snapshots.items()}
     # shortcut: history and flows converted at today's USD/BRL, so 12m return of US holdings ignores FX moves; store FX history to fix.
@@ -248,6 +285,7 @@ def build(user, today=None):
     for symbol, p in book.items():
         snap = snapshots[symbol]
         currency, rate = currency_of(symbol, snap), rates[symbol]
+        native = [(as_date(pt['time']), pt.get('nominal', pt['close'])) for pt in snap.get('points', [])]
         price, change = market_data.number(snap.get('price')), market_data.number(snap.get('changePercent'))
         value = p['quantity'] * price * rate if price is not None and rate else None
         day_change = value * change / (100 + change) if value is not None and change is not None and change > -100 else None
@@ -257,7 +295,9 @@ def build(user, today=None):
                      'cost': cost, 'gain': value - cost if value is not None and cost is not None else None,
                      'gainPercent': (value / cost - 1) * 100 if value is not None and cost else None,
                      'realized': p['realized'], 'asOf': snap.get('asOf'), 'source': snap.get('source'),
-                     'assetClass': asset_class(symbol)})
+                     'assetClass': asset_class(symbol), 'target': targets.get(symbol),
+                     'targetUpside': (targets[symbol] / price - 1) * 100 if symbol in targets and price else None,
+                     'changes': {f'{n}d': change_since(native, today, n) for n in (5, 30, 60, 90, 365)}})
     total = sum(r['value'] for r in rows if r['value'] is not None)
     for r in rows:
         r['weight'] = r['value'] / total * 100 if total and r['value'] is not None else None
@@ -275,6 +315,9 @@ def build(user, today=None):
             if shares > EPSILON:
                 events.append({'type': 'dividend', 'symbol': symbol, 'date': ex_date.isoformat(), 'perShare': amount,
                                'amount': amount * shares, 'currency': currency_of(symbol, snapshots[symbol])})
+    for symbol, rows_ in breaks.items():
+        for split_day, top, bottom in rows_:
+            events.append({'type': 'split', 'symbol': symbol, 'date': split_day.isoformat(), 'numerator': top, 'denominator': bottom})
     events.sort(key=lambda e: e['date'], reverse=True)
     events = released_results(list(book)) + events
     return {
@@ -352,6 +395,38 @@ async def add_trade(trade: Trade, user: str = Depends(require_active_user)):
 @router.put('/transactions/{trade_id}')
 async def edit_trade(trade_id: int, trade: Trade, user: str = Depends(require_active_user)):
     await asyncio.to_thread(save, user, checked(trade), trade_id)
+    return {'ok': True}
+
+
+class Target(BaseModel):
+    price: float | None = Field(None, gt=0, le=1e9)
+
+
+def save_target(user, symbol, price):
+    symbol = symbol.strip().upper()
+    if not SYMBOL.fullmatch(symbol):
+        raise HTTPException(400, 'Ticker inválido. / Invalid ticker.')
+    conn = connection()
+    try:
+        with conn.cursor() as cur:
+            # A target only for a ticker the account trades, so the table stays as bounded as the trades.
+            cur.execute('SELECT 1 FROM portfolio_transactions WHERE user_id=%s AND symbol=%s LIMIT 1', (user, symbol))
+            if not cur.fetchone():
+                raise HTTPException(404, 'Ativo fora da carteira. / Ticker not in your portfolio.')
+            cur.execute('DELETE FROM portfolio_targets WHERE user_id=%s AND symbol=%s', (user, symbol))
+            if price is not None:
+                cur.execute('INSERT INTO portfolio_targets(user_id,symbol,price) VALUES(%s,%s,%s)', (user, symbol, price))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+@router.put('/targets/{symbol}')
+async def set_target(symbol: str, target: Target, user: str = Depends(require_active_user)):
+    await asyncio.to_thread(save_target, user, symbol, target.price)
     return {'ok': True}
 
 
