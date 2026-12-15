@@ -73,6 +73,7 @@ def test_sentences_keep_abbreviations_together():
     assert asset_page._sentence('Margem subiu 2,1 p.p. Ante o 2T25 caiu. Outra frase.') == 'Margem subiu 2,1 p.p. Ante o 2T25 caiu.'
     assert asset_page._sentence('A Vale S.A. Reportou lucro. Depois.') == 'A Vale S.A. Reportou lucro.'
     assert asset_page._sentence('Receita subiu 12% vs. 2T25. 30% veio de preço.') == 'Receita subiu 12% vs. 2T25.'
+    assert asset_page._sentence('Divulgou em nov. 12 de 2026 o guidance. Outra.') == 'Divulgou em nov. 12 de 2026 o guidance.'
 
 
 def test_highlights_follow_the_newest_analysis_and_fall_back_after_a_deletion():

@@ -92,7 +92,7 @@ def _sentences(text):
     """Split at . ! ? followed by a capital, but not after abbreviations such as S.A., p.p. or vs."""
     parts, start = [], 0
     for match in re.finditer(r'(?<=[.!?])\s+(?=[A-ZÀ-Ý0-9"“(])', text):
-        if re.search(r'(?:\b(?:[A-Za-z]\.){2,}|\b(?:vs|ex|aprox|approx|mi|bi|tri|mn|bn|Inc|Corp|Co|Ltd|Sr|Sra|Dr|R)\.)$', text[start:match.start()]):
+        if re.search(r'(?:\b(?:[A-Za-z]\.){2,}|\b(?:vs|ex|aprox|approx|mi|bi|tri|mn|bn|Inc|Corp|Co|Ltd|Sr|Sra|Dr|R|art|arts|n|no|nº|p|pp|cap|item|fig|tab|[Jj]an|[Ff]e[bv]|[Mm]ar|[Aa]br|[Aa]pr|[Mm]ai|[Mm]ay|[Jj]un|[Jj]ul|[Aa]go|[Aa]ug|[Ss]e[tp]|[Oo]ut|[Oo]ct|[Nn]ov|[Dd]e[zc])\.)$', text[start:match.start()]):
             continue
         parts.append(text[start:match.start()])
         start = match.end()
