@@ -19,7 +19,7 @@ from account_limits import require_active_user
 import portfolio
 
 router = APIRouter(prefix='/api/portfolio/import', tags=['Portfolio'], dependencies=[Depends(portfolio.private_response)])
-MAX_BYTES, MAX_UNPACKED, MAX_ROWS = 2_000_000, 20_000_000, 5000
+MAX_BYTES, MAX_UNPACKED, MAX_ROWS, MAX_COLUMNS = 2_000_000, 20_000_000, 5000, 60
 # B3 codes ending 1, 2, 9, 10, 12-15 are subscription rights and receipts, not the share itself.
 RIGHTS = {1, 2, 9, 10, 12, 13, 14, 15}
 NS = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
@@ -65,12 +65,16 @@ def xlsx_rows(content):
             for row in xml(path).iter(NS + 'row'):
                 cells = []
                 for c in row.iter(NS + 'c'):
-                    column = re.match(r'[A-Z]+', c.get('r') or '')
+                    column = re.match(r'[A-Z]{1,3}', c.get('r') or '')
                     if column:  # keep columns in place when empty cells are left out
                         index = 0
                         for ch in column.group():
                             index = index * 26 + ord(ch) - 64
+                        if index > MAX_COLUMNS:  # the statements use a dozen columns; never pad far out
+                            continue
                         cells.extend([''] * (index - 1 - len(cells)))
+                    if len(cells) >= MAX_COLUMNS:
+                        continue
                     kind, v = c.get('t'), c.find(NS + 'v')
                     if kind == 's' and v is not None:
                         value = shared[int(v.text)]

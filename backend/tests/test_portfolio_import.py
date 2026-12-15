@@ -79,6 +79,17 @@ def test_unreadable_files_are_refused(content):
     assert error.value.status_code == 422
 
 
+def test_far_away_column_references_are_ignored_not_padded():
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as z:
+        z.writestr('xl/workbook.xml', f'<workbook {ns}><sheets/></workbook>')
+        z.writestr('xl/worksheets/sheet1.xml', f'<worksheet {ns}><sheetData><row r="1"><c r="AAAAAAA1" t="inlineStr"><is><t>x</t></is></c>'
+                   '<c r="B1" t="inlineStr"><is><t>ok</t></is></c></row></sheetData></worksheet>')
+    (table, _), = portfolio_import.xlsx_rows(buffer.getvalue())
+    assert table == [['', 'ok']]
+
+
 def test_numbers_read_both_conventions():
     assert [portfolio_import.number(v) for v in ('R$ 1.234,56', '1,234.56', '27.14', '0,018', '-', 12.0)] == [1234.56, 1234.56, 27.14, 0.018, None, 12.0]
 
