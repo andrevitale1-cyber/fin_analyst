@@ -106,16 +106,16 @@ def api(client):  # noqa: F811
 
 
 def test_preview_then_import_saves_all_rows_or_none(api):
-    test_client, _ = api
+    test_client, user = api
     preview = test_client.post('/api/portfolio/import/preview', files={'file': ('mov.xlsx', xlsx(MOVIMENTACAO))}).json()
     assert preview['format'] == 'movimentacao' and len(preview['rows']) == 3
     trades = [{k: r[k] for k in ('symbol', 'side', 'quantity', 'price', 'trade_date', 'note')} for r in preview['rows']]
     oversell = [t for t in trades if t['side'] == 'sell'] + [{**trades[0], 'side': 'sell', 'quantity': 999}]
     refused = test_client.post('/api/portfolio/import', json={'trades': oversell})
     assert refused.status_code == 400 and 'PETR4' in refused.json()['detail']
-    assert test_client.get('/api/portfolio').json()['transactions'] == []
+    assert portfolio.load_trades(user['id']) == []
     assert test_client.post('/api/portfolio/import', json={'trades': trades}).json() == {'imported': 3}
-    assert len(test_client.get('/api/portfolio').json()['transactions']) == 3
+    assert len(portfolio.load_trades(user['id'])) == 3
     again = test_client.post('/api/portfolio/import/preview', files={'file': ('mov.xlsx', xlsx(MOVIMENTACAO))}).json()
     assert {r['status'] for r in again['rows']} == {'duplicate'}
 
