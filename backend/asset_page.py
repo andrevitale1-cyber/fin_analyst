@@ -84,11 +84,24 @@ def _plain(text):
     return re.sub(r'\s+', ' ', re.sub(r'\*\*|__|`', '', text)).strip(' -*•\t')
 
 
-def _sentence(text, limit=240):
-    text = _plain(text)
-    cut = re.search(r'(?<=[.!?])\s', text)
-    text = text[:cut.start()] if cut else text
+def _clip(text, limit=240):
     return text if len(text) <= limit else text[:limit - 1].rsplit(' ', 1)[0] + '…'
+
+
+def _sentences(text):
+    """Split at . ! ? followed by a capital, but not after abbreviations such as S.A., p.p. or vs."""
+    parts, start = [], 0
+    for match in re.finditer(r'(?<=[.!?])\s+(?=[A-ZÀ-Ý"“(])', text):
+        if re.search(r'(?:\b(?:[A-Za-z]\.){2,}|\b(?:vs|ex|aprox|approx|mi|bi|tri|mn|bn|Inc|Corp|Co|Ltd|Sr|Sra|Dr|R)\.)$', text[start:match.start()]):
+            continue
+        parts.append(text[start:match.start()])
+        start = match.end()
+    return [p for p in [*parts, text[start:]] if p.strip()]
+
+
+def _sentence(text, limit=240):
+    found = _sentences(_plain(text))
+    return _clip(found[0] if found else '', limit)
 
 
 def results_highlights(result):
@@ -98,10 +111,10 @@ def results_highlights(result):
     body, *conclusion = re.split(r'(?im)^\W*(?:Conclus[ãa]o IA|AI Conclusion)\b\W*', text, maxsplit=1)
     conclusion = conclusion[0] if conclusion else ''
     body = re.split(r'(?im)^\W*(?:Rea[çc][ãa]o do mercado|Market reaction)', body, maxsplit=1)[0]
-    points = [_sentence(m.group(1)) for m in re.finditer(r'(?m)^[ \t]*\*\*(.+?)\*\*', body)
+    points = [_clip(_plain(m.group(1))) for m in re.finditer(r'(?m)^[ \t]*\*\*(.+?)\*\*', body)
               if not re.match(r'(?i)(?:Se[cç][aã]o|Section|Nota|Overall|Classifica)', m.group(1))]
     if not points:  # analyses written before the compact format have no bold leads; fall back to the thesis
-        points = [_sentence(s) for s in re.split(r'(?<=[.!?])\s+', _plain(data.get('tese_investimento') or ''))[:3] if s.strip()]
+        points = [_clip(s) for s in _sentences(_plain(data.get('tese_investimento') or ''))[:3]]
     score = data.get('nota_geral')
     return {'score': score if isinstance(score, (int, float)) and 1 <= score <= 5 else None,
             'points': [p for p in points if p][:5], 'verdict': _sentence(conclusion) if conclusion.strip() else None}
@@ -120,26 +133,40 @@ def kind_of(result):
     return 'call' if (result.get('metadata') or {}).get('tipo') == 'Earnings Call' else 'results'
 
 
+CALL_MARK = '%%"tipo": "Earnings Call"%%'  # how json.dumps writes the call analysis type into historico
+
+
 def save_new_highlights(cur, user, symbol):
-    """Turn the user's analyses of this asset that are newer than the stored highlights into highlight rows."""
-    cur.execute('SELECT COALESCE(MAX(analysis_id),0) FROM asset_highlights WHERE user_id=%s AND symbol=%s', (user, symbol))
-    newest = cur.fetchone()[0]
-    cur.execute('''SELECT id,ano,trimestre,resultado_json FROM historico
-        WHERE CAST(user_id AS TEXT)=%s AND UPPER(TRIM(empresa))=%s AND id>%s ORDER BY id LIMIT 50''', (user, symbol, newest))
-    for analysis_id, year, quarter, raw in cur.fetchall():
+    """Keep one highlight row per quarter and kind, taken from the user's newest analysis of it.
+
+    Read on every visit, so a new analysis replaces the row and deleting one falls back to the previous analysis."""
+    cur.execute(f'''SELECT id,ano,trimestre,resultado_json LIKE '{CALL_MARK}' FROM historico
+        WHERE CAST(user_id AS TEXT)=%s AND UPPER(TRIM(empresa))=%s''', (user, symbol))
+    newest = {}
+    for analysis_id, year, quarter, is_call in cur.fetchall():
         period = period_of(year, quarter)
+        key = period and (*period, 'call' if is_call else 'results')
+        if key and analysis_id > newest.get(key, 0):
+            newest[key] = analysis_id
+    cur.execute('SELECT fiscal_year,fiscal_quarter,kind,analysis_id FROM asset_highlights WHERE user_id=%s AND symbol=%s', (user, symbol))
+    stored = {(y, q, k): aid for y, q, k, aid in cur.fetchall()}
+    for (year, quarter, kind), analysis_id in newest.items():
+        if stored.get((year, quarter, kind)) == analysis_id:
+            continue
+        cur.execute('SELECT resultado_json FROM historico WHERE id=%s', (analysis_id,))
+        raw = cur.fetchone()[0]
         try:
             result = json.loads(raw) if isinstance(raw, str) else raw or {}
         except ValueError:
             continue
-        if not period or not isinstance(result, dict):
+        if not isinstance(result, dict):
             continue
-        kind = kind_of(result)
+        period = (year, quarter)
         highlights = call_highlights(result) if kind == 'call' else results_highlights(result)
         cur.execute('''INSERT INTO asset_highlights(user_id,symbol,fiscal_year,fiscal_quarter,kind,analysis_id,highlights)
             VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb)
             ON CONFLICT (user_id,symbol,fiscal_year,fiscal_quarter,kind) DO UPDATE SET analysis_id=EXCLUDED.analysis_id,
-                highlights=EXCLUDED.highlights,created_at=NOW() WHERE EXCLUDED.analysis_id>asset_highlights.analysis_id''',
+                highlights=EXCLUDED.highlights,created_at=NOW()''',
                     (user, symbol, *period, kind, analysis_id, json.dumps(highlights, ensure_ascii=False)))
 
 
@@ -175,10 +202,23 @@ def released(symbol):
 
 
 def multiples(symbol, price):
-    """P/L, P/VP, EV/EBITDA and market value from the provider the quote already uses; missing ones stay None."""
+    """P/L, P/VP, EV/EBITDA, market value and 12m dividend yield; missing ones stay None."""
+    found = provider_multiples(symbol)
+    eps = found.pop('eps', None)
+    if found['pe'] is None and price and eps and eps > 0:
+        found['pe'] = price / eps
+    # Dividend yield from the payouts the portfolio already reads, so its unit is never in doubt.
+    year_ago = date.today() - timedelta(days=365)
+    paid = sum(amount for day, amount in portfolio.dividends(symbol) if day > year_ago)
+    found['dividendYield'] = paid / price * 100 if price and paid else None
+    return found
+
+
+def provider_multiples(symbol):
+    """Values that do not move with today's price, from the provider the quote already uses; cached for six hours."""
     cached = _multiples.get(symbol)
     if cached and cached[0] > time.monotonic():
-        return cached[1]
+        return dict(cached[1])
     n = market_data.number
     if B3.fullmatch(symbol):
         token = os.getenv('BRAPI_API_KEY', '').strip()
@@ -187,9 +227,8 @@ def multiples(symbol, price):
         row = next((r.get('data') or {} for r in body.get('results', []) if isinstance(r, dict) and r.get('symbol') == symbol), {})
         if isinstance(row, list):
             row = row[0] if row and isinstance(row[0], dict) else {}
-        # brapi mirrors Yahoo's key statistics; compute P/L from EPS when the ratio itself is absent.
-        eps = n(row.get('trailingEps'))
-        found = {'pe': n(row.get('trailingPE') or row.get('priceEarnings')) or (price / eps if price and eps and eps > 0 else None),
+        # brapi mirrors Yahoo's key statistics; P/L comes from EPS when the ratio itself is absent.
+        found = {'pe': n(row.get('trailingPE') or row.get('priceEarnings')), 'eps': n(row.get('trailingEps')),
                  'pb': n(row.get('priceToBook')), 'evEbitda': n(row.get('enterpriseToEbitda')), 'marketCap': n(row.get('marketCap')),
                  'source': 'brapi'}
     else:
@@ -201,14 +240,10 @@ def multiples(symbol, price):
         row = (body.get('statistics') or {}).get('valuations_metrics') or {}
         found = {'pe': n(row.get('trailing_pe')), 'pb': n(row.get('price_to_book_mrq')), 'evEbitda': n(row.get('enterprise_to_ebitda')),
                  'marketCap': n(row.get('market_capitalization')), 'source': 'Twelve Data'}
-    # Dividend yield from the payouts the portfolio already reads, so its unit is never in doubt.
-    year_ago = date.today() - timedelta(days=365)
-    paid = sum(amount for day, amount in portfolio.dividends(symbol) if day > year_ago)
-    found['dividendYield'] = paid / price * 100 if price and paid else None
     if len(_multiples) > 1000:
         _multiples.clear()
     _multiples[symbol] = (time.monotonic() + (6 * 3600 if body else 120), found)
-    return found
+    return dict(found)
 
 
 def build(user, symbol, today=None):
@@ -244,10 +279,13 @@ def stored_transcript(user, symbol, period):
     conn = connection()
     try:
         with conn.cursor() as cur:
-            cur.execute('''SELECT h.ano,h.trimestre,h.resultado_json,d.source_text,d.source_title FROM historico h
+            year, quarter = period
+            cur.execute(f'''SELECT h.ano,h.trimestre,h.resultado_json,d.source_text,d.source_title FROM historico h
                 JOIN analysis_documents d ON d.analysis_id=h.id
-                WHERE UPPER(TRIM(h.empresa))=%s AND (CAST(h.user_id AS TEXT)=%s OR d.visibility='public')
-                ORDER BY (CAST(h.user_id AS TEXT)=%s) DESC,h.id DESC LIMIT 100''', (symbol, user, user))
+                WHERE UPPER(TRIM(h.empresa))=%s AND TRIM(h.ano)=%s AND UPPER(TRIM(h.trimestre)) IN (%s,%s,%s,%s,%s)
+                    AND h.resultado_json LIKE '{CALL_MARK}' AND (CAST(h.user_id AS TEXT)=%s OR d.visibility='public')
+                ORDER BY (CAST(h.user_id AS TEXT)=%s) DESC,h.id DESC LIMIT 5''',
+                        (symbol, str(year), f'{quarter}T', str(quarter), f'T{quarter}', f'{quarter}Q', f'Q{quarter}', user, user))
             for year, quarter, raw, text, title in cur.fetchall():
                 try:
                     is_call = kind_of(json.loads(raw) if isinstance(raw, str) else raw or {}) == 'call'

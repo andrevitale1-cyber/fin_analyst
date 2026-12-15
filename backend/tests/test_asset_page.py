@@ -67,3 +67,37 @@ def test_live_transcript_searches_are_one_at_a_time_and_capped_per_day(monkeypat
     asset_page._busy.discard('u')
     assert not asset_page.claim_live_search('u', day)
     assert asset_page.claim_live_search('u', date(2026, 12, 16))
+
+
+def test_sentences_keep_abbreviations_together():
+    assert asset_page._sentence('Margem subiu 2,1 p.p. Ante o 2T25 caiu. Outra frase.') == 'Margem subiu 2,1 p.p. Ante o 2T25 caiu.'
+    assert asset_page._sentence('A Vale S.A. Reportou lucro. Depois.') == 'A Vale S.A. Reportou lucro.'
+
+
+def test_highlights_follow_the_newest_analysis_and_fall_back_after_a_deletion():
+    import json
+    import sqlite3
+    db = sqlite3.connect(':memory:')
+    db.executescript('''CREATE TABLE historico(id INTEGER PRIMARY KEY,empresa TEXT,ano TEXT,trimestre TEXT,resultado_json TEXT,user_id TEXT);
+        CREATE TABLE asset_highlights(user_id TEXT,symbol TEXT,fiscal_year INTEGER,fiscal_quarter INTEGER,kind TEXT,analysis_id INTEGER,
+            highlights TEXT,created_at TEXT,PRIMARY KEY(user_id,symbol,fiscal_year,fiscal_quarter,kind));''')
+
+    class Cursor:
+        def execute(self, sql, params=()):
+            self.rows = db.execute(sql.replace('%%', '%').replace('%s', '?').replace('::jsonb', '').replace('NOW()', 'CURRENT_TIMESTAMP'), params)
+        def fetchall(self): return self.rows.fetchall()
+        def fetchone(self): return self.rows.fetchone()
+
+    def add(id, tese, call=False):
+        result = {'metadata': {'tipo': 'Earnings Call'}, 'analise_completa': '**1. O que explica**\n- ' + tese + '\n**2. Números**'} if call \
+            else {'data': {'tese_investimento': tese}, 'analise_completa': ''}
+        db.execute('INSERT INTO historico VALUES (?,?,?,?,?,?)', (id, 'petr4 ', '2026', '1T', json.dumps(result), 'u'))
+
+    def points():
+        asset_page.save_new_highlights(Cursor(), 'u', 'PETR4')
+        return {k: (aid, json.loads(h)['points']) for *_, k, aid, h, _c in db.execute('SELECT * FROM asset_highlights')}
+
+    add(1, 'Antiga.'); add(2, 'Nova.'); add(3, 'Call boa.', call=True)
+    assert points() == {'results': (2, ['Nova.']), 'call': (3, ['Call boa.'])}
+    db.execute('DELETE FROM historico WHERE id=2'); db.execute('DELETE FROM asset_highlights WHERE analysis_id=2')  # ON DELETE CASCADE
+    assert points()['results'] == (1, ['Antiga.'])
