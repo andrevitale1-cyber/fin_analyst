@@ -283,7 +283,7 @@ def build(user, today=None):
                     'return12m': twr * 100 if twr is not None else None,
                     'return12mSince': since.isoformat() if since else None, 'currency': 'BRL',
                     'fxUsdBrl': fx, 'unpriced': [r['symbol'] for r in rows if r['value'] is None],
-                    'noHistory': [s for s in book if not closes.get(s)]},
+                    'noHistory': [s for s in book if rates[s] and not closes.get(s)]},
         'positions': rows, 'events': events,
         'history': monthly_history(priced, closes, today) if priced else [],
         'transactions': [{**t, 'trade_date': t['trade_date'].isoformat()} for t in reversed(trades)],

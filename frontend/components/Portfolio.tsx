@@ -231,8 +231,8 @@ export default function Portfolio() {
               </div>
               <div className="mt-2 flex gap-1.5 sm:gap-2">{data.history.map((h, i) => <span key={h.month} className={`min-w-0 flex-1 text-center text-[10px] text-[#70707d] sm:text-xs ${i % 2 ? "invisible sm:visible" : ""}`}>{monthLabel(h.month)}</span>)}</div>
               <p className="mt-3 text-xs text-[#70707d]">{en ? "Peak" : "Máximo"} <Money value={peakValue} compact /> · {en ? "month-end values; under cost, the line marks what was invested" : "valores no fim de cada mês; abaixo do investido, a linha marca o valor investido"}</p>
-              {s.noHistory.length > 0 && <p className="mt-1 text-xs text-[#a15c00]">{en ? "No price history for " : "Sem histórico de preço para "}{s.noHistory.join(", ")}{en ? ", left out of the chart." : ", fora do gráfico."}</p>}
             </Card>}
+            {s.noHistory.length > 0 && <p className="-mt-4 text-xs text-[#a15c00]">{en ? "No price history for " : "Sem histórico de preço para "}{s.noHistory.join(", ")}{en ? ", left out of the portfolio chart." : ", fora do gráfico de evolução."}</p>}
 
             <section>
               <h2 className="mb-3 text-xl">{en ? "My holdings" : "Meus ativos"} <span className="text-base text-[#70707d]">({data.positions.length})</span></h2>
