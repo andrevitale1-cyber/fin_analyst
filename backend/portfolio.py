@@ -95,22 +95,48 @@ def held_before(trades, symbol, day):
                if t['symbol'] == symbol and t['trade_date'] < day)
 
 
+def asset_class(symbol):
+    """Class from the ticker alone: B3 suffix 3-8 shares, 11 funds or units, 31-39 BDRs; anything else trades abroad."""
+    if not B3.fullmatch(symbol):
+        return 'stocks'
+    suffix = int(re.search(r'\d+$', symbol).group())
+    return 'bdrs' if suffix >= 31 else 'funds' if suffix == 11 else 'shares'
+
+
+def close_on(series, day):
+    """Last close on or before `day`; before the history starts, its first close."""
+    before = [close for d, close in series if d <= day]
+    return before[-1] if before else (series[0][1] if series else None)
+
+
+def market_value(trades, closes, day):
+    held = {}
+    for t in trades:
+        if t['status'] == 'executed' and t['trade_date'] <= day:
+            held[t['symbol']] = held.get(t['symbol'], 0.0) + t['quantity'] * (1 if t['side'] == 'buy' else -1)
+    return sum(q * (close_on(closes.get(s) or [], day) or 0.0) for s, q in held.items() if q > EPSILON)
+
+
+def monthly_history(trades, closes, today, months=12):
+    """Market value and invested cost at each month end (or today), already in the portfolio currency."""
+    rows = []
+    for back in range(months - 1, -1, -1):
+        year, month = divmod(today.year * 12 + today.month - 1 - back, 12)
+        month += 1
+        end = min(date(year + month // 12, month % 12 + 1, 1) - timedelta(days=1), today)
+        held = positions([t for t in trades if t['trade_date'] <= end])
+        rows.append({'month': end.strftime('%Y-%m'), 'value': market_value(trades, closes, end),
+                     'invested': sum(p['cost'] for p in held.values())})
+    return rows
+
+
 def time_weighted_return(trades, closes, start):
     """Daily time-weighted return since `start`; buys and sales are flows, not gains.
     closes: {symbol: [(date, close)]} sorted, already in the portfolio currency."""
     trades = executed(trades)
 
-    def price(symbol, day):
-        series = closes.get(symbol) or []
-        before = [close for d, close in series if d <= day]
-        return before[-1] if before else (series[0][1] if series else None)
-
     def value(day):
-        held = {}
-        for t in trades:
-            if t['trade_date'] <= day:
-                held[t['symbol']] = held.get(t['symbol'], 0.0) + t['quantity'] * (1 if t['side'] == 'buy' else -1)
-        return sum(q * (price(s, day) or 0.0) for s, q in held.items() if q > EPSILON)
+        return market_value(trades, closes, day)
 
     days = sorted({d for series in closes.values() for d, _ in series if d > start})
     growth, previous, last, since = 1.0, value(start), start, start if value(start) > 0 else None
@@ -230,7 +256,8 @@ def build(user, today=None):
                      'currency': currency, 'price': price, 'changePercent': change, 'value': value, 'dayChange': day_change,
                      'cost': cost, 'gain': value - cost if value is not None and cost is not None else None,
                      'gainPercent': (value / cost - 1) * 100 if value is not None and cost else None,
-                     'realized': p['realized'], 'asOf': snap.get('asOf'), 'source': snap.get('source')})
+                     'realized': p['realized'], 'asOf': snap.get('asOf'), 'source': snap.get('source'),
+                     'assetClass': asset_class(symbol)})
     total = sum(r['value'] for r in rows if r['value'] is not None)
     for r in rows:
         r['weight'] = r['value'] / total * 100 if total and r['value'] is not None else None
@@ -257,6 +284,7 @@ def build(user, today=None):
                     'return12mSince': since.isoformat() if since else None, 'currency': 'BRL',
                     'fxUsdBrl': fx, 'unpriced': [r['symbol'] for r in rows if r['value'] is None]},
         'positions': rows, 'events': events,
+        'history': monthly_history(priced, closes, today) if priced else [],
         'transactions': [{**t, 'trade_date': t['trade_date'].isoformat()} for t in reversed(trades)],
     }
 

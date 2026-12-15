@@ -133,3 +133,16 @@ def test_twelve_month_return_converts_us_purchases_and_prices_closed_positions(c
     summary = api.get('/api/portfolio').json()['summary']
     # AAPL rose 10%; its second buy is a flow in reais, and the flat VALE3 round trip adds nothing.
     assert summary['return12m'] == pytest.approx(10)
+
+
+def test_asset_classes_follow_the_ticker_suffix():
+    assert [portfolio.asset_class(s) for s in ('PETR4', 'TAEE11', 'AAPL34', 'MSFT', 'BRK.B')] == ['shares', 'funds', 'bdrs', 'stocks', 'stocks']
+
+
+def test_monthly_history_values_holdings_and_cost_at_each_month_end():
+    trades = [trade(1, 'WEGE3', 'buy', 10, 10, '2026-01-10'), trade(2, 'WEGE3', 'buy', 10, 12, '2026-02-10')]
+    closes = {'WEGE3': [(date(2026, 1, 30), 11.0), (date(2026, 2, 27), 13.0), (date(2026, 3, 3), 14.0)]}
+    rows = portfolio.monthly_history(trades, closes, date(2026, 3, 3), months=3)
+    assert rows == [{'month': '2026-01', 'value': 110.0, 'invested': 100.0},
+                    {'month': '2026-02', 'value': 260.0, 'invested': 220.0},
+                    {'month': '2026-03', 'value': 280.0, 'invested': 220.0}]
