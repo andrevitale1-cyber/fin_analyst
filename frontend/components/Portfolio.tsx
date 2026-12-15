@@ -120,9 +120,14 @@ export default function Portfolio() {
     return body;
   }, [getToken, en]);
 
+  // Only the newest reload may write state, so a slow older response never brings back an old target price.
+  const latest = useRef(0);
   const load = useCallback(() => {
+    const id = ++latest.current;
     setLoading(true); setError("");
-    request("").then(setData).catch(e => setError(e.message)).finally(() => setLoading(false));
+    request("").then(body => { if (id === latest.current) setData(body); })
+      .catch(e => { if (id === latest.current) setError(e.message); })
+      .finally(() => { if (id === latest.current) setLoading(false); });
   }, [request]);
   useEffect(load, [load]);
 
@@ -252,6 +257,7 @@ export default function Portfolio() {
           <Card title={en ? "Portfolio value" : "Valor da carteira"}>
             <p className="flex flex-wrap items-baseline gap-x-3 text-[34px] leading-tight"><Money value={s.value} /><Trend value={s.dayChange}><Money value={s.dayChange} signed className="text-base" /><Percent value={s.dayChangePercent} className="text-base" /></Trend></p>
             <p className="mt-2 text-sm text-[#70707d]">{en ? "Today · invested" : "Hoje · investido"} <Money value={s.cost} /> · <Trend value={s.value - s.cost}><Percent value={s.cost ? (s.value / s.cost - 1) * 100 : null} /></Trend></p>
+            {s.unpriced.length > 0 && <p className="mt-2 text-xs text-[#a15c00]">{en ? "No quote right now for " : "Sem cotação agora para "}{s.unpriced.join(", ")}{en ? ", left out of the total." : ", fora do total."}</p>}
           </Card>
           <Card title={<span className="flex items-center gap-2"><Bell size={16} aria-hidden="true" />{en ? "Notifications" : "Notificações"}</span>}>
             <div role="group" aria-label={en ? "Filter notifications" : "Filtrar notificações"} className="-mx-5 mb-3 flex gap-2 overflow-x-auto px-5 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
@@ -283,7 +289,7 @@ export default function Portfolio() {
             {data.history.length > 0 && <Card title={en ? "Portfolio over time" : "Evolução do patrimônio"}>
               <div className="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#70707d]"><span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[#5266eb]" />{en ? "Invested" : "Investido"}</span><span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[#b9c2f7]" />{en ? "Gain" : "Ganho"}</span>{data.history.some(h => h.value < h.invested) && <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[#f1b3b3]" />{en ? "Below cost (line = invested)" : "Abaixo do investido (linha = investido)"}</span>}</div>
               {/* Phones scroll the months sideways instead of squeezing twelve bars into a few pixels each. */}
-              <div className="-mx-5 overflow-x-auto px-5 [scrollbar-width:none] sm:mx-0 sm:px-0">
+              <div className="-mx-5 overflow-x-auto px-5 pt-2 [scrollbar-width:none] sm:mx-0 sm:px-0">
                 <div className="flex min-w-[520px] gap-2 sm:min-w-0">
                   <div className="relative h-52 w-12 shrink-0 text-right text-[11px] text-[#70707d]">{[1, 0.5, 0].map(f => <span key={f} className="absolute right-1 -translate-y-1/2" style={{ top: `${(1 - f) * 100}%` }}><Money value={peak * f} compact /></span>)}</div>
                   <div className="min-w-0 flex-1">

@@ -173,6 +173,16 @@ def test_price_changes_need_history_that_reaches_back():
     assert portfolio.change_since(series, today, 30) == pytest.approx(25)
     assert portfolio.change_since(series, today, 90) == pytest.approx(100)
     assert portfolio.change_since(series, today, 365) is None
+    listed = [(today - timedelta(days=3), 10.0), (today, 12.0)]
+    assert portfolio.change_since(listed, today, 5) is None
+
+
+def test_price_changes_put_traded_prices_on_the_post_split_basis():
+    points = [{'time': '2026-11-01', 'close': 5.0, 'nominal': 20.0},
+              {'time': '2026-12-10', 'close': 6.0}]
+    series = portfolio.split_adjusted(points, [(date(2026, 12, 1), 4.0, 1.0)])
+    assert series == [(date(2026, 11, 1), 5.0), (date(2026, 12, 10), 6.0)]
+    assert portfolio.change_since(series, date(2026, 12, 10), 30) == pytest.approx(20)
 
 
 def test_target_price_upside_splits_and_ownership(client):

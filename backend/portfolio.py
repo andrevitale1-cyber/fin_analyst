@@ -210,10 +210,31 @@ def splits(symbol):
 def change_since(series, today, days):
     """Price change in % over `days` calendar days, or None when the history does not reach that far."""
     start = today - timedelta(days=days)
-    if not series or series[0][0] > start + timedelta(days=7):
+    # A little slack for long windows (the 1y history starts on the first trading day), none for short ones,
+    # so a recent listing never shows its move since listing as a 5-day change.
+    if not series or series[0][0] > start + timedelta(days=min(7, days // 10)):
         return None
     before, now = close_on(series, start), close_on(series, today)
     return (now / before - 1) * 100 if before and now else None
+
+
+def split_adjusted(points, breaks):
+    """Traded prices put on today's share basis, so a split never reads as a price move.
+
+    Only points that carry the traded price (`nominal`) are scaled: a plain `close` already comes split-adjusted.
+    """
+    series = []
+    for pt in points:
+        day = as_date(pt['time'])
+        if 'nominal' not in pt:
+            series.append((day, pt['close']))
+            continue
+        price = pt['nominal']
+        for split_day, top, bottom in breaks:
+            if day < split_day and top and bottom:
+                price *= bottom / top
+        series.append((day, price))
+    return series
 
 
 def load_targets(user):
@@ -285,7 +306,7 @@ def build(user, today=None):
     for symbol, p in book.items():
         snap = snapshots[symbol]
         currency, rate = currency_of(symbol, snap), rates[symbol]
-        native = [(as_date(pt['time']), pt.get('nominal', pt['close'])) for pt in snap.get('points', [])]
+        native = split_adjusted(snap.get('points', []), breaks.get(symbol, []))
         price, change = market_data.number(snap.get('price')), market_data.number(snap.get('changePercent'))
         value = p['quantity'] * price * rate if price is not None and rate else None
         day_change = value * change / (100 + change) if value is not None and change is not None and change > -100 else None
