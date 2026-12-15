@@ -91,7 +91,7 @@ def _clip(text, limit=240):
 def _sentences(text):
     """Split at . ! ? followed by a capital, but not after abbreviations such as S.A., p.p. or vs."""
     parts, start = [], 0
-    for match in re.finditer(r'(?<=[.!?])\s+(?=[A-ZÀ-Ý"“(])', text):
+    for match in re.finditer(r'(?<=[.!?])\s+(?=[A-ZÀ-Ý0-9"“(])', text):
         if re.search(r'(?:\b(?:[A-Za-z]\.){2,}|\b(?:vs|ex|aprox|approx|mi|bi|tri|mn|bn|Inc|Corp|Co|Ltd|Sr|Sra|Dr|R)\.)$', text[start:match.start()]):
             continue
         parts.append(text[start:match.start()])
