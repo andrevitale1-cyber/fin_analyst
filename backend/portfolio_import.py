@@ -240,20 +240,21 @@ def parse(content):
 
 def mark(rows, existing, today):
     """Status of each row: ready, review (shares B3 credits at no cost), duplicate (already in the portfolio), oversold or future."""
-    existing, taken = portfolio.executed(existing), set()
-    for r in sorted(rows, key=order):
-        review = r.pop('review')
-        if r['trade_date'] > today:
-            r['status'] = 'future'
-            continue
-        # The nearest unused saved trade with the same terms; B3 settles two business days after the trade.
-        candidates = [t for t in existing if t['id'] not in taken and t['symbol'] == r['symbol'] and t['side'] == r['side']
-                      and abs(t['quantity'] - r['quantity']) < 1e-9 and abs(t['price'] - r['price']) < 0.005
-                      and abs((t['trade_date'] - r['trade_date']).days) <= 7]
-        match = min(candidates, key=lambda t: abs((t['trade_date'] - r['trade_date']).days), default=None)
-        if match:
-            taken.add(match['id'])
-        r['status'] = 'duplicate' if match else 'review' if review else 'ready'
+    existing = portfolio.executed(existing)
+    for r in rows:
+        r['status'] = 'future' if r['trade_date'] > today else 'review' if r.pop('review') else 'ready'
+    # Pair imported rows with saved trades of the same terms (B3 settles two business days after the trade),
+    # closest dates first across all pairs, so no row takes a saved trade another row matches better.
+    pairs = sorted((abs((t['trade_date'] - r['trade_date']).days), i, j) for i, r in enumerate(rows) if r['status'] != 'future'
+                   for j, t in enumerate(existing) if t['symbol'] == r['symbol'] and t['side'] == r['side']
+                   and abs(t['quantity'] - r['quantity']) < 1e-9 and abs(t['price'] - r['price']) < 0.005
+                   and abs((t['trade_date'] - r['trade_date']).days) <= 7)
+    used_rows, used_trades = set(), set()
+    for _, i, j in pairs:
+        if i not in used_rows and j not in used_trades:
+            used_rows.add(i)
+            used_trades.add(j)
+            rows[i]['status'] = 'duplicate'
     # Replay each ticker in the order save_many checks it (date, saved trades first, then new buys before sales),
     # so a sale is kept only if it leaves every later balance, saved sales included, at zero or above.
     for symbol in {r['symbol'] for r in rows}:
@@ -296,10 +297,12 @@ async def preview(file: UploadFile = File(...), user: str = Depends(require_acti
 
 class Batch(BaseModel):
     trades: list[portfolio.Trade] = Field(min_length=1, max_length=portfolio.MAX_TRADES)
+    # One id per review screen, so a resent request after a lost response is recognised and saves nothing twice.
+    import_id: str = Field(min_length=8, max_length=64, pattern=r'^[A-Za-z0-9-]+$')
 
 
 @router.post('', status_code=201)
 async def import_trades(batch: Batch, user: str = Depends(require_active_user)):
     values = sorted((portfolio.checked(t) for t in batch.trades), key=order)
-    added = await asyncio.to_thread(portfolio.save_many, user, values)
+    added = await asyncio.to_thread(portfolio.save_many, user, values, batch.import_id)
     return {'imported': len(values), 'alreadySaved': added == 0}

@@ -1,6 +1,5 @@
 """Private portfolio: the user's trades and planned trades, valued with the app's own market data."""
 import asyncio
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 import hashlib
@@ -44,6 +43,7 @@ def create_tables(cur):
         quantity NUMERIC NOT NULL CHECK(quantity>0), price NUMERIC NOT NULL CHECK(price>=0),
         trade_date DATE NOT NULL, note TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())''')
     cur.execute('CREATE INDEX IF NOT EXISTS portfolio_transactions_user ON portfolio_transactions(user_id,trade_date)')
+    cur.execute('ALTER TABLE portfolio_transactions ADD COLUMN IF NOT EXISTS import_id TEXT')
     cur.execute('''CREATE TABLE IF NOT EXISTS portfolio_targets (
         user_id TEXT NOT NULL, symbol TEXT NOT NULL, price NUMERIC NOT NULL CHECK(price>0),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(user_id,symbol))''')
@@ -386,29 +386,27 @@ def check_holdings(trades):
         raise HTTPException(400, f'A venda de {error} supera a quantidade em carteira nessa data. / The {error} sale exceeds the shares held on that date.') from None
 
 
-def insert(cur, user, values):
-    cur.execute('''INSERT INTO portfolio_transactions(user_id,symbol,side,status,quantity,price,trade_date,note)
-        VALUES(%s,%s,%s,%s,%s,%s,%s,%s)''', (user, values['symbol'], values['side'], values['status'],
-                                            values['quantity'], values['price'], values['trade_date'], values['note']))
+def insert(cur, user, values, import_id=None):
+    cur.execute('''INSERT INTO portfolio_transactions(user_id,symbol,side,status,quantity,price,trade_date,note,import_id)
+        VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)''', (user, values['symbol'], values['side'], values['status'],
+                                               values['quantity'], values['price'], values['trade_date'], values['note'], import_id))
 
 
-def save_many(user, rows):
+def save_many(user, rows, import_id):
     """Adds every row or none (statement import); rows come in date order, buys before sales on the same day."""
     conn = connection()
     try:
         with conn.cursor() as cur:
             trades = lock_trades(cur, user)
-            # A retried request after a lost response finds its rows already saved: report them, insert nothing.
-            key = lambda t: (t['symbol'], t['side'], round(t['quantity'], 9), round(t['price'], 6), t['trade_date'], t['note'])  # noqa: E731
-            saved = Counter(key(t) for t in trades)
-            if rows and not Counter(key(r) for r in rows) - saved:
+            cur.execute('SELECT 1 FROM portfolio_transactions WHERE user_id=%s AND import_id=%s LIMIT 1', (user, import_id))
+            if cur.fetchone():  # the same review screen sent again after a lost response
                 return 0
             check_limits(trades, len(rows), [r['symbol'] for r in rows])
             # Provisional ids after the saved ones, matching the order the new rows get once inserted.
             top = max((t['id'] for t in trades), default=0)
             check_holdings(trades + [{**r, 'id': top + i + 1} for i, r in enumerate(rows)])
             for r in rows:
-                insert(cur, user, r)
+                insert(cur, user, r, import_id)
         conn.commit()
         return len(rows)
     except Exception:

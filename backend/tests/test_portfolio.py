@@ -53,7 +53,7 @@ def test_dividend_counts_shares_held_before_the_ex_date():
 def client(database, monkeypatch):
     db, factory = database
     db.execute('''CREATE TABLE portfolio_transactions(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id TEXT,symbol TEXT,side TEXT,
-        status TEXT,quantity REAL,price REAL,trade_date TEXT,note TEXT DEFAULT '',created_at TEXT DEFAULT CURRENT_TIMESTAMP)''')
+        status TEXT,quantity REAL,price REAL,trade_date TEXT,note TEXT DEFAULT '',import_id TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)''')
     db.execute('CREATE TABLE portfolio_targets(user_id TEXT,symbol TEXT,price REAL,updated_at TEXT,PRIMARY KEY(user_id,symbol))')
     monkeypatch.setattr(portfolio, 'connection', factory)
     quotes = {'PETR4': {'price': 40.0, 'changePercent': 2.0, 'currency': 'BRL', 'points': []},

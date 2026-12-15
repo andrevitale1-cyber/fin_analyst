@@ -122,10 +122,10 @@ def test_preview_then_import_saves_all_rows_or_none(api):
     assert preview['format'] == 'movimentacao' and len(preview['rows']) == 3
     trades = [{k: r[k] for k in ('symbol', 'side', 'quantity', 'price', 'trade_date', 'note')} for r in preview['rows']]
     oversell = [t for t in trades if t['side'] == 'sell'] + [{**trades[0], 'side': 'sell', 'quantity': 999}]
-    refused = test_client.post('/api/portfolio/import', json={'trades': oversell})
+    refused = test_client.post('/api/portfolio/import', json={'trades': oversell, 'import_id': 'preview-1'})
     assert refused.status_code == 400 and 'PETR4' in refused.json()['detail']
     assert portfolio.load_trades(user['id']) == []
-    assert test_client.post('/api/portfolio/import', json={'trades': trades}).json() == {'imported': 3, 'alreadySaved': False}
+    assert test_client.post('/api/portfolio/import', json={'trades': trades, 'import_id': 'preview-1'}).json() == {'imported': 3, 'alreadySaved': False}
     assert len(portfolio.load_trades(user['id'])) == 3
     again = test_client.post('/api/portfolio/import/preview', files={'file': ('mov.xlsx', xlsx(MOVIMENTACAO))}).json()
     assert {r['status'] for r in again['rows']} == {'duplicate'}
@@ -135,7 +135,7 @@ def test_import_respects_the_ticker_limit(api, monkeypatch):
     test_client, _ = api
     monkeypatch.setattr(portfolio, 'MAX_SYMBOLS', 1)
     trades = [{'symbol': s, 'side': 'buy', 'quantity': 1, 'price': 10, 'trade_date': '2026-01-05'} for s in ('PETR4', 'VALE3')]
-    assert test_client.post('/api/portfolio/import', json={'trades': trades}).status_code == 400
+    assert test_client.post('/api/portfolio/import', json={'trades': trades, 'import_id': 'preview-2'}).status_code == 400
 
 
 def saved(id, symbol, side, quantity, price, day):
@@ -175,9 +175,17 @@ def test_xml_declared_in_another_encoding_is_refused():
         list(portfolio_import.xlsx_rows(buffer.getvalue()))
 
 
-def test_a_retried_import_saves_nothing_twice(api):
+def test_a_retried_import_saves_nothing_twice_but_a_new_one_with_the_same_trades_does(api):
     test_client, user = api
     trades = [{'symbol': 'PETR4', 'side': 'buy', 'quantity': 10, 'price': 30, 'trade_date': '2026-01-05', 'note': 'Extrato B3 · Negociação'}]
-    assert test_client.post('/api/portfolio/import', json={'trades': trades}).json() == {'imported': 1, 'alreadySaved': False}
-    assert test_client.post('/api/portfolio/import', json={'trades': trades}).json() == {'imported': 1, 'alreadySaved': True}
-    assert len(portfolio.load_trades(user['id'])) == 1
+    send = lambda key: test_client.post('/api/portfolio/import', json={'trades': trades, 'import_id': key}).json()  # noqa: E731
+    assert send('screen-one') == {'imported': 1, 'alreadySaved': False}
+    assert send('screen-one') == {'imported': 1, 'alreadySaved': True}
+    assert send('screen-two') == {'imported': 1, 'alreadySaved': False}  # a second identical fill is the person's call
+    assert len(portfolio.load_trades(user['id'])) == 2
+
+
+def test_an_earlier_row_does_not_take_a_closer_match_from_a_later_row():
+    rows = portfolio_import.mark([row('PETR4', 'buy', 10, 30, '2026-01-02'), row('PETR4', 'buy', 10, 30, '2026-01-07')],
+                                 [saved(1, 'PETR4', 'buy', 10, 30, '2026-01-07')], date(2026, 12, 15))
+    assert [r['status'] for r in rows] == ['ready', 'duplicate']

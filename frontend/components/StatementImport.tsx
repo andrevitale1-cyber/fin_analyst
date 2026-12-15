@@ -20,6 +20,8 @@ export default function StatementImport({ request, onImported, variant, onDismis
   const input = useRef<HTMLInputElement>(null), dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [done, setDone] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null), [picked, setPicked] = useState<Set<number>>(new Set());
+  // One id per review screen: a resend after a lost response is recognised by the API and saves nothing twice.
+  const [importId, setImportId] = useState("");
   const [help, setHelp] = useState(false);
 
   useEffect(() => {
@@ -37,6 +39,7 @@ export default function StatementImport({ request, onImported, variant, onDismis
       const body = await request("/import/preview", { method: "POST", body: form }) as Preview;
       if (!body.rows.length) { setError(en ? "No buy or sale of shares, funds or BDRs in this file." : "Nenhuma compra ou venda de ações, FIIs ou BDRs nesse arquivo."); return; }
       setPicked(new Set(body.rows.flatMap((r, i) => PICKED.includes(r.status) ? [i] : [])));
+      setImportId(crypto.randomUUID());
       setPreview(body);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); if (input.current) input.current.value = ""; }
   };
@@ -47,7 +50,7 @@ export default function StatementImport({ request, onImported, variant, onDismis
     setBusy(true); setError("");
     const trades = preview.rows.filter((_, i) => picked.has(i)).map(({ symbol, side, quantity, price, trade_date, note }) => ({ symbol, side, quantity, price, trade_date, note }));
     try {
-      const body = await request("/import", { method: "POST", body: JSON.stringify({ trades }) });
+      const body = await request("/import", { method: "POST", body: JSON.stringify({ trades, import_id: importId }) });
       setPreview(null); onImported();
       setDone(body.alreadySaved ? (en ? "These trades were already saved." : "Essas operações já estavam salvas.") : en ? `${body.imported} trades imported.` : `${body.imported} operações importadas.`);
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
