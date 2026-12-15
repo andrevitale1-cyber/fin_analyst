@@ -363,33 +363,70 @@ def checked(trade: Trade, today=None):
     return {**trade.model_dump(), 'symbol': symbol, 'note': trade.note.strip()}
 
 
+def lock_trades(cur, user):
+    """Serialise one account's writes so the limits and the no-oversell check see every committed trade."""
+    cur.execute('SELECT pg_advisory_xact_lock(%s)', (int.from_bytes(hashlib.sha256(f'portfolio:{user}'.encode()).digest()[:8], 'big', signed=True),))
+    cur.execute('''SELECT id,symbol,side,status,quantity,price,trade_date,note FROM portfolio_transactions
+        WHERE user_id=%s''', (user,))
+    return [row_trade(row) for row in cur.fetchall()]
+
+
+def check_limits(others, added, symbols):
+    if len(others) + added > MAX_TRADES:
+        raise HTTPException(400, f'Limite de {MAX_TRADES} operações atingido. / Limit of {MAX_TRADES} trades reached.')
+    if len({t['symbol'] for t in others} | set(symbols)) > MAX_SYMBOLS:
+        raise HTTPException(400, f'Limite de {MAX_SYMBOLS} ativos atingido. / Limit of {MAX_SYMBOLS} tickers reached.')
+
+
+def check_holdings(trades):
+    try:
+        positions(trades)
+    except ValueError as error:
+        raise HTTPException(400, f'A venda de {error} supera a quantidade em carteira nessa data. / The {error} sale exceeds the shares held on that date.') from None
+
+
+def insert(cur, user, values):
+    cur.execute('''INSERT INTO portfolio_transactions(user_id,symbol,side,status,quantity,price,trade_date,note)
+        VALUES(%s,%s,%s,%s,%s,%s,%s,%s)''', (user, values['symbol'], values['side'], values['status'],
+                                            values['quantity'], values['price'], values['trade_date'], values['note']))
+
+
+def save_many(user, rows):
+    """Adds every row or none (statement import); rows come in date order, buys before sales on the same day."""
+    conn = connection()
+    try:
+        with conn.cursor() as cur:
+            trades = lock_trades(cur, user)
+            check_limits(trades, len(rows), [r['symbol'] for r in rows])
+            # Provisional ids after the saved ones, matching the order the new rows get once inserted.
+            top = max((t['id'] for t in trades), default=0)
+            check_holdings(trades + [{**r, 'id': top + i + 1} for i, r in enumerate(rows)])
+            for r in rows:
+                insert(cur, user, r)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def save(user, values, trade_id=None):
     conn = connection()
     try:
         with conn.cursor() as cur:
-            # Serialise one account's writes so the limits and the no-oversell check see every committed trade.
-            cur.execute('SELECT pg_advisory_xact_lock(%s)', (int.from_bytes(hashlib.sha256(f'portfolio:{user}'.encode()).digest()[:8], 'big', signed=True),))
-            cur.execute('''SELECT id,symbol,side,status,quantity,price,trade_date,note FROM portfolio_transactions
-                WHERE user_id=%s''', (user,))
-            trades = [row_trade(row) for row in cur.fetchall()]
+            trades = lock_trades(cur, user)
             if trade_id is not None and not any(t['id'] == trade_id for t in trades):
                 raise HTTPException(404, 'Operação não encontrada. / Trade not found.')
             others = [t for t in trades if t['id'] != trade_id]
-            if values and trade_id is None and len(trades) >= MAX_TRADES:
-                raise HTTPException(400, f'Limite de {MAX_TRADES} operações atingido. / Limit of {MAX_TRADES} trades reached.')
-            if values and len({t['symbol'] for t in others} | {values['symbol']}) > MAX_SYMBOLS:
-                raise HTTPException(400, f'Limite de {MAX_SYMBOLS} ativos atingido. / Limit of {MAX_SYMBOLS} tickers reached.')
-            try:
-                positions(others + ([{**values, 'id': trade_id}] if values else []))
-            except ValueError:
-                raise HTTPException(400, 'A venda supera a quantidade em carteira nessa data. / The sale exceeds the shares held on that date.') from None
+            if values:
+                check_limits(others, 1 if trade_id is None else 0, [values['symbol']])
+            check_holdings(others + ([{**values, 'id': trade_id}] if values else []))
             params = (values or {}).get
             if values is None:
                 cur.execute('DELETE FROM portfolio_transactions WHERE id=%s AND user_id=%s', (trade_id, user))
             elif trade_id is None:
-                cur.execute('''INSERT INTO portfolio_transactions(user_id,symbol,side,status,quantity,price,trade_date,note)
-                    VALUES(%s,%s,%s,%s,%s,%s,%s,%s)''', (user, params('symbol'), params('side'), params('status'),
-                                                        params('quantity'), params('price'), params('trade_date'), params('note')))
+                insert(cur, user, values)
             else:
                 cur.execute('''UPDATE portfolio_transactions SET symbol=%s,side=%s,status=%s,quantity=%s,price=%s,trade_date=%s,note=%s
                     WHERE id=%s AND user_id=%s''', (params('symbol'), params('side'), params('status'), params('quantity'),
