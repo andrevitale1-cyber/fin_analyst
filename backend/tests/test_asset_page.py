@@ -207,7 +207,7 @@ def test_highlights_follow_the_newest_analysis_and_fall_back_after_a_deletion(mo
     assert points()['results'] == (1, ['Antiga.'])
 
 
-def test_a_visit_running_alongside_another_makes_no_ai_pick(monkeypatch):
+def test_a_visit_running_alongside_another_writes_nothing(monkeypatch):
     import json
     monkeypatch.setenv('OPENAI_API_KEY', 'test')
     calls = []
@@ -222,5 +222,4 @@ def test_a_visit_running_alongside_another_makes_no_ai_pick(monkeypatch):
     db.create_function('pg_try_advisory_xact_lock', 1, lambda key: 0)  # another visit holds the lock
     db.execute('INSERT INTO historico VALUES (?,?,?,?,?,?)', (1, 'PETR4', '2026', '1T', json.dumps({'data': {}, 'analise_completa': RESULTS}), 'u'))
     asset_page.save_new_highlights(Cursor(), 'u', 'PETR4')
-    (h,), = db.execute('SELECT highlights FROM asset_highlights')
-    assert calls == [] and json.loads(h)['source'] == 'text' and json.loads(h)['aiTries'] == 0
+    assert calls == [] and db.execute('SELECT COUNT(*) FROM asset_highlights').fetchone() == (0,)  # the lock holder saves them
