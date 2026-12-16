@@ -8,6 +8,7 @@ import time
 
 import requests
 
+import cvm_fundamentals
 import market_data
 import portfolio
 from portfolio import B3
@@ -22,6 +23,7 @@ COMPARE_NAME = re.compile(r'[A-Z0-9][A-Z0-9.&-]{0,14}|S&P 500')
 _lock = threading.Lock()
 _cdi = {}
 _fundamentals = {}
+_brapi_empty = {}
 FUNDAMENTALS_SECONDS, CDI_SECONDS = 12 * 3600, 6 * 3600
 # shortcut: ROIC uses Brazil's 34% combined income tax rate on EBIT for every company; good enough for a trend line.
 TAX_RATE = 0.34
@@ -162,10 +164,23 @@ def quarters(symbol):
             return cached[1]
     rows = {}
     if B3.fullmatch(symbol):
-        for kind in ('income-statement', 'balance-sheet'):
+        with _lock:
+            denied = _brapi_empty.get(symbol, 0) > time.monotonic()
+        for kind in ('income-statement', 'balance-sheet') if not denied else ():
             for row in _statement(kind, symbol):
                 if str(row.get('type', 'quarterly')).lower() in ('quarterly', 'quarter'):
                     rows.setdefault(str(row['endDate'])[:10], {}).update(row)
+        if not rows:
+            # brapi's plan may not serve statements; CVM's open data has them, read in the background.
+            with _lock:
+                _brapi_empty[symbol] = time.monotonic() + 1800
+            found = cvm_fundamentals.rows_for(symbol)
+            if found is None:
+                return []
+            with _lock:
+                # Kept no longer than the CVM read itself, which says how long its rows hold.
+                _fundamentals[symbol] = (time.monotonic() + 300, found)
+            return found
     joined = []
     for end, row in sorted(rows.items()):
         try:
@@ -259,6 +274,50 @@ def latest_multiples(symbol, price, shares):
     return metrics_at(rows, len(rows) - 1, price, shares, _paid_before(portfolio.dividends(symbol), date.today()))
 
 
+def class_basis(symbol, price, row):
+    """Shares counted in units of this ticker: each class (ON, PN) at its own price, over this ticker's price.
+
+    CVM gives one count per class, while the page quotes one ticker; a unit (SANB11) or the other class trades
+    at another price, so multiplying this ticker's price by every share would misstate the company's value."""
+    on, pn = row.get('sharesOn'), row.get('sharesPn')
+    if not price or (on is None and pn is None) or not B3.fullmatch(symbol):
+        return None
+    root, suffix = symbol[:4], int(re.search(r'\d+$', symbol).group())
+    def quote(candidates):
+        for code in candidates:
+            if code == symbol:
+                return price
+            value = market_data.number(market_data.market_snapshot(code, '1d', quote_only=True).get('price'))
+            if value:
+                return value
+        # A class with no quote of its own is valued at this ticker's price, except for a unit, which holds several shares.
+        return price if suffix != 11 else None
+    value = 0.0
+    if on:
+        p = quote([symbol] if suffix == 3 else [root + '3'])
+        if p is None:
+            return None
+        value += on * p
+    if pn:
+        p = quote([symbol] if 4 <= suffix <= 8 else [root + '4', root + '5', root + '6'])  # PN, PNA to PND
+        if p is None:
+            return None
+        value += pn * p
+    return value / price if value else None
+
+
+def from_cvm(symbol):
+    """True when this issuer's statements came from CVM's open data rather than brapi."""
+    with _lock:
+        cached = _fundamentals.get(symbol)
+    return bool(cached and cached[1] and 'shares' in cached[1][-1])
+
+
+def pending(symbol):
+    """True while the statements behind the multiples are still being read."""
+    return bool(B3.fullmatch(symbol)) and cvm_fundamentals.pending(symbol)
+
+
 # Payouts per share and share counts don't come on one basis across splits, so these keep only today's value.
 NO_HISTORY = frozenset(('dividendYield', 'payout'))
 
@@ -274,13 +333,15 @@ def multiples_history(symbol, metric, shares):
         return []
     snapshot = market_data.market_snapshot(symbol, '5y')
     traded_basis = snapshot.get('source') == 'brapi'
+    # CVM counts go on this ticker's basis by the ratio of today's basis to today's count.
+    scale = shares / rows[-1]['shares'] if shares and rows[-1].get('shares') else 1
     series = [(_stamp(p['time']).date(), p.get('nominal') or p['close']) for p in snapshot.get('points', [])]
     start = date.today() - timedelta(days=5 * 366)
     points = []
     for i, row in enumerate(rows):
         if row['end'] < start:
             continue
-        price, count = _on_day(series, row['end']), _shares_then(row) if traded_basis else shares
+        price, count = _on_day(series, row['end']), (row['shares'] * scale if row.get('shares') else _shares_then(row)) if traded_basis else shares
         # Ratios on the statements alone (margins, ROE, leverage) need no price or share count.
         value = metrics_at(rows, i, price, count, None).get(metric)
         if value is not None:

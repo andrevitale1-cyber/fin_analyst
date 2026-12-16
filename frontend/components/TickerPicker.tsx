@@ -8,7 +8,7 @@ type Company = { name: string; ticker: string; market: string };
 type Authorized = (path: string, init?: RequestInit) => Promise<Response>;
 
 // Companies the New analysis search offers before the catalogue answers.
-const QUICK: Company[] = [
+export const QUICK: Company[] = [
   { name: "Petrobras", ticker: "PETR4", market: "B3" }, { name: "Petrobras", ticker: "PETR3", market: "B3" },
   { name: "Vale", ticker: "VALE3", market: "B3" }, { name: "Itaú Unibanco", ticker: "ITUB4", market: "B3" },
   { name: "Bradesco", ticker: "BBDC4", market: "B3" }, { name: "Banco do Brasil", ticker: "BBAS3", market: "B3" },
@@ -16,9 +16,9 @@ const QUICK: Company[] = [
   { name: "Apple", ticker: "AAPL", market: "Nasdaq" }, { name: "Microsoft", ticker: "MSFT", market: "Nasdaq" },
   { name: "NVIDIA", ticker: "NVDA", market: "Nasdaq" }, { name: "Amazon", ticker: "AMZN", market: "Nasdaq" },
 ];
-const norm = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+export const norm = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 // B3 tickers carry their class number (PETR4, HGLG11), so a typed one can be taken even when the catalogue misses it, like a fund.
-const FULL_B3 = /^[A-Z]{4}\d{1,2}$/;
+export const FULL_B3 = /^[A-Z]{4}\d{1,2}$/;
 
 /** The ticker of a trade, picked from the same company search as New analysis, with the company's logo. */
 export default function TickerPicker({ value, onChange, authorized, en, id }: { value: string; onChange: (ticker: string) => void; authorized: Authorized; en: boolean; id: string }) {

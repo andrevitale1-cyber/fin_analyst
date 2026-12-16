@@ -1,0 +1,145 @@
+import io
+import zipfile
+from datetime import date
+
+import pytest
+
+import asset_market
+import cvm_fundamentals
+
+CNPJ = '62.144.175/0001-20'
+HEAD = 'CNPJ_CIA;DT_REFER;VERSAO;DENOM_CIA;CD_CVM;GRUPO_DFP;MOEDA;ESCALA_MOEDA;ORDEM_EXERC;DT_INI_EXERC;DT_FIM_EXERC;CD_CONTA;DS_CONTA;VL_CONTA;ST_CONTA_FIXA'
+
+
+def line(ref, start, end, code, desc, value, version=1, cnpj=CNPJ, scale='MIL'):
+    return f'{cnpj};{ref};{version};BANCO PINE;20575;x;REAL;{scale};ÚLTIMO;{start};{end};{code};{desc};{value};S'
+
+
+def archive(kind, year, dre, bpa, bpp, shares, versions=((1,),)):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as z:
+        refs = sorted({r.split(';')[1] for r in dre + bpa + bpp})
+        z.writestr(f'{kind}_cia_aberta_{year}.csv', 'CNPJ_CIA;DT_REFER;VERSAO;DENOM_CIA;CD_CVM\n'
+                   + '\n'.join(f'{CNPJ};{r};1;BANCO PINE;20575' for r in refs)
+                   + f'\n11.111.111/0001-11;{refs[0]};1;OUTRA;99')
+        z.writestr(f'{kind}_cia_aberta_DRE_con_{year}.csv', HEAD + '\n' + '\n'.join(dre))
+        z.writestr(f'{kind}_cia_aberta_BPA_con_{year}.csv', HEAD + '\n' + '\n'.join(bpa))
+        z.writestr(f'{kind}_cia_aberta_BPP_con_{year}.csv', HEAD + '\n' + '\n'.join(bpp))
+        z.writestr(f'{kind}_cia_aberta_composicao_capital_{year}.csv',
+                   'CNPJ_CIA;DT_REFER;VERSAO;DENOM_CIA;QT_ACAO_ORDIN_CAP_INTEGR;QT_ACAO_PREF_CAP_INTEGR;QT_ACAO_TOTAL_CAP_INTEGR;'
+                   'QT_ACAO_ORDIN_TESOURO;QT_ACAO_PREF_TESOURO;QT_ACAO_TOTAL_TESOURO\n'
+                   + '\n'.join(f'{CNPJ};{ref};1;BANCO PINE;{n // 2};{n - n // 2};{n};0;{t};{t}' for ref, n, t in shares))
+    buffer.seek(0)
+    return zipfile.ZipFile(buffer)
+
+
+def balance(ref, assets, equity):
+    return ([line(ref, '', ref, '1', 'Ativo Total', assets)],
+            [line(ref, '', ref, '2.08', 'Patrimônio Líquido Consolidado', equity),
+             line(ref, '', ref, '2.08.09', 'Participação dos Acionistas Não Controladores', 10)])
+
+
+def net(ref, value):
+    return [line(ref, ref[:4] + '-01-01', ref, '3.11', 'Lucro ou Prejuízo Líquido Consolidado do Período', value + 5),
+            line(ref, ref[:4] + '-01-01', ref, '3.11.01', 'Atribuído a Sócios da Empresa Controladora', value),
+            line(ref, ref[:4] + '-01-01', ref, '3.01', 'Receitas da Intermediação Financeira', value * 10)]
+
+
+@pytest.fixture
+def archives(monkeypatch):
+    years = {}
+    def itr(year):
+        if year not in years.get('itr', {}):
+            raise OSError('missing')
+        return years['itr'][year]
+    def dfp(year):
+        if year not in years.get('dfp', {}):
+            raise OSError('missing')
+        return years['dfp'][year]
+    import cvm_financials
+    from agents import cvm_itr
+    monkeypatch.setattr(cvm_itr, '_archive', itr)
+    monkeypatch.setattr(cvm_financials, 'archive', dfp)
+    return years
+
+
+def test_quarters_from_year_to_date_filings(archives):
+    # 2025 annual (DFP), 2025 Q1-Q3 and 2026 Q1-Q3 (ITR): quarters are differences of year-to-date totals.
+    b25 = balance('2025-12-31', 9000, 1010)
+    archives['dfp'] = {2025: archive('dfp', 2025, net('2025-12-31', 400), *b25, [('2025-12-31', 1000, 0)])}
+    itr25, itr26 = [], []
+    for ref, value in (('2025-03-31', 90), ('2025-06-30', 190), ('2025-09-30', 300)):
+        itr25 += net(ref, value)
+    for ref, value in (('2026-03-31', 110), ('2026-06-30', 230), ('2026-09-30', 360)):
+        itr26 += net(ref, value)
+    # A comparative line for last year inside this year's filing is ignored.
+    itr26.append(line('2026-09-30', '2025-01-01', '2025-09-30', '3.11.01', 'Atribuído a Sócios da Empresa Controladora', 999))
+    b26 = balance('2026-09-30', 10000, 1210)
+    archives['itr'] = {2025: archive('itr', 2025, itr25, *balance('2025-09-30', 8000, 900), [('2025-09-30', 1000, 0)]),
+                       2026: archive('itr', 2026, itr26, *b26, [('2026-09-30', 1100, 100)])}
+    rows, complete = cvm_fundamentals.quarters(None, CNPJ, date(2026, 12, 16))
+    assert complete is False  # this year's DFP is missing for another reason than a 404
+    by_end = {r['end'].isoformat(): r for r in rows}
+    assert [by_end[e]['netIncome'] for e in ('2025-12-31', '2026-03-31', '2026-06-30', '2026-09-30')] == [100000, 110000, 120000, 130000]
+    last = rows[-1]
+    assert last['end'] == date(2026, 9, 30) and last['shares'] == 1000 and last['sharesOn'] == 550 and last['sharesPn'] == 450 and last['equity'] == 1200000 and last['assets'] == 10000000
+    multiples = asset_market.metrics_at(rows, len(rows) - 1, 10.0, last['shares'], None)
+    assert multiples['marketCap'] == 10000
+    assert multiples['pe'] == pytest.approx(10000 / ((100 + 110 + 120 + 130) * 1000))
+    assert multiples['pb'] == pytest.approx(10000 / (1200 * 1000))
+
+
+def test_other_issuers_and_missing_archives(archives):
+    archives['itr'] = {}
+    archives['dfp'] = {}
+    assert cvm_fundamentals.quarters(None, CNPJ, date(2026, 12, 16)) == ([], False)
+    assert cvm_fundamentals.quarters(None, '', date(2026, 12, 16)) == ([], True)
+
+
+def test_page_falls_back_to_cvm_while_brapi_serves_no_statements(monkeypatch):
+    asset_market._fundamentals.clear()
+    asset_market._brapi_empty.clear()
+    monkeypatch.setattr(asset_market, '_statement', lambda kind, symbol: [])
+    state = {'rows': None}
+    monkeypatch.setattr(cvm_fundamentals, 'rows_for', lambda symbol: state['rows'])
+    assert asset_market.quarters('PINE4') == []  # still reading: nothing cached
+    assert 'PINE4' not in asset_market._fundamentals
+    state['rows'] = [{'end': date(2026, 9, 30), 'shares': 5}]
+    assert asset_market.quarters('PINE4') == state['rows']
+    asset_market._fundamentals.clear()
+    asset_market._brapi_empty.clear()
+
+
+def test_a_missing_year_is_not_an_incomplete_read(archives):
+    import requests
+    response = requests.Response()
+    response.status_code = 404
+    def missing(year):
+        raise requests.HTTPError(response=response)
+    import cvm_financials
+    from agents import cvm_itr
+    archives.clear()
+    cvm_itr._archive, cvm_financials.archive = missing, missing
+    assert cvm_fundamentals.quarters(None, CNPJ, date(2026, 12, 16)) == ([], True)
+
+
+def test_market_value_prices_each_share_class(monkeypatch):
+    quotes = {'SANB3': 14.0, 'SANB4': 15.0}
+    monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda code, period, quote_only=False: {'price': quotes.get(code)})
+    row = {'sharesOn': 100, 'sharesPn': 50, 'shares': 150}
+    # A unit is valued through its classes: 100 x 14 + 50 x 15 = 2150, over the unit's 29.0.
+    assert asset_market.class_basis('SANB11', 29.0, row) == pytest.approx(2150 / 29.0)
+    # The PN ticker uses its own price and the ON one's quote.
+    assert asset_market.class_basis('SANB4', 15.0, row) == pytest.approx((100 * 14 + 50 * 15) / 15.0)
+    quotes.clear()
+    assert asset_market.class_basis('SANB11', 29.0, row) is None  # no class quote: no value for a unit
+    assert asset_market.class_basis('SANB4', 15.0, row) == pytest.approx(150)  # the other class at this price
+
+
+def test_pnc_tickers_use_their_own_price_and_a_missing_quote_gives_no_basis(monkeypatch):
+    import asset_page
+    monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda code, period, quote_only=False: {'price': {'ABCD3': 10.0, 'ABCD4': 99.0}.get(code)})
+    row = {'sharesOn': 100, 'sharesPn': 50, 'shares': 150}
+    assert asset_market.class_basis('ABCD7', 20.0, row) == pytest.approx((100 * 10 + 50 * 20) / 20.0)
+    monkeypatch.setattr(asset_market, 'quarters', lambda symbol: [row])
+    assert asset_page.cvm_shares('ABCD4', None) is None  # no quote, no basis for this ticker

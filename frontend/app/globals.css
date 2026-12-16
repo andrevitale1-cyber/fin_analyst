@@ -43,3 +43,7 @@ body {
 * { scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
 .scrollbar-none { scrollbar-width: none; }
 .scrollbar-none::-webkit-scrollbar { display: none; }
+
+/* Rows that scroll sideways (tab bars, chips) show no scrollbar and never scroll up and down. */
+.no-scrollbar { scrollbar-width: none; overflow-y: hidden; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

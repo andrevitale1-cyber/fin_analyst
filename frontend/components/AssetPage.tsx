@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth, useUser } from "@clerk/nextjs";
 import { useLocale } from "next-intl";
-import { AlertTriangle, ArrowLeft, BookOpen, ChevronRight, Coins, DollarSign, Download, FileText, LayoutGrid, Loader2, Mic, Percent as PercentIcon, Sparkles, TrendingUp, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookOpen, Building2, ChevronRight, ExternalLink, Coins, DollarSign, Download, FileText, LayoutGrid, Loader2, Mic, Percent as PercentIcon, Sparkles, TrendingUp, X } from "lucide-react";
 import { Avatar, Card, Money, Pill, message } from "./Portfolio";
 import styles from "./AssetPage.module.css";
 import { publishedReportForCompany } from "../lib/publishedReports";
@@ -21,9 +21,11 @@ type Asset = {
   symbol: string;
   quote: { price: number | null; changePercent: number | null; currency: string; asOf: string | number | null; source: string | null; points: Point[] };
   multiples: Partial<Record<Metric, number | null>> & { source?: string };
+  multiplesPending?: boolean;
   quarters: Quarter[];
 };
-type Job = { key: string; kind: "results" | "call" | "transcript" };
+type Profile = { name: string | null; sector: string | null; industry: string | null; website: string | null; about: string | null; source: { name: string; url: string | null } | null };
+type Job = { key: string; kind: "results" | "call" | "transcript" | "release" };
 type Authorized = (path: string, init?: RequestInit) => Promise<Response>;
 type Range = "1d" | "5d" | "30d" | "90d" | "ytd" | "1y" | "5y";
 type Window = { change: number | null; from?: string; to?: string; range: Range; zoomed: boolean };
@@ -32,6 +34,7 @@ type Window = { change: number | null; from?: string; to?: string; range: Range;
 const toDate = (t: string) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(t) ? `${t}T00:00:00` : t);
 const RANGE_NAMES = (en: boolean): Record<Range, string> => ({ "1d": en ? "Today" : "Hoje", "5d": en ? "Last 5 days" : "Últimos 5 dias", "30d": en ? "Last 30 days" : "Últimos 30 dias", "90d": en ? "Last 90 days" : "Últimos 90 dias", ytd: en ? "Year to date" : "No ano", "1y": en ? "Last 12 months" : "Últimos 12 meses", "5y": en ? "Last 5 years" : "Últimos 5 anos" });
 const COLORS = ["#5266eb", "#f2b441", "#2bb3a3", "#e0628a", "#8b5cf6"];
+const SECTION_IDS = ["sec-quote", "sec-multiples", "sec-results", "sec-highlights", "sec-reports", "sec-about"];
 const SUGGEST = ["IBOV", "CDI", "IFIX", "S&P 500", "BOVA11", "IVVB11"];
 
 // Price over the chosen period; with comparisons every line shows its change from the first day. Dragging zooms into a window.
@@ -93,7 +96,7 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
   const chip = "inline-flex h-8 items-center gap-1.5 rounded-full border border-[#e6e6eb] px-3 text-sm";
   const dot = (k: number) => <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full" style={{ background: COLORS[k % COLORS.length] }} />;
   return <div className="mt-4">
-    <div role="group" aria-label={en ? "Period" : "Período"} className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
+    <div role="group" aria-label={en ? "Period" : "Período"} className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 no-scrollbar">
       {RANGES.map(([key, label]) => <button key={key} type="button" aria-pressed={range === key} onClick={() => setRange(key)} className={`h-8 shrink-0 rounded-full px-3 text-sm transition ${range === key ? "bg-[#e8ebfc] text-[#3b4bc8]" : "text-[#4a4a57] hover:bg-[#f0f0f3]"}`}>{label}</button>)}
     </div>
     {data.length > 0 ? <svg ref={svg} viewBox="0 0 100 40" preserveAspectRatio="none" className="mt-3 h-52 w-full cursor-crosshair select-none" style={{ touchAction: "pan-y" }} role="img" aria-label={data.map(d => d.label).join(", ")}
@@ -231,7 +234,7 @@ function MultiplesCard({ asset, symbol, authorized, en }: { asset: Asset; symbol
   const [tab, setTab] = useState("valuation"), [metric, setMetric] = useState<Metric | null>(null);
   const names = NAMES(en), current = TABS.find(t => t[0] === tab) ?? TABS[0];
   return <div>
-    <div role="tablist" aria-label={en ? "Multiple groups" : "Grupos de múltiplos"} className="flex gap-1 overflow-x-auto rounded-xl bg-[#f4f4f7] p-1 [scrollbar-width:none]">
+    <div role="tablist" aria-label={en ? "Multiple groups" : "Grupos de múltiplos"} className="flex gap-1 overflow-x-auto rounded-xl bg-[#f4f4f7] p-1 no-scrollbar">
       {TABS.map(([id, pt, enName, Icon]) => { const on = tab === id; return <button key={id} type="button" role="tab" aria-selected={on} onClick={() => { setTab(id); setMetric(null); }} className={`inline-flex h-9 flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm transition focus-visible:outline-2 focus-visible:outline-[#5266eb] ${on ? "bg-white text-[#1e1e2a] shadow-sm" : "text-[#70707d] hover:text-[#1e1e2a]"}`}><Icon size={15} aria-hidden="true" className={on ? "text-[#5266eb]" : ""} />{en ? enName : pt}</button>; })}
     </div>
     <div role="tabpanel" className="mt-4 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3">
@@ -241,6 +244,7 @@ function MultiplesCard({ asset, symbol, authorized, en }: { asset: Asset; symbol
         <span className={`mt-1 block text-[11px] leading-4 text-[#70707d] sm:text-xs sm:leading-5 ${styles.help}`}>{HELP[id][en ? 1 : 0]}</span>
       </button>; })}
     </div>
+    {asset.multiplesPending && <p className="mt-3 flex items-center gap-2 text-xs text-[#70707d]"><Loader2 size={14} className="animate-spin" aria-hidden="true" />{en ? "Reading the latest statements filed with CVM. The figures fill in on their own." : "Lendo os últimos balanços entregues à CVM. Os números aparecem sozinhos."}</p>}
     <p className="mt-3 text-xs text-[#70707d]">{en ? "Values at today's price over the last 12 months of results; a dash means the source has no value now. Tap a figure to see its history." : "Valores pelo preço de hoje sobre os resultados dos últimos 12 meses; traço quando a fonte não tem o valor agora. Toque num número para ver o histórico."}</p>
     {metric && current[4].includes(metric) && <MultipleSheet name={names[metric]} help={HELP[metric][en ? 1 : 0]} en={en} onClose={() => setMetric(null)}><MultipleHistory key={metric} symbol={symbol} id={metric} name={names[metric]} authorized={authorized} en={en} currency={asset.quote.currency} /></MultipleSheet>}
   </div>;
@@ -289,6 +293,22 @@ function ReportsSection({ symbol, authorized, en, locale }: { symbol: string; au
   </div>;
 }
 
+// What the company does and a little of its history, from Wikipedia when an article about it is found, else from B3.
+function About({ profile, en }: { profile: Profile | null | undefined; en: boolean }) {
+  if (profile === undefined) return <p className="flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>;
+  const tags = [profile?.sector, profile?.industry && profile.industry !== profile.sector ? profile.industry : null].filter(Boolean) as string[];
+  return <div>
+    {profile?.name && <p className="text-base font-medium">{profile.name}</p>}
+    {tags.length > 0 && <div className="mt-2 flex flex-wrap gap-2">{tags.map(t => <span key={t} className="rounded-full bg-[#f0f0f3] px-2.5 py-1 text-xs text-[#4a4a57]">{t}</span>)}</div>}
+    {profile?.about ? <div className="mt-3 space-y-3 text-sm leading-6 text-[#2c2c38]">{profile.about.split(/\n+/).map((p, i) => <p key={i}>{p}</p>)}</div>
+      : <p className="mt-3 text-sm text-[#70707d]">{en ? "No description of this company is available right now." : "Ainda não há uma descrição desta empresa disponível."}</p>}
+    <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#70707d]">
+      {profile?.source && (profile.source.url?.startsWith("https://") ? <a href={profile.source.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#5266eb] hover:underline">{en ? "Source" : "Fonte"}: {profile.source.name}<ExternalLink size={12} aria-hidden="true" /></a> : <span>{en ? "Source" : "Fonte"}: {profile.source.name}</span>)}
+      {profile?.website && <a href={profile.website} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#5266eb] hover:underline">{en ? "Company website" : "Site da empresa"}<ExternalLink size={12} aria-hidden="true" /></a>}
+    </div>
+  </div>;
+}
+
 export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, onUsageChange, backLabel }: { symbol: string; onBack: () => void; onOpenAnalysis?: (id: number) => void; onUpgrade?: () => void; onUsageChange?: () => void; backLabel?: string }) {
   const locale = useLocale(), en = locale === "en";
   const { getToken } = useAuth();
@@ -296,14 +316,14 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, o
   const [asset, setAsset] = useState<Asset | null>(null), [error, setError] = useState("");
   const [view, setView] = useState<Window | null>(null), [section, setSection] = useState("sec-quote"), lockUntil = useRef(0);
   const [open, setOpen] = useState<string | null>(null), [job, setJob] = useState<Job | null>(null), [jobError, setJobError] = useState("");
-  const NAV: [string, string, string, typeof TrendingUp][] = [["sec-quote", "Cotação", "Quote", TrendingUp], ["sec-multiples", "Múltiplos", "Multiples", LayoutGrid], ["sec-results", "Resultados", "Results", FileText], ["sec-highlights", "Destaques", "Highlights", Sparkles], ["sec-reports", "Relatórios", "Reports", BookOpen]];
+  const NAV: [string, string, string, typeof TrendingUp][] = [["sec-quote", "Cotação", "Quote", TrendingUp], ["sec-multiples", "Múltiplos", "Multiples", LayoutGrid], ["sec-results", "Resultados", "Results", FileText], ["sec-highlights", "Destaques", "Highlights", Sparkles], ["sec-reports", "Relatórios", "Reports", BookOpen], ["sec-about", "Sobre", "About", Building2]];
   const label = (q: { year: number; quarter: number }) => en ? `Q${q.quarter} ${String(q.year).slice(2)}` : `${q.quarter}T${String(q.year).slice(2)}`;
   const keyOf = (q: Quarter) => `${q.year}-${q.quarter}`;
 
   // The section bar follows the scroll; a tap on it holds its choice while the page scrolls there.
   useEffect(() => {
     if (!asset || typeof IntersectionObserver === "undefined") return;
-    const ids = ["sec-quote", "sec-multiples", "sec-results", "sec-highlights", "sec-reports"], seen = new Set<string>();
+    const ids = SECTION_IDS, seen = new Set<string>();
     const watch = new IntersectionObserver(entries => {
       entries.forEach(e => e.isIntersecting ? seen.add(e.target.id) : seen.delete(e.target.id));
       const first = ids.find(id => seen.has(id));
@@ -319,6 +339,32 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, o
     if (!token) throw new Error(en ? "Please sign in again." : "Entre novamente para continuar.");
     return fetch(`${API}${path}`, { cache: "no-store", ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } });
   }, [getToken, en]);
+
+  const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    setProfile(undefined);
+    authorized(`/api/assets/${encodeURIComponent(symbol)}/profile?lang=${en ? "en" : "pt"}`)
+      .then(r => r.ok ? r.json() : null).then(body => { if (live) setProfile(body); }).catch(() => { if (live) setProfile(null); });
+    return () => { live = false; };
+  }, [authorized, symbol, en]);
+
+  // The multiples of some B3 companies come from CVM filings read in the background: ask again until they are in.
+  const pending = !!asset?.multiplesPending;
+  useEffect(() => {
+    if (!pending) return;
+    let tries = 0, live = true;
+    const timer = window.setInterval(() => {
+      // About ten minutes: a read can wait behind another company's, and the server reads one at a time.
+      if (++tries > 100) { window.clearInterval(timer); setAsset(a => a && { ...a, multiplesPending: false }); return; }
+      authorized(`/api/assets/${encodeURIComponent(symbol)}/multiples`).then(r => r.ok ? r.json() : null).then(body => {
+        if (!live || !body) return;
+        if (!body.pending) window.clearInterval(timer);
+        setAsset(a => a && a.symbol === symbol ? { ...a, multiples: body.multiples ?? a.multiples, multiplesPending: !!body.pending } : a);
+      }).catch(() => {});
+    }, 6000);
+    return () => { live = false; window.clearInterval(timer); };
+  }, [pending, authorized, symbol]);
 
   const latest = useRef(0);
   const load = useCallback(() => {
@@ -346,6 +392,8 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, o
       if (!response.ok) throw new Error(message(body.detail, en, en ? "The analysis could not be completed. Please try again." : "Não foi possível concluir a análise. Tente novamente."));
       onUsageChange?.();
       load();
+      // As in New analysis, the finished analysis opens right away; its highlights stay saved on this page.
+      if (typeof body.id === "number" && onOpenAnalysis) onOpenAnalysis(body.id);
     } catch (e) {
       // A phone can drop a long request while the server finishes and saves; reloading shows the highlights if it did.
       setJobError(e instanceof TypeError ? (en ? "The connection dropped. If the analysis finished, its highlights will show here shortly." : "A conexão caiu. Se a análise terminar, os destaques aparecem aqui em instantes.") : (e as Error).message);
@@ -363,6 +411,21 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, o
       link.href = url; link.download = `${symbol}-${label(q).replace(" ", "")}-${en ? "transcript" : "transcricao"}.txt`; link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) { setJobError((e as Error).message); } finally { setJob(null); }
+  };
+
+  // The official release, found by the same search New analysis runs; it opens in a new tab and its link stays on the quarter.
+  const release = async (q: Quarter) => {
+    if (job) return;
+    const tab = q.releaseUrl ? null : window.open("", "_blank");
+    if (q.releaseUrl) { window.open(q.releaseUrl, "_blank", "noopener,noreferrer"); return; }
+    setJob({ key: keyOf(q), kind: "release" }); setJobError("");
+    try {
+      const response = await authorized(`/api/assets/${encodeURIComponent(symbol)}/release?year=${q.year}&quarter=${q.quarter}`);
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || typeof body.url !== "string" || !body.url.startsWith("https://")) throw new Error(message(body.detail, en, en ? "The release could not be found." : "Não foi possível encontrar o release."));
+      setAsset(a => a && { ...a, quarters: a.quarters.map(item => keyOf(item) === keyOf(q) ? { ...item, released: true, releaseUrl: body.url } : item) });
+      if (tab) { tab.opener = null; tab.location.href = body.url; }
+    } catch (e) { tab?.close(); setJobError((e as Error).message); } finally { setJob(null); }
   };
 
   const pill = "inline-flex h-9 items-center gap-2 rounded-full px-4 text-sm transition disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5266eb]";
@@ -399,12 +462,13 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, o
 
   return <div className="-mx-4 -mb-4 min-h-full bg-white p-4 text-[#1e1e2a] md:-m-8 md:p-8">
     <div className="mx-auto max-w-[934px] pb-20">
-      <button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 text-sm text-[#5266eb] hover:underline"><ArrowLeft size={16} aria-hidden="true" />{backLabel ?? (en ? "Portfolio" : "Carteira")}</button>
-      <nav aria-label={en ? "Asset sections" : "Seções do ativo"} className="sticky top-0 z-10 -mx-4 mt-3 border-b border-[#ededf0] bg-white/90 px-4 backdrop-blur md:-mx-8 md:px-8">
-        <div className="flex items-center gap-4 overflow-x-auto [scrollbar-width:none]">
-          <h1 className="flex shrink-0 items-center gap-2.5 py-2"><Avatar symbol={symbol} large /><span className="rounded-lg bg-[#f0f0f3] px-2.5 py-1 text-sm font-semibold tracking-wide">{symbol}</span></h1>
+      {/* The bar sticks to the very top of the scrolling area, whose padding would otherwise leave a strip of page above it. */}
+      <nav aria-label={en ? "Asset sections" : "Seções do ativo"} className="sticky -top-4 z-10 -mx-4 -mt-4 border-b border-[#ededf0] bg-white px-4 md:-top-8 md:-mx-8 md:-mt-8 md:px-8">
+        <div className="flex items-center gap-3 overflow-x-auto no-scrollbar sm:gap-4">
+          <button type="button" onClick={onBack} aria-label={en ? `Back to ${backLabel ?? "Portfolio"}` : `Voltar para ${backLabel ?? "Carteira"}`} title={en ? `Back to ${backLabel ?? "Portfolio"}` : `Voltar para ${backLabel ?? "Carteira"}`} className="-ml-1 grid h-10 w-10 shrink-0 place-items-center rounded-full text-[#1e1e2a] transition hover:bg-[#f0f0f3] focus-visible:outline-2 focus-visible:outline-[#5266eb]"><ArrowLeft size={20} aria-hidden="true" /></button>
+          <h1 className="flex shrink-0 items-center gap-2.5 py-2"><Avatar symbol={symbol} large flag /><span className="rounded-lg bg-[#f0f0f3] px-2.5 py-1 text-sm font-semibold tracking-wide">{symbol}</span></h1>
           <span aria-hidden="true" className={`h-8 w-px shrink-0 bg-[#ededf0] ${styles.sep}`} />
-          {NAV.map(([id, pt, enName, Icon]) => { const on = section === id; return <button key={id} type="button" aria-current={on ? "true" : undefined} onClick={() => goTo(id)} className={`relative flex shrink-0 flex-col items-center gap-0.5 px-3 py-2.5 text-xs transition focus-visible:outline-2 focus-visible:outline-[#5266eb] ${styles.tab} ${on ? "text-[#3b4bc8]" : "text-[#70707d] hover:text-[#1e1e2a]"}`}><Icon size={18} aria-hidden="true" />{en ? enName : pt}{on && <span aria-hidden="true" className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-[#5266eb]" />}</button>; })}
+          {NAV.map(([id, pt, enName, Icon]) => { const on = section === id; return <button key={id} type="button" aria-current={on ? "true" : undefined} onClick={() => goTo(id)} className={`relative flex shrink-0 flex-col items-center gap-0.5 px-3 py-2.5 text-xs transition focus-visible:outline-2 focus-visible:outline-[#5266eb] ${styles.tab} ${on ? "text-[#3b4bc8]" : "text-[#70707d] hover:text-[#1e1e2a]"}`}><Icon size={18} aria-hidden="true" />{en ? enName : pt}{on && <span aria-hidden="true" className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-[#5266eb]" />}</button>; })}
           <select className={styles.select} aria-label={en ? "Go to section" : "Ir para a seção"} value={section} onChange={e => goTo(e.target.value)}>{NAV.map(([id, pt, enName]) => <option key={id} value={id}>{en ? enName : pt}</option>)}</select>
         </div>
       </nav>
@@ -412,7 +476,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, o
       {error && <p role="alert" className="mt-6 rounded-xl border border-[#f3c9c9] bg-[#fdf3f3] p-4 text-sm text-[#a12b2b]">{error} <button type="button" onClick={load} className="ml-2 font-medium underline">{en ? "Try again" : "Tentar de novo"}</button></p>}
       {!asset && !error && <p className="mt-10 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>}
 
-      {asset && <div className="mt-6 grid gap-6">
+      {asset && <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6">
         <div id="sec-quote" className="scroll-mt-24"><Card title={en ? "Quote" : "Cotação"}>
           <p className="flex flex-wrap items-baseline gap-x-3 text-[34px] leading-tight"><Money value={asset.quote.price} currency={asset.quote.currency} /><Pill value={view && view.change != null ? view.change : asset.quote.changePercent} /></p>
           <p className="mt-2 text-xs text-[#70707d]">{asset.quote.price == null ? (en ? "No quote available right now." : "Sem cotação disponível agora.") : view?.zoomed ? `${fmtWindow(view.from)} – ${fmtWindow(view.to)}` : RANGE_NAMES(en)[view ? view.range : "1y"]}{asset.quote.source ? ` · ${asset.quote.source}` : ""}</p>
@@ -422,7 +486,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, o
         <div id="sec-multiples" className="scroll-mt-24"><Card title={en ? "Multiples" : "Múltiplos"}><MultiplesCard asset={asset} symbol={symbol} authorized={authorized} en={en} /></Card></div>
 
         <div id="sec-results" className="scroll-mt-24"><Card title={en ? "Latest results" : "Últimos resultados"}>
-          <div role="tablist" aria-label={en ? "Quarters" : "Trimestres"} className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none]">
+          <div role="tablist" aria-label={en ? "Quarters" : "Trimestres"} className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 no-scrollbar">
             {asset.quarters.map(item => <button key={keyOf(item)} type="button" role="tab" aria-selected={open === keyOf(item)} onClick={() => { setOpen(keyOf(item)); setJobError(""); }}
               className={`min-w-[92px] shrink-0 rounded-xl border px-3 py-2.5 text-left transition ${open === keyOf(item) ? "border-[#5266eb] bg-[#f3f4fe]" : "border-[#e6e6eb] hover:bg-[#f7f7f9]"}`}>
               <span className="block text-base">{label(item)}</span>
@@ -434,8 +498,10 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, o
               <button type="button" disabled={!!job} onClick={() => void analyze(q, "results")} className={`${pill} bg-[#5266eb] text-white hover:bg-[#4255d6]`}>{running("results") ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <FileText size={16} aria-hidden="true" />}{q.results ? (en ? "Analyze results again" : "Reanalisar resultado") : (en ? "Analyze results" : "Analisar resultado")}</button>
               <button type="button" disabled={!!job} onClick={() => void analyze(q, "call")} className={`${pill} bg-[#f0f0f3] text-[#1e1e2a] hover:bg-[#e6e6eb]`}>{running("call") ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}{q.call ? (en ? "Analyze call again" : "Reanalisar call") : (en ? "Analyze call" : "Analisar call")}</button>
               <button type="button" disabled={!!job} onClick={() => void download(q)} className={`${pill} border border-[#e6e6eb] text-[#1e1e2a] hover:bg-[#f7f7f9]`}>{running("transcript") ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}{en ? "Download transcript" : "Baixar transcrição"}</button>
+              <button type="button" disabled={!!job} onClick={() => void release(q)} className={`${pill} border border-[#e6e6eb] text-[#1e1e2a] hover:bg-[#f7f7f9]`}>{running("release") ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}{en ? "Download release" : "Baixar release"}</button>
             </div>
-            {job && job.key === open && job.kind !== "transcript" && <p className="mt-3 text-xs text-[#70707d]">{en ? "This takes a few minutes and uses one analysis from your plan. Keep this page open." : "Leva alguns minutos e usa uma análise do seu plano. Mantenha a página aberta."}</p>}
+            {job && job.key === open && (job.kind === "results" || job.kind === "call") && <p className="mt-3 text-xs text-[#70707d]">{en ? "This takes a few minutes and uses one analysis from your plan. Keep this page open." : "Leva alguns minutos e usa uma análise do seu plano. Mantenha a página aberta."}</p>}
+            {job && job.key === open && (job.kind === "release" || job.kind === "transcript") && <p className="mt-3 text-xs text-[#70707d]">{en ? "Searching for the document. This can take up to a couple of minutes." : "Procurando o documento. Pode levar até uns dois minutos."}</p>}
             {jobError && <p role="alert" className="mt-3 text-sm text-[#a12b2b]">{jobError}</p>}
             {q.releaseUrl?.startsWith("https://") && <a href={q.releaseUrl} target="_blank" rel="noopener noreferrer" className="mt-3 inline-block text-sm text-[#5266eb] hover:underline">{en ? "Official release" : "Release oficial"}</a>}
           </div>}
@@ -460,6 +526,8 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, o
         </Card></div>
 
         <div id="sec-reports" className="scroll-mt-24"><Card title={en ? "Full reports" : "Relatórios completos"}><ReportsSection symbol={symbol} authorized={authorized} en={en} locale={locale} /></Card></div>
+
+        <div id="sec-about" className="scroll-mt-24"><Card title={en ? "About" : "Sobre"}><About profile={profile} en={en} /></Card></div>
       </div>}
     </div>
   </div>;

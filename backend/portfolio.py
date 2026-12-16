@@ -268,8 +268,31 @@ def released_results(symbols):
     for symbol, year, quarter, document in rows:
         if symbol not in latest or (year, quarter) > latest[symbol][:2]:
             latest[symbol] = (year, quarter, document if isinstance(document, dict) else {})
-    return [{'type': 'results', 'symbol': s, 'date': None, 'year': y, 'quarter': q, 'url': (doc or {}).get('url')}
+    return [{'type': 'results', 'symbol': s, 'date': _release_day_cached(s, y, q, doc), 'year': y, 'quarter': q, 'url': (doc or {}).get('url')}
             for s, (y, q, doc) in sorted(latest.items())]
+
+
+_release_days = {}
+
+
+def _release_day_cached(symbol, year, quarter, document):
+    key = (symbol, year, quarter, (document or {}).get('url'))
+    if key not in _release_days:
+        if len(_release_days) > 4096:
+            _release_days.clear()
+        _release_days[key] = release_day(symbol, document)
+    return _release_days[key]
+
+
+def release_day(symbol, document):
+    """The day the cached release says it was published, read from its own text; None when it doesn't say."""
+    text = document.get('text') if isinstance(document, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        return None
+    try:
+        return market_data.publication_date(symbol, text) or None
+    except (ValueError, TypeError):
+        return None
 
 
 def load_trades(user):
@@ -339,8 +362,9 @@ def build(user, today=None):
     for symbol, rows_ in breaks.items():
         for split_day, top, bottom in rows_:
             events.append({'type': 'split', 'symbol': symbol, 'date': split_day.isoformat(), 'numerator': top, 'denominator': bottom})
-    events.sort(key=lambda e: e['date'], reverse=True)
-    events = released_results(list(book)) + events
+    results = released_results(list(book))
+    # Results whose release states no date stay on top, as the newest news of a holding; the rest go by date.
+    events = [e for e in results if not e['date']] + sorted(events + [e for e in results if e['date']], key=lambda e: e['date'], reverse=True)
     return {
         'summary': {'value': total, 'cost': sum(r['cost'] for r in rows if r['value'] is not None),
                     'dayChange': day, 'dayChangePercent': day / base * 100 if base > 0 else None,
