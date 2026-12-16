@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { useLocale } from "next-intl";
 import AssetPage from "./AssetPage";
+import TickerPicker from "./TickerPicker";
 import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Bell, Building2, CalendarClock, ChevronRight, Coins, Columns3, FileText, Globe, Layers, LayoutGrid, Loader2, PieChart, Plus, Repeat, Split, X } from "lucide-react";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api-finanalyzer.onrender.com";
@@ -120,6 +121,12 @@ export default function Portfolio({ onOpenAnalysis, onUpgrade, onUsageChange }: 
     if (!response.ok) throw new Error(message(body.detail, en, en ? "Could not reach your portfolio. Please try again." : "Não foi possível acessar sua carteira. Tente novamente."));
     return body;
   }, [getToken, en]);
+  // The company search the ticker picker shares with New analysis.
+  const searchAuthorized = useCallback(async (path: string, init: RequestInit = {}) => {
+    const token = await getToken();
+    if (!token) throw new Error(en ? "Please sign in again." : "Entre novamente para continuar.");
+    return fetch(`${API}${path}`, { cache: "no-store", ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } });
+  }, [getToken, en]);
 
   // Only the newest reload may write state, so a slow older response never brings back an old target price.
   const latest = useRef(0);
@@ -143,6 +150,7 @@ export default function Portfolio({ onOpenAnalysis, onUpgrade, onUsageChange }: 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!draft) return;
+    if (!draft.symbol.trim()) { setFormError(en ? "Pick the company from the list." : "Escolha a empresa na lista."); return; }
     setSaving(true); setFormError("");
     const { id, ...trade } = draft;
     try {
@@ -379,7 +387,8 @@ export default function Portfolio({ onOpenAnalysis, onUpgrade, onUsageChange }: 
           {(["buy", "sell"] as const).map(side => <button key={side} type="button" aria-pressed={draft.side === side} onClick={() => setDraft({ ...draft, side })} className={`h-8 rounded-full text-sm transition ${draft.side === side ? "bg-white shadow-sm" : "text-[#70707d]"}`}>{side === "buy" ? (en ? "Buy" : "Compra") : (en ? "Sale" : "Venda")}</button>)}
         </div>
         <div className="grid grid-cols-2 gap-4">
-          {([["symbol", "Ticker", "text", "PETR4"], ["trade_date", en ? "Date" : "Data", "date", ""], ["quantity", en ? "Quantity" : "Quantidade", "text", "100"], ["price", en ? "Price per share" : "Preço por ação", "text", "35,20"]] as const).map(([key, text, type, placeholder]) =>
+          <div className="block text-sm text-[#70707d]"><label htmlFor="trade-ticker">Ticker</label><TickerPicker id="trade-ticker" value={draft.symbol} onChange={symbol => { setDraft({ ...draft, symbol }); setFormError(""); }} authorized={searchAuthorized} en={en} /></div>
+          {([["trade_date", en ? "Date" : "Data", "date", ""], ["quantity", en ? "Quantity" : "Quantidade", "text", "100"], ["price", en ? "Price per share" : "Preço por ação", "text", "35,20"]] as const).map(([key, text, type, placeholder]) =>
             <label key={key} className="block text-sm text-[#70707d]">{text}<input required type={type} inputMode={key === "quantity" || key === "price" ? "decimal" : undefined} pattern={key === "quantity" || key === "price" ? "[0-9]+([.,][0-9]+)?" : undefined} placeholder={placeholder} value={draft[key]} onChange={e => setDraft({ ...draft, [key]: e.target.value })} className="mt-1 block h-10 w-full rounded-lg border border-[#dcdce3] px-3 text-base text-[#1e1e2a] focus:border-[#5266eb] focus:outline-none focus:ring-2 focus:ring-[#5266eb]/20" /></label>)}
         </div>
         <label className="mt-4 flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.status === "planned"} onChange={e => setDraft({ ...draft, status: e.target.checked ? "planned" : "executed" })} className="h-4 w-4 accent-[#5266eb]" />{en ? "Planned (not executed yet)" : "Planejada (ainda não executada)"}</label>

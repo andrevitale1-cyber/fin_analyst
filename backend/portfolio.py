@@ -407,15 +407,32 @@ async def get_portfolio(user: str = Depends(require_active_user)):
     return await asyncio.to_thread(build, user)
 
 
+def complete_ticker(symbol):
+    """Turn away a B3 ticker typed without its class number ("PETR" for PETR3 or PETR4), which would be read as a US stock
+    with no quote. A US ticker spelled the same way ("VALE") is still taken."""
+    if not re.fullmatch(r'[A-Z]{4}', symbol):
+        return
+    from company_search import search_companies
+    found = [item['ticker'].upper() for item in search_companies(symbol)]
+    classes = sorted({t for t in found if B3.fullmatch(t) and t.startswith(symbol)})
+    if classes and symbol not in found:
+        names = ' ou '.join(classes[:3])
+        raise HTTPException(400, f'Use o ticker completo, como {names}. / Use the full ticker, such as {names.replace(" ou ", " or ")}.')
+
+
 @router.post('/transactions', status_code=201)
 async def add_trade(trade: Trade, user: str = Depends(require_active_user)):
-    await asyncio.to_thread(save, user, checked(trade))
+    values = checked(trade)
+    await asyncio.to_thread(complete_ticker, values['symbol'])
+    await asyncio.to_thread(save, user, values)
     return {'ok': True}
 
 
 @router.put('/transactions/{trade_id}')
 async def edit_trade(trade_id: int, trade: Trade, user: str = Depends(require_active_user)):
-    await asyncio.to_thread(save, user, checked(trade), trade_id)
+    values = checked(trade)
+    await asyncio.to_thread(complete_ticker, values['symbol'])
+    await asyncio.to_thread(save, user, values, trade_id)
     return {'ok': True}
 
 

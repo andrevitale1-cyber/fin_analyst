@@ -369,6 +369,9 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, o
   const fmtWindow = (t?: string) => t ? new Intl.DateTimeFormat(en ? "en-US" : "pt-BR", view?.from && view.to && toDate(view.to).getTime() - toDate(view.from).getTime() <= 3 * 864e5 ? { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" } : { day: "2-digit", month: "short", year: "numeric" }).format(toDate(t)) : "";
   const q = asset?.quarters.find(item => keyOf(item) === open);
   const saved = (asset?.quarters ?? []).filter(item => item.results || item.call);
+  // Every saved analysis of this company, newest quarter first, results before the call.
+  const mine = saved.flatMap(item => ([["results", item.results], ["call", item.call]] as const).flatMap(([kind, data]) => data ? [{ item, kind, data }] : []))
+    .sort((a, b) => b.item.year - a.item.year || b.item.quarter - a.item.quarter);
   const running = (kind: Job["kind"]) => job?.key === open && job.kind === kind;
   const groups = ([["results", en ? "Results" : "Resultados", FileText], ["call", en ? "Earnings calls" : "Calls", Mic]] as const).map(([kind, title, Icon]) => {
     const items = saved.filter(item => item[kind]);
@@ -436,6 +439,19 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, o
             {jobError && <p role="alert" className="mt-3 text-sm text-[#a12b2b]">{jobError}</p>}
             {q.releaseUrl?.startsWith("https://") && <a href={q.releaseUrl} target="_blank" rel="noopener noreferrer" className="mt-3 inline-block text-sm text-[#5266eb] hover:underline">{en ? "Official release" : "Release oficial"}</a>}
           </div>}
+          <div className="mt-5 border-t border-[#ededf0] pt-4">
+            <h3 className="text-sm font-medium">{en ? `Your analyses of ${symbol}` : `Suas análises de ${symbol}`}</h3>
+            {mine.length === 0 ? <p className="mt-2 text-sm text-[#70707d]">{en ? "You have no saved analysis of this company yet. Pick a quarter above to analyze it." : "Você ainda não tem análise salva desta empresa. Escolha um trimestre acima para analisar."}</p>
+              : <ul className="mt-2 divide-y divide-[#ededf0] rounded-xl border border-[#ededf0]">{mine.map(({ item, kind, data }) => <li key={`${keyOf(item)}-${kind}`}>
+                <button type="button" disabled={!onOpenAnalysis} onClick={() => onOpenAnalysis?.(data.analysisId)} className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm transition hover:bg-[#f7f7f9] disabled:cursor-default disabled:hover:bg-transparent focus-visible:outline-2 focus-visible:outline-[#5266eb]">
+                  {kind === "call" ? <Mic size={16} aria-hidden="true" className="shrink-0 text-[#70707d]" /> : <FileText size={16} aria-hidden="true" className="shrink-0 text-[#70707d]" />}
+                  <span className="min-w-0 flex-1"><span className="block font-medium">{label(item)} · {kind === "call" ? (en ? "Earnings call" : "Call") : (en ? "Results" : "Resultado")}</span>
+                    {data.highlights.points[0] && <span className="mt-0.5 block truncate text-xs text-[#70707d]">{data.highlights.points[0]}</span>}</span>
+                  {kind === "results" && "score" in data.highlights && data.highlights.score != null && <span className="shrink-0 rounded-full bg-[#e8ebfc] px-2 py-0.5 text-xs text-[#3b4bc8]">{en ? "Score" : "Nota"} {data.highlights.score}/5</span>}
+                  {onOpenAnalysis && <span className="shrink-0 text-xs text-[#5266eb]">{en ? "Open" : "Abrir"}</span>}
+                </button>
+              </li>)}</ul>}
+          </div>
         </Card></div>
 
         <div id="sec-highlights" className="scroll-mt-24"><Card title={en ? "Saved highlights" : "Destaques salvos"}>

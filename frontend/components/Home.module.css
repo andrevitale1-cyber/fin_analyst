@@ -1,6 +1,8 @@
 /* The Início section: one search, laid out like the full reports tab, that opens the asset page. */
-.home { margin: -1rem -1rem; min-height: calc(100dvh - 110px); padding: 56px 20px 80px; background: #fafaf9; text-align: center; color: #0a0a0a; }
-@media (min-width: 768px) { .home { margin: -2rem; padding-top: 80px; } }
+/* It fills the main area edge to edge and sits in its middle, a little above centre, as a search page does. The phone keeps
+   its top bar (77px with the main padding), so there the section starts under it and fills the rest. */
+.home { display: flex; flex-direction: column; justify-content: center; margin: -1.5rem -1rem -1rem; min-height: calc(100dvh - 77px); padding: 32px 20px 12vh; background: #fafaf9; text-align: center; color: #0a0a0a; }
+@media (min-width: 768px) { .home { margin: -2rem; min-height: 100dvh; padding: 40px 24px 14vh; } }
 .title { margin: 0 auto; max-width: 900px; font: 400 26px/36px "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; letter-spacing: -.01em; }
 @media (min-width: 768px) { .title { font-size: 30px; } }
 .search { position: relative; display: flex; align-items: center; max-width: 580px; height: 52px; margin: 28px auto 0; border: 1px solid #e5e5e3; border-radius: 14px; background: #fff; box-shadow: 0 8px 26px rgba(0,0,0,.16), 0 2px 5px rgba(0,0,0,.06); }

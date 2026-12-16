@@ -5,6 +5,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import portfolio
+
+
+@pytest.fixture(autouse=True)
+def no_company_search(monkeypatch):
+    import company_search
+    monkeypatch.setattr(company_search, 'search_companies', lambda q: [])  # the ticker check never calls out in tests
 from account_limits import require_active_user
 from test_account_limits import database
 
@@ -198,3 +204,18 @@ def test_target_price_upside_splits_and_ownership(client):
     assert api.put('/api/portfolio/targets/VALE3', json={'price': 10}).status_code == 404
     user['id'] = 'user_b'
     assert api.put('/api/portfolio/targets/PETR4', json={'price': 10}).status_code == 404
+
+
+def test_a_b3_ticker_without_its_class_number_is_turned_away(monkeypatch):
+    import company_search
+    from fastapi import HTTPException
+    rows = {'PETR': [{'name': 'PETROBRAS', 'ticker': 'PETR3', 'market': 'B3'}, {'name': 'PETROBRAS', 'ticker': 'PETR4', 'market': 'B3'}],
+            'VALE': [{'name': 'Vale S.A.', 'ticker': 'VALE', 'market': 'NYSE'}, {'name': 'VALE', 'ticker': 'VALE3', 'market': 'B3'}]}
+    monkeypatch.setattr(company_search, 'search_companies', lambda q: rows.get(q, []))
+    try:
+        portfolio.complete_ticker('PETR')
+        raise AssertionError('PETR was taken')
+    except HTTPException as exc:
+        assert exc.status_code == 400 and 'PETR3 ou PETR4' in exc.detail
+    for taken in ('VALE', 'PETR4', 'AAPL', 'MSFT'):
+        portfolio.complete_ticker(taken)

@@ -12,6 +12,7 @@ from psycopg2 import Error as DatabaseError
 
 from account_limits import require_active_user
 import asset_market
+from company_match import same_company
 import market_data
 from openai_client import OpenAIClient, OpenAIError
 import portfolio
@@ -177,6 +178,9 @@ def ai_highlights(result, kind):
     except (OpenAIError, TimeoutError, ValueError):
         logger.warning('asset_page outcome=ai_highlights_failed kind=%s', kind)
         return None
+    except Exception:  # the pick is optional: a fault in it shows the text extraction, never an error page
+        logger.exception('asset_page outcome=ai_highlights_error kind=%s', kind)
+        return None
     if not isinstance(data, dict) or not isinstance(data.get('points'), list):
         return None
     points = [_clip(_plain(p), 220) for p in data['points'] if isinstance(p, str) and _plain(p)][:4 if kind == 'results' else 3]
@@ -234,10 +238,13 @@ def save_new_highlights(cur, user, symbol):
     A row still holding the text extraction gets the AI pick on a later visit."""
     if not update_turn(cur, user, symbol):
         return
-    cur.execute(f'''SELECT id,ano,trimestre,resultado_json LIKE '{CALL_MARK}' FROM historico
-        WHERE CAST(user_id AS TEXT)=%s AND UPPER(TRIM(empresa))=%s''', (user, symbol))
+    # The company is saved as typed ("WEG", "wege3", "Microsoft Corporation"), so the match is made here, not in SQL.
+    cur.execute(f'''SELECT id,empresa,ano,trimestre,resultado_json LIKE '{CALL_MARK}' FROM historico
+        WHERE CAST(user_id AS TEXT)=%s''', (user,))
     newest = {}
-    for analysis_id, year, quarter, is_call in cur.fetchall():
+    for analysis_id, company, year, quarter, is_call in cur.fetchall():
+        if not same_company(company, symbol):
+            continue
         period = period_of(year, quarter)
         key = period and (*period, 'call' if is_call else 'results')
         if key and analysis_id > newest.get(key, 0):
