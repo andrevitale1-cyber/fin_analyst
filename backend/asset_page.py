@@ -147,6 +147,7 @@ CALL_MARK = '%%"tipo": "Earnings Call"%%'  # how json.dumps writes the call anal
 # Picking the points takes one short OpenAI call per analysis. A visit makes at most this many, newest quarters first;
 # the rest show the text extraction now and get their AI pick on a later visit. A failed pick is retried once more.
 AI_PICKS_PER_VISIT, AI_TRIES, AI_TIMEOUT = 2, 2, 25
+TURN_WAIT = AI_PICKS_PER_VISIT * AI_TIMEOUT + 10  # seconds a visit waits for another's picks
 AI_RULES = {
     'results': ('Choose the up to 4 points of this quarterly results analysis that matter most to an investor: the numbers '
                 'that change the investment case, surprises against expectations, the main risks and what to watch next. '
@@ -208,12 +209,22 @@ def highlights_of(result, kind, picks_left, tries=0):
 
 
 def update_turn(cur, user, symbol):
-    """Whether this visit may update the user's saved highlights of the asset. Visits running at the same time would each pay
-    for the same AI picks, and a late write could undo another's count of failed picks, so only the visit holding the lock
-    writes; the others show what is saved. The lock ends with the visit's transaction, after its writes are saved."""
+    """Wait for the user's other visits of the asset to finish updating its highlights, then take the turn.
+
+    Visits running at the same time would each pay for the same AI picks, and a late write could undo another's count of
+    failed picks, so they update one after the other: the next one sees the picks already saved and makes none. The lock ends
+    with the visit's transaction. If the wait runs out, the visit writes nothing and shows what is saved."""
     key = int.from_bytes(hashlib.sha256(f'asset_highlights:{user}:{symbol}'.encode()).digest()[:8], 'big', signed=True)
-    cur.execute('SELECT pg_try_advisory_xact_lock(%s)', (key,))
-    return bool(cur.fetchone()[0])
+    cur.execute('SAVEPOINT highlights_turn')
+    try:
+        cur.execute(f"SET LOCAL lock_timeout = '{TURN_WAIT}s'")
+        cur.execute('SELECT pg_advisory_xact_lock(%s)', (key,))
+        cur.fetchone()
+    except DatabaseError:
+        cur.execute('ROLLBACK TO SAVEPOINT highlights_turn')
+        logger.warning('asset_page outcome=highlights_turn_timeout')
+        return False
+    return True
 
 
 def save_new_highlights(cur, user, symbol):

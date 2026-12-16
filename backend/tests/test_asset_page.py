@@ -124,10 +124,12 @@ def memory_db():
     db.executescript('''CREATE TABLE historico(id INTEGER PRIMARY KEY,empresa TEXT,ano TEXT,trimestre TEXT,resultado_json TEXT,user_id TEXT);
         CREATE TABLE asset_highlights(user_id TEXT,symbol TEXT,fiscal_year INTEGER,fiscal_quarter INTEGER,kind TEXT,analysis_id INTEGER,
             highlights TEXT,created_at TEXT,PRIMARY KEY(user_id,symbol,fiscal_year,fiscal_quarter,kind));''')
-    db.create_function('pg_try_advisory_xact_lock', 1, lambda key: 1)  # one visit at a time, as Postgres would allow
+    db.create_function('pg_advisory_xact_lock', 1, lambda key: 1)  # no other visit holds the turn
 
     class Cursor:
         def execute(self, sql, params=()):
+            if sql.startswith('SET LOCAL'):
+                return
             self.rows = db.execute(sql.replace('%%', '%').replace('%s', '?').replace('::jsonb', '').replace('NOW()', 'CURRENT_TIMESTAMP'), params)
         def fetchall(self): return self.rows.fetchall()
         def fetchone(self): return self.rows.fetchone()
@@ -207,8 +209,8 @@ def test_highlights_follow_the_newest_analysis_and_fall_back_after_a_deletion(mo
     assert points()['results'] == (1, ['Antiga.'])
 
 
-def test_a_visit_running_alongside_another_writes_nothing(monkeypatch):
-    import json
+def test_a_visit_whose_wait_runs_out_writes_nothing(monkeypatch):
+    import json, sqlite3
     monkeypatch.setenv('OPENAI_API_KEY', 'test')
     calls = []
 
@@ -218,8 +220,12 @@ def test_a_visit_running_alongside_another_writes_nothing(monkeypatch):
             calls.append(1)
             return '{"points": ["Receita subiu 12%."], "verdict": "Bom trimestre."}'
     monkeypatch.setattr(asset_page, 'OpenAIClient', Client)
+    monkeypatch.setattr(asset_page, 'DatabaseError', sqlite3.Error)
     db, Cursor = memory_db()
-    db.create_function('pg_try_advisory_xact_lock', 1, lambda key: 0)  # another visit holds the lock
+
+    def held(key):
+        raise RuntimeError('lock timeout')  # another visit kept the turn past the wait
+    db.create_function('pg_advisory_xact_lock', 1, held)
     db.execute('INSERT INTO historico VALUES (?,?,?,?,?,?)', (1, 'PETR4', '2026', '1T', json.dumps({'data': {}, 'analise_completa': RESULTS}), 'u'))
     asset_page.save_new_highlights(Cursor(), 'u', 'PETR4')
-    assert calls == [] and db.execute('SELECT COUNT(*) FROM asset_highlights').fetchone() == (0,)  # the lock holder saves them
+    assert calls == [] and db.execute('SELECT COUNT(*) FROM asset_highlights').fetchone() == (0,)
