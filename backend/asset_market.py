@@ -299,7 +299,7 @@ def class_basis(symbol, price, row):
             return None
         value += on * p
     if pn:
-        p = quote([symbol] if suffix in (4, 5, 6) else [root + '4', root + '5', root + '6'])
+        p = quote([symbol] if 4 <= suffix <= 8 else [root + '4', root + '5', root + '6'])  # PN, PNA to PND
         if p is None:
             return None
         value += pn * p
