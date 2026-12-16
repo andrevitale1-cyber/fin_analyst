@@ -337,8 +337,8 @@ def cvm_shares(symbol, price):
     rows = asset_market.quarters(symbol) if B3.fullmatch(symbol) else []
     if not rows or 'sharesOn' not in rows[-1]:
         return None
-    # Without a quote nothing is priced, but EPS and book value per share still need the company's share count.
-    return asset_market.class_basis(symbol, price, rows[-1]) if price else rows[-1].get('shares')
+    # Without a quote there is no basis for this ticker: the company's raw count would misstate units and other classes.
+    return asset_market.class_basis(symbol, price, rows[-1])
 
 
 def shares_of(found, price):

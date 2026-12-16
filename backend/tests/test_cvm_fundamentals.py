@@ -136,10 +136,10 @@ def test_market_value_prices_each_share_class(monkeypatch):
     assert asset_market.class_basis('SANB4', 15.0, row) == pytest.approx(150)  # the other class at this price
 
 
-def test_pnc_tickers_use_their_own_price_and_a_missing_quote_keeps_the_count(monkeypatch):
+def test_pnc_tickers_use_their_own_price_and_a_missing_quote_gives_no_basis(monkeypatch):
     import asset_page
     monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda code, period, quote_only=False: {'price': {'ABCD3': 10.0, 'ABCD4': 99.0}.get(code)})
     row = {'sharesOn': 100, 'sharesPn': 50, 'shares': 150}
     assert asset_market.class_basis('ABCD7', 20.0, row) == pytest.approx((100 * 10 + 50 * 20) / 20.0)
     monkeypatch.setattr(asset_market, 'quarters', lambda symbol: [row])
-    assert asset_page.cvm_shares('ABCD4', None) == 150
+    assert asset_page.cvm_shares('ABCD4', None) is None  # no quote, no basis for this ticker
