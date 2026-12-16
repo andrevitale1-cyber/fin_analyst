@@ -124,6 +124,7 @@ def memory_db():
     db.executescript('''CREATE TABLE historico(id INTEGER PRIMARY KEY,empresa TEXT,ano TEXT,trimestre TEXT,resultado_json TEXT,user_id TEXT);
         CREATE TABLE asset_highlights(user_id TEXT,symbol TEXT,fiscal_year INTEGER,fiscal_quarter INTEGER,kind TEXT,analysis_id INTEGER,
             highlights TEXT,created_at TEXT,PRIMARY KEY(user_id,symbol,fiscal_year,fiscal_quarter,kind));''')
+    db.create_function('pg_try_advisory_xact_lock', 1, lambda key: 1)  # one visit at a time, as Postgres would allow
 
     class Cursor:
         def execute(self, sql, params=()):
@@ -204,3 +205,22 @@ def test_highlights_follow_the_newest_analysis_and_fall_back_after_a_deletion(mo
     assert points() == {'results': (2, ['Nova.']), 'call': (3, ['Call boa.'])}
     db.execute('DELETE FROM historico WHERE id=2'); db.execute('DELETE FROM asset_highlights WHERE analysis_id=2')  # ON DELETE CASCADE
     assert points()['results'] == (1, ['Antiga.'])
+
+
+def test_a_visit_running_alongside_another_makes_no_ai_pick(monkeypatch):
+    import json
+    monkeypatch.setenv('OPENAI_API_KEY', 'test')
+    calls = []
+
+    class Client:
+        def __init__(self, **_): pass
+        def chat_text(self, *a, **k):
+            calls.append(1)
+            return '{"points": ["Receita subiu 12%."], "verdict": "Bom trimestre."}'
+    monkeypatch.setattr(asset_page, 'OpenAIClient', Client)
+    db, Cursor = memory_db()
+    db.create_function('pg_try_advisory_xact_lock', 1, lambda key: 0)  # another visit holds the lock
+    db.execute('INSERT INTO historico VALUES (?,?,?,?,?,?)', (1, 'PETR4', '2026', '1T', json.dumps({'data': {}, 'analise_completa': RESULTS}), 'u'))
+    asset_page.save_new_highlights(Cursor(), 'u', 'PETR4')
+    (h,), = db.execute('SELECT highlights FROM asset_highlights')
+    assert calls == [] and json.loads(h)['source'] == 'text' and json.loads(h)['aiTries'] == 0

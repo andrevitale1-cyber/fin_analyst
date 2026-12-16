@@ -1,5 +1,6 @@
 """Asset page: quote, multiples, the latest quarters and the highlights of the user's saved analyses of them."""
 import asyncio
+import hashlib
 from datetime import date, timedelta
 import json
 import os
@@ -206,6 +207,15 @@ def highlights_of(result, kind, picks_left, tries=0):
     return {**base, 'source': 'text', 'aiTries': tries}, False
 
 
+def ai_turn(cur, user, symbol):
+    """Whether this visit may make AI picks for the user's asset. Visits running at the same time would each pay for the same
+    picks before any is saved, so only the one holding the lock picks; the others show what is saved. The lock ends with the
+    visit's transaction, and by then the picks are saved, so later visits find nothing left to pick."""
+    key = int.from_bytes(hashlib.sha256(f'asset_highlights:{user}:{symbol}'.encode()).digest()[:8], 'big', signed=True)
+    cur.execute('SELECT pg_try_advisory_xact_lock(%s)', (key,))
+    return bool(cur.fetchone()[0])
+
+
 def save_new_highlights(cur, user, symbol):
     """Keep one highlight row per quarter and kind, taken from the user's newest analysis of it.
 
@@ -221,7 +231,7 @@ def save_new_highlights(cur, user, symbol):
             newest[key] = analysis_id
     cur.execute('SELECT fiscal_year,fiscal_quarter,kind,analysis_id,highlights FROM asset_highlights WHERE user_id=%s AND symbol=%s', (user, symbol))
     stored = {(y, q, k): (aid, h if isinstance(h, dict) else json.loads(h or '{}')) for y, q, k, aid, h in cur.fetchall()}
-    picks = AI_PICKS_PER_VISIT
+    picks = AI_PICKS_PER_VISIT if ai_enabled() and ai_turn(cur, user, symbol) else 0
     for (year, quarter, kind), analysis_id in sorted(newest.items(), reverse=True):
         old_id, old = stored.get((year, quarter, kind), (None, {}))
         tries = old.get('aiTries', 0) if old_id == analysis_id else 0
