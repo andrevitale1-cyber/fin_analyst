@@ -89,13 +89,20 @@ def _clip(text, limit=240):
     return text if len(text) <= limit else text[:limit - 1].rsplit(' ', 1)[0] + '…'
 
 
+ABBREVIATION = re.compile(r'(?:\b(?:[A-Za-z]\.){2,}|\b(?:vs|ex|aprox|approx|Inc|Corp|Co|Ltd|Sr|Sra|Dr|R)\.)$')
+# These end sentences too ("subiu em nov."), so they only hold the sentence together before a number ("nov. 12", "art. 5").
+BEFORE_NUMBER = re.compile(r'\b(?:mi|bi|tri|mn|bn|art|arts|n|no|nº|p|pp|cap|item|fig|tab|[Jj]an|[Ff]e[bv]|[Mm]ar|[Aa]br|[Aa]pr|[Mm]ai|[Mm]ay|'
+                           r'[Jj]un|[Jj]ul|[Aa]go|[Aa]ug|[Ss]e[tp]|[Oo]ut|[Oo]ct|[Nn]ov|[Dd]e[zc])\.$')
+
+
 def _sentences(text):
-    """Split at . ! ? followed by a capital, but not after abbreviations such as S.A., p.p. or vs."""
+    """Split at . ! ? followed by a capital or number, but not after abbreviations such as S.A., p.p., vs. or nov. 12."""
     parts, start = [], 0
     for match in re.finditer(r'(?<=[.!?])\s+(?=[A-ZÀ-Ý0-9"“(])', text):
-        if re.search(r'(?:\b(?:[A-Za-z]\.){2,}|\b(?:vs|ex|aprox|approx|mi|bi|tri|mn|bn|Inc|Corp|Co|Ltd|Sr|Sra|Dr|R|art|arts|n|no|nº|p|pp|cap|item|fig|tab|[Jj]an|[Ff]e[bv]|[Mm]ar|[Aa]br|[Aa]pr|[Mm]ai|[Mm]ay|[Jj]un|[Jj]ul|[Aa]go|[Aa]ug|[Ss]e[tp]|[Oo]ut|[Oo]ct|[Nn]ov|[Dd]e[zc])\.)$', text[start:match.start()]):
+        before = text[start:match.start()]
+        if ABBREVIATION.search(before) or (text[match.end()].isdigit() and BEFORE_NUMBER.search(before)):
             continue
-        parts.append(text[start:match.start()])
+        parts.append(before)
         start = match.end()
     return [p for p in [*parts, text[start:]] if p.strip()]
 
@@ -183,6 +190,8 @@ def ai_highlights(result, kind):
 def highlights_of(result, kind, picks_left, tries=0):
     """Highlights for one analysis: the AI pick when one can be made now, otherwise the text extraction."""
     base = call_highlights(result) if kind == 'call' else results_highlights(result)
+    if not (result.get('analise_completa') or '').strip():
+        return {**base, 'source': 'text', 'aiTries': AI_TRIES}, False  # nothing for the AI to read, so never spend a pick on it
     if picks_left > 0 and tries < AI_TRIES and ai_enabled():
         picked = ai_highlights(result, kind)
         if picked:
@@ -230,7 +239,9 @@ def save_new_highlights(cur, user, symbol):
         cur.execute('''INSERT INTO asset_highlights(user_id,symbol,fiscal_year,fiscal_quarter,kind,analysis_id,highlights)
             VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb)
             ON CONFLICT (user_id,symbol,fiscal_year,fiscal_quarter,kind) DO UPDATE SET analysis_id=EXCLUDED.analysis_id,
-                highlights=EXCLUDED.highlights,created_at=NOW()''',
+                highlights=EXCLUDED.highlights,created_at=NOW()
+            WHERE asset_highlights.analysis_id<>EXCLUDED.analysis_id OR EXCLUDED.highlights->>'source'='ai'
+                OR COALESCE(asset_highlights.highlights->>'source','')<>'ai' ''',  # a visit running alongside may have saved the AI pick
                     (user, symbol, year, quarter, kind, analysis_id, json.dumps(highlights, ensure_ascii=False)))
 
 

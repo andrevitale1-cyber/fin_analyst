@@ -74,6 +74,48 @@ def test_sentences_keep_abbreviations_together():
     assert asset_page._sentence('A Vale S.A. Reportou lucro. Depois.') == 'A Vale S.A. Reportou lucro.'
     assert asset_page._sentence('Receita subiu 12% vs. 2T25. 30% veio de preço.') == 'Receita subiu 12% vs. 2T25.'
     assert asset_page._sentence('Divulgou em nov. 12 de 2026 o guidance. Outra.') == 'Divulgou em nov. 12 de 2026 o guidance.'
+    assert asset_page._sentence('O guidance sai em nov. A margem caiu.') == 'O guidance sai em nov.'
+    assert asset_page._sentence('Detalhes no item. Depois veio a call.') == 'Detalhes no item.'
+
+
+def test_text_pick_never_overwrites_an_ai_pick_saved_by_a_visit_alongside(monkeypatch):
+    import json
+    monkeypatch.setenv('OPENAI_API_KEY', 'test')
+    db, Cursor = memory_db()
+    db.execute('INSERT INTO historico VALUES (?,?,?,?,?,?)', (1, 'PETR4', '2026', '1T', json.dumps({'metadata': {'tipo': 'Earnings Call'}, 'analise_completa': CALL}), 'u'))
+    ai = json.dumps({'points': ['Guidance mantido.'], 'tone': 'confiante', 'source': 'ai'})
+    other = Cursor()
+
+    class Client:  # the other visit saves its AI pick while this one waits on the model, which then fails
+        def __init__(self, **_): pass
+        def chat_text(self, *a, **k):
+            other.execute('INSERT INTO asset_highlights VALUES (%s,%s,%s,%s,%s,%s,%s,NOW())', ('u', 'PETR4', 2026, 1, 'call', 1, ai))
+            raise asset_page.OpenAIError('down')
+    monkeypatch.setattr(asset_page, 'OpenAIClient', Client)
+    asset_page.save_new_highlights(Cursor(), 'u', 'PETR4')
+    (h,), = db.execute('SELECT highlights FROM asset_highlights')
+    assert json.loads(h)['source'] == 'ai'
+
+
+def test_analysis_without_text_spends_no_ai_pick(monkeypatch):
+    import json
+    monkeypatch.setenv('OPENAI_API_KEY', 'test')
+    calls = []
+
+    class Client:
+        def __init__(self, **_): pass
+        def chat_text(self, prompt, *a, **k):
+            calls.append(prompt)
+            return '{"points": ["Ponto."], "verdict": "Bom."}'
+    monkeypatch.setattr(asset_page, 'OpenAIClient', Client)
+    db, Cursor = memory_db()
+    for id, quarter, text in ((1, '3T', ''), (2, '2T', ''), (3, '1T', RESULTS)):
+        db.execute('INSERT INTO historico VALUES (?,?,?,?,?,?)', (id, 'PETR4', '2026', quarter, json.dumps({'data': {'tese_investimento': 'Tese boa.'}, 'analise_completa': text}), 'u'))
+    asset_page.save_new_highlights(Cursor(), 'u', 'PETR4')
+    asset_page.save_new_highlights(Cursor(), 'u', 'PETR4')
+    assert len(calls) == 1
+    sources = {q: json.loads(h)['source'] for q, h in db.execute('SELECT fiscal_quarter, highlights FROM asset_highlights')}
+    assert sources == {3: 'text', 2: 'text', 1: 'ai'}
 
 
 def memory_db():
