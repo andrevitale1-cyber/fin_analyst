@@ -61,3 +61,27 @@ def test_gaps_in_quarters_leave_the_trailing_sum_empty():
     rows = [{'end': date(2025, 3, 31), 'revenue': 1}, {'end': date(2025, 6, 30), 'revenue': 1},
             {'end': date(2026, 3, 31), 'revenue': 1}, {'end': date(2026, 6, 30), 'revenue': 1}]
     assert asset_market._ttm(rows, 3, 'revenue') is None
+
+
+def test_statement_ratios_need_no_price_or_shares_and_history_uses_traded_prices(monkeypatch):
+    rows = [quarter(f'2026-{m:02d}-{d}', 100, 10) for m, d in ((3, 31), (6, 30), (9, 30))] + [quarter('2025-12-31', 100, 10)]
+    monkeypatch.setenv('BRAPI_API_KEY', 'x')
+    monkeypatch.setattr(asset_market, '_fundamentals', {})
+    monkeypatch.setattr(asset_market, '_statement', lambda kind, symbol: rows if kind == 'income-statement' else [])
+    monkeypatch.setattr(asset_market.portfolio, 'dividends', lambda symbol: [])
+    monkeypatch.setattr(asset_market.market_data, 'market_snapshot',
+                        lambda s, p, quote_only=False: {'points': [{'time': '2026-09-29', 'close': 9.0, 'nominal': 10.0}]})
+    now = asset_market.latest_multiples('PETR4', None, None)
+    assert now['roe'] == 4.0 and now['pe'] is None and now['marketCap'] is None
+    assert asset_market.multiples_history('PETR4', 'netMargin', None) == [{'time': '2026-09-30', 'value': 10.0}]
+    assert asset_market.multiples_history('PETR4', 'pe', 100) == [{'time': '2026-09-30', 'value': 25.0}]
+
+
+def test_a_comparison_the_providers_reject_leaves_the_chart(monkeypatch):
+    def fake_snapshot(symbol, period, quote_only=False):
+        if '&' in symbol:
+            raise ValueError('Invalid symbol or range')
+        return snapshot([('2026-12-01', 10), ('2026-12-15', 11)])
+    monkeypatch.setattr(asset_market.market_data, 'market_snapshot', fake_snapshot)
+    body = asset_market.history('PETR4', '1y', 'S&P', today=date(2026, 12, 16))
+    assert len(body['series'][0]['points']) == 2 and body['series'][1] == {'label': 'S&P', 'points': []}

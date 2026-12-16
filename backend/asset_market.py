@@ -118,8 +118,11 @@ def history(symbol, page_range, compare, today=None):
             first = _stamp(grid[0]).date()
             values = cdi_index(first - timedelta(days=7), today)
         else:
-            ticker = TRACKERS.get(name, name)
-            values = [(_stamp(p['time']), p['close']) for p in price_points(ticker, page_range, today)]
+            try:
+                points = price_points(TRACKERS.get(name, name), page_range, today)
+            except ValueError:  # a name the quote providers can't read draws no line and leaves the others as they are
+                points = []
+            values = [(_stamp(p['time']), p['close']) for p in points]
         values.sort(key=lambda row: row[0])
         series.append({'label': name, **({'tracker': TRACKERS[name]} if name in TRACKERS else {}), 'points': _on_grid(grid, values)})
     return {'range': page_range, 'series': series}
@@ -201,9 +204,10 @@ def _ratio(a, b, scale=1):
 
 
 def _close_on(points, day):
+    """The traded price on that day, not the dividend-adjusted one, so old ratios compare with today's quote."""
     times = [_stamp(p['time']).date() for p in points]
     i = bisect_right(times, day)
-    return points[i - 1]['close'] if i else None
+    return (points[i - 1].get('nominal') or points[i - 1]['close']) if i else None
 
 
 def metrics_at(rows, i, price, shares, paid_per_share):
@@ -242,7 +246,7 @@ def _paid_before(payouts, day):
 def latest_multiples(symbol, price, shares):
     """Every multiple at today's price from the latest quarter; None where the statements don't give it."""
     rows = quarters(symbol)
-    if not rows or not price or not shares:
+    if not rows:
         return {}
     return metrics_at(rows, len(rows) - 1, price, shares, _paid_before(portfolio.dividends(symbol), date.today()))
 
@@ -250,7 +254,7 @@ def latest_multiples(symbol, price, shares):
 def multiples_history(symbol, metric, shares):
     """The metric at each quarter end of the last five years, at that day's closing price."""
     rows = quarters(symbol)
-    if not rows or not shares:
+    if not rows:
         return []
     prices = market_data.market_snapshot(symbol, '5y').get('points', [])
     payouts = portfolio.dividends(symbol)
@@ -260,7 +264,8 @@ def multiples_history(symbol, metric, shares):
         if row['end'] < start:
             continue
         price = _close_on(prices, row['end'])
-        value = metrics_at(rows, i, price, shares, _paid_before(payouts, row['end'])).get(metric) if price else None
+        # Ratios on the statements alone (margins, ROE, leverage) need no price or share count.
+        value = metrics_at(rows, i, price, shares, _paid_before(payouts, row['end'])).get(metric)
         if value is not None:
             points.append({'time': row['end'].isoformat(), 'value': round(value, 4)})
     return points

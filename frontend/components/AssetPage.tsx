@@ -26,6 +26,8 @@ type Authorized = (path: string, init?: RequestInit) => Promise<Response>;
 type Range = "1d" | "5d" | "30d" | "90d" | "ytd" | "1y" | "5y";
 type Window = { change: number | null; from?: string; to?: string; range: Range; zoomed: boolean };
 
+// Date-only points are days, not UTC midnights: read them in local time so they never land on the day before.
+const toDate = (t: string) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(t) ? `${t}T00:00:00` : t);
 const RANGE_NAMES = (en: boolean): Record<Range, string> => ({ "1d": en ? "Today" : "Hoje", "5d": en ? "Last 5 days" : "Últimos 5 dias", "30d": en ? "Last 30 days" : "Últimos 30 dias", "90d": en ? "Last 90 days" : "Últimos 90 dias", ytd: en ? "Year to date" : "No ano", "1y": en ? "Last 12 months" : "Últimos 12 meses", "5y": en ? "Last 5 years" : "Últimos 5 anos" });
 const COLORS = ["#5266eb", "#f2b441", "#2bb3a3", "#e0628a", "#8b5cf6"];
 const SUGGEST = ["IBOV", "CDI", "IFIX", "S&P 500", "BOVA11", "IVVB11"];
@@ -68,13 +70,13 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
   const report = useRef(onWindow);
   useEffect(() => { report.current = onWindow; }, [onWindow]);
   useEffect(() => { report.current({ change: mainChange, from: t0, to: t1, range, zoomed: !!zoom }); }, [mainChange, t0, t1, range, zoom]);
-  const shortSpan = !!(t0 && t1 && new Date(t1).getTime() - new Date(t0).getTime() <= 3 * 864e5);
-  const fmtDate = (t: string) => new Intl.DateTimeFormat(en ? "en-US" : "pt-BR", shortSpan ? { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" } : { month: "2-digit", year: "2-digit" }).format(new Date(t));
+  const shortSpan = !!(t0 && t1 && toDate(t1).getTime() - toDate(t0).getTime() <= 3 * 864e5);
+  const fmtDate = (t: string) => new Intl.DateTimeFormat(en ? "en-US" : "pt-BR", shortSpan ? { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" } : { month: "2-digit", year: "2-digit" }).format(toDate(t));
   // Month starts inside the visible window: a faint vertical line for each, and an MM/YY label thinned only as far as the width needs.
   const ticks: { x: number; m: number; label: string }[] = [];
   if (!shortSpan && data[0] && data[0].times.length > 1) {
     const ts = data[0].times, nn = ts.length; let prev: number | null = null;
-    ts.forEach((t, i) => { const d = new Date(t), k = d.getFullYear() * 12 + d.getMonth(); if (prev !== null && k !== prev) ticks.push({ x: i / (nn - 1), m: k, label: String(d.getMonth() + 1).padStart(2, "0") + "/" + String(d.getFullYear()).slice(2) }); prev = k; });
+    ts.forEach((t, i) => { const d = toDate(t), k = d.getFullYear() * 12 + d.getMonth(); if (prev !== null && k !== prev) ticks.push({ x: i / (nn - 1), m: k, label: String(d.getMonth() + 1).padStart(2, "0") + "/" + String(d.getFullYear()).slice(2) }); prev = k; });
   }
   // Labels land on whole calendar steps (every 1, 2, 3, 6, 12 or 24 months), as many as the chart's width holds.
   const maxLabels = Math.max(2, Math.floor(width / 44)), step = [1, 2, 3, 6, 12, 24].find(s => ticks.filter(t => t.m % s === 0).length <= maxLabels) || 48;
@@ -319,7 +321,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, o
   };
 
   const pill = "inline-flex h-9 items-center gap-2 rounded-full px-4 text-sm transition disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5266eb]";
-  const fmtWindow = (t?: string) => t ? new Intl.DateTimeFormat(en ? "en-US" : "pt-BR", view?.from && view.to && new Date(view.to).getTime() - new Date(view.from).getTime() <= 3 * 864e5 ? { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" } : { day: "2-digit", month: "short", year: "numeric" }).format(new Date(t)) : "";
+  const fmtWindow = (t?: string) => t ? new Intl.DateTimeFormat(en ? "en-US" : "pt-BR", view?.from && view.to && toDate(view.to).getTime() - toDate(view.from).getTime() <= 3 * 864e5 ? { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" } : { day: "2-digit", month: "short", year: "numeric" }).format(toDate(t)) : "";
   const q = asset?.quarters.find(item => keyOf(item) === open);
   const saved = (asset?.quarters ?? []).filter(item => item.results || item.call);
   const running = (kind: Job["kind"]) => job?.key === open && job.kind === kind;

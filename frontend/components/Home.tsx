@@ -13,13 +13,13 @@ type Company = { name: string; ticker: string; market: string };
 const POPULAR: Company[] = [["Microsoft", "MSFT"], ["NVIDIA", "NVDA"], ["Apple", "AAPL"], ["Alphabet", "GOOGL"], ["Amazon", "AMZN"], ["Meta", "META"], ["Petrobras", "PETR4"], ["WEG", "WEGE3"], ["Vivara", "VIVA3"]]
   .map(([name, ticker]) => ({ name, ticker, market: /\d$/.test(ticker) ? "B3" : "Nasdaq" }));
 // The asset page reads B3 and US tickers; other exchanges' codes stay out of the list.
-const OPENS = /^[A-Z]{4}\d{1,2}$|^[A-Z]{1,5}(\.[A-Z])?$/;
+const OPENS = /^[A-Z]{4}\d{1,2}$|^[A-Z]{1,5}([.-][A-Z]{1,2})?$/;
 
 export default function Home({ onOpenAnalysis, onUpgrade, onUsageChange }: { onOpenAnalysis?: (id: number) => void; onUpgrade?: () => void; onUsageChange?: () => void }) {
   const en = useLocale() === "en";
   const { getToken } = useAuth();
   const [q, setQ] = useState(""), [open, setOpen] = useState(false), [index, setIndex] = useState(-1), [symbol, setSymbol] = useState<string | null>(null);
-  const [found, setFound] = useState<Company[]>([]), [searching, setSearching] = useState(false);
+  const [found, setFound] = useState<{ term: string; list: Company[] }>({ term: "", list: [] }), [searching, setSearching] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -37,15 +37,17 @@ export default function Home({ onOpenAnalysis, onUpgrade, onUsageChange }: { onO
         const token = await getToken();
         const response = await fetch(`${API}/api/company-suggestions?q=${encodeURIComponent(term)}`, { signal: controller.signal, headers: token ? { Authorization: `Bearer ${token}` } : {} });
         const body = response.ok ? await response.json() : [];
-        setFound((Array.isArray(body) ? body : []).filter((c: Company) => c && OPENS.test(String(c.ticker).toUpperCase())).slice(0, 6));
-      } catch (e) { if ((e as Error).name !== "AbortError") setFound([]); }
+        setFound({ term, list: (Array.isArray(body) ? body : []).filter((c: Company) => c && OPENS.test(String(c.ticker).toUpperCase())).slice(0, 6) });
+      } catch (e) { if ((e as Error).name !== "AbortError") setFound({ term, list: [] }); }
       finally { if (!controller.signal.aborted) setSearching(false); }
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [q, getToken]);
 
-  const shown = q.trim().length < 2 ? [] : found;
-  const choose = (ticker: string) => { setSymbol(ticker.toUpperCase()); setQ(""); setFound([]); setOpen(false); setIndex(-1); window.scrollTo(0, 0); };
+  // Suggestions count only for the text they were found for, so Enter never opens a company from an earlier query.
+  const shown = q.trim().length >= 2 && found.term === q.trim() ? found.list : [];
+  // The dashboard scrolls its main area, not the window.
+  const choose = (ticker: string) => { setSymbol(ticker.toUpperCase()); setQ(""); setFound({ term: "", list: [] }); setOpen(false); setIndex(-1); (input.current?.closest("main") ?? document.scrollingElement)?.scrollTo(0, 0); };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const pick = shown[index >= 0 ? index : 0], typed = q.trim().toUpperCase();
