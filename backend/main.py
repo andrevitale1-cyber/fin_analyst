@@ -62,6 +62,7 @@ from tiktok_events import router as tiktok_router, create_tables as create_tikto
 from reddit_events import router as reddit_events_router, create_tables as create_reddit_event_tables
 from clerk_webhook import router as clerk_webhook_router
 from portfolio import router as portfolio_router, create_tables as create_portfolio_tables
+from portfolio_import import router as portfolio_import_router
 from asset_page import router as asset_router, create_tables as create_asset_tables
 
 stripe.api_key = os.getenv("STRIPE_API_KEY")
@@ -121,6 +122,7 @@ app.include_router(tiktok_router)
 app.include_router(reddit_events_router)
 app.include_router(clerk_webhook_router)
 app.include_router(portfolio_router)
+app.include_router(portfolio_import_router)
 app.include_router(asset_router)
 
 @app.get("/api/company-suggestions")

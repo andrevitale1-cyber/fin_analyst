@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { useLocale } from "next-intl";
 import AssetPage from "./AssetPage";
+import StatementImport from "./StatementImport";
 import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Bell, Building2, CalendarClock, ChevronRight, Coins, Columns3, FileText, Globe, Layers, LayoutGrid, Loader2, PieChart, Plus, Repeat, Split, X } from "lucide-react";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api-finanalyzer.onrender.com";
@@ -20,6 +21,7 @@ type Column = "qty" | "avg" | "price" | "vsAvg" | "weight" | "value" | "5d" | "3
 const COLUMNS: Column[] = ["qty", "avg", "price", "vsAvg", "weight", "value", "5d", "30d", "60d", "90d", "365d", "target", "upside"];
 const DEFAULT_COLUMNS: Column[] = ["qty", "avg", "price", "vsAvg", "weight", "30d", "365d", "target", "upside"];
 const COLUMNS_KEY = "finanalyser.portfolio.columns";
+const IMPORT_HIDDEN_KEY = "finanalyser.portfolio.importHidden";
 
 // API errors come as "pt / en"; show the reader's half.
 export const message = (detail: unknown, en: boolean, fallback: string) => typeof detail === "string" ? (detail.split(" / ")[en ? 1 : 0] || detail) : fallback;
@@ -108,6 +110,9 @@ export default function Portfolio({ onOpenAnalysis, onUpgrade, onUsageChange }: 
   const toggleColumn = (column: Column) => setColumns(current => { const next = COLUMNS.filter(c => c === column ? !current.includes(c) : current.includes(c)); try { localStorage.setItem(COLUMNS_KEY, JSON.stringify(next)); } catch { /* not saved */ } return next; });
   const [draft, setDraft] = useState<Draft | null>(null), [saving, setSaving] = useState(false), [formError, setFormError] = useState("");
   const [confirming, setConfirming] = useState<number | null>(null), [asset, setAsset] = useState<string | null>(null);
+  const [importHidden, setImportHidden] = useState(false);
+  useEffect(() => { try { setImportHidden(localStorage.getItem(IMPORT_HIDDEN_KEY) === "1"); } catch { /* shown */ } }, []);
+  const hideImport = () => { setImportHidden(true); try { localStorage.setItem(IMPORT_HIDDEN_KEY, "1"); } catch { /* hidden for this visit */ } };
   const dialog = useRef<HTMLDialogElement>(null), carousel = useRef<HTMLDivElement>(null);
   const date = (value: string) => new Intl.DateTimeFormat(en ? "en-US" : "pt-BR", { timeZone: "UTC", day: "2-digit", month: "short", year: "numeric" }).format(new Date(value + "T00:00:00Z"));
   const monthLabel = (value: string) => `${value.slice(5, 7)}/${value.slice(2, 4)}`;
@@ -115,7 +120,7 @@ export default function Portfolio({ onOpenAnalysis, onUpgrade, onUsageChange }: 
   const request = useCallback(async (path: string, init: RequestInit = {}) => {
     const token = await getToken();
     if (!token) throw new Error(en ? "Please sign in again." : "Entre novamente para continuar.");
-    const response = await fetch(`${API}/api/portfolio${path}`, { cache: "no-store", ...init, headers: { ...init.headers, Authorization: `Bearer ${token}`, "Content-Type": "application/json" } });
+    const response = await fetch(`${API}/api/portfolio${path}`, { cache: "no-store", ...init, headers: { ...init.headers, Authorization: `Bearer ${token}`, ...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }) } });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(message(body.detail, en, en ? "Could not reach your portfolio. Please try again." : "Não foi possível acessar sua carteira. Tente novamente."));
     return body;
@@ -238,14 +243,18 @@ export default function Portfolio({ onOpenAnalysis, onUpgrade, onUsageChange }: 
   };
   const shownPositions = (data?.positions ?? []).filter(p => !classFilter || p.assetClass === classFilter);
 
+  const showImport = !importHidden || (data != null && data.transactions.length === 0);
   if (asset) return <AssetPage symbol={asset} onBack={() => { setAsset(null); load(); }} onOpenAnalysis={onOpenAnalysis} onUpgrade={onUpgrade} onUsageChange={onUsageChange} />;
 
   return <div className="-mx-4 -mb-4 min-h-full bg-white p-4 text-[#1e1e2a] md:-m-8 md:p-8">
     <div className="mx-auto max-w-[934px] pb-20">
       <h1 className="text-[28px] font-normal tracking-tight sm:text-[32px]">{en ? "Portfolio" : "Carteira"}</h1>
+      {/* An empty portfolio always shows the invitation; once there are trades it can be hidden and stays as a button. */}
+      {showImport && <StatementImport variant="banner" request={request} onImported={load} onDismiss={data?.transactions.length ? hideImport : undefined} />}
       <div className="mt-4 flex flex-wrap gap-2">
         <button type="button" onClick={() => { setFormError(""); setDraft(blank("executed")); }} className={`${pill} bg-[#5266eb] text-white hover:bg-[#4255d6]`}><Plus size={16} aria-hidden="true" />{en ? "Add trade" : "Registrar operação"}</button>
         <button type="button" onClick={() => { setFormError(""); setDraft(blank("planned")); }} className={`${pill} bg-[#f0f0f3] text-[#1e1e2a] hover:bg-[#e6e6eb]`}><CalendarClock size={16} aria-hidden="true" />{en ? "Plan a trade" : "Planejar operação"}</button>
+        {!showImport && <StatementImport variant="pill" request={request} onImported={load} />}
       </div>
 
       <div role="tablist" aria-label={en ? "Portfolio sections" : "Seções da carteira"} className="-mx-4 mt-6 flex gap-6 overflow-x-auto border-b border-[#ededf0] px-4 [scrollbar-width:none] md:mx-0 md:px-0">
