@@ -6,7 +6,7 @@ const key = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").to
 // Share classes of one company count as the same company.
 const CLASSES: Record<string, string> = { GOOG: "GOOGL", BRKA: "BRKB" };
 
-// Company names as analyses save them, by the ticker root they stand for (B3 roots drop the class digit).
+// Company names as analyses save them, by a ticker of the company (any class of a B3 company stands for all of them).
 const NAMES: Record<string, string> = {
   MICROSOFT: "MSFT", APPLE: "AAPL", NVIDIA: "NVDA", ALPHABET: "GOOGL", GOOGLE: "GOOGL", AMAZON: "AMZN", AMAZONCOM: "AMZN",
   META: "META", METAPLATFORMS: "META", TESLA: "TSLA", MICRON: "MU", MICRONTECHNOLOGY: "MU", SERVICENOW: "NOW",
@@ -14,21 +14,22 @@ const NAMES: Record<string, string> = {
   JPMORGANCHASE: "JPM", JOHNSONJOHNSON: "JNJ", ELILILLY: "LLY", WALMART: "WMT", VISA: "V", MASTERCARD: "MA",
   COSTCO: "COST", ORACLE: "ORCL", EXXONMOBIL: "XOM", CHEVRON: "CVX", ABBVIE: "ABBV", BANKOFAMERICA: "BAC",
   CATERPILLAR: "CAT", LAMRESEARCH: "LRCX", NIKE: "NKE", NETFLIX: "NFLX",
-  PETROBRAS: "PETR", PETROLEOBRASILEIRO: "PETR", VALE: "VALE", ITAU: "ITUB", ITAUUNIBANCO: "ITUB", BRADESCO: "BBDC",
-  BANCOBRADESCO: "BBDC", BANCODOBRASIL: "BBAS", AMBEV: "ABEV", WEG: "WEGE", SANTANDER: "SANB", SANTANDERBRASIL: "SANB",
-  ELETROBRAS: "ELET", SUZANO: "SUZB", GERDAU: "GGBR", BTGPACTUAL: "BPAC", LOCALIZA: "RENT", EMBRAER: "EMBR",
-  ITAUSA: "ITSA", RAIADROGASIL: "RADL", TAESA: "TAEE", SABESP: "SBSP", TIMBRASIL: "TIMS", TIM: "TIMS",
-  TELEFONICABRASIL: "VIVT", VIVO: "VIVT", BBSEGURIDADE: "BBSE", ENGIE: "EGIE", ENGIEBRASIL: "EGIE",
+  PETROBRAS: "PETR4", PETROLEOBRASILEIRO: "PETR4", VALE: "VALE3", ITAU: "ITUB4", ITAUUNIBANCO: "ITUB4", BRADESCO: "BBDC4",
+  BANCOBRADESCO: "BBDC4", BANCODOBRASIL: "BBAS3", AMBEV: "ABEV3", WEG: "WEGE3", SANTANDER: "SANB11", SANTANDERBRASIL: "SANB11",
+  ELETROBRAS: "ELET3", SUZANO: "SUZB3", GERDAU: "GGBR4", BTGPACTUAL: "BPAC11", LOCALIZA: "RENT3", EMBRAER: "EMBR3",
+  ITAUSA: "ITSA4", RAIADROGASIL: "RADL3", TAESA: "TAEE11", SABESP: "SBSP3", TIMBRASIL: "TIMS3", TIM: "TIMS3",
+  TELEFONICABRASIL: "VIVT3", VIVO: "VIVT3", BBSEGURIDADE: "BBSE3", ENGIE: "EGIE3", ENGIEBRASIL: "EGIE3",
 };
 
 // Legal endings that names carry or drop: "Apple Inc.", "Vale S.A.", "Microsoft Corporation".
 const ENDINGS = /(INCORPORATED|INC|CORPORATION|CORP|COMPANY|CO|HOLDINGS|HOLDING|GROUP|PLC|LTD|LIMITED|SA|NV|AG|ON|PN|UNT|NM)$/;
 
-// The ticker root: "PETR4" and "PETR3" are one company; ".SA" and "-B" style suffixes go.
+// The ticker root: "PETR4" and "PETR3" are one company; ".SA" goes. B3 roots keep a mark, so the B3 company
+// "VALE3" and a foreign ticker spelled "VALE" stay apart.
 function root(ticker: string) {
   const plain = key(ticker.replace(/\.SA$/i, ""));
   const b3 = plain.match(/^([A-Z]{4})\d{1,2}$/);
-  return CLASSES[plain] ?? (b3 ? b3[1] : plain);
+  return b3 ? `B3:${b3[1]}` : CLASSES[plain] ?? plain;
 }
 
 function nameRoot(name: string) {
