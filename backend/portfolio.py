@@ -374,14 +374,16 @@ def check_ticker(user, values, trade_id=None):
                 stored = cur.fetchone()
         finally:
             conn.close()
-        if stored and stored[0] == values['symbol']:
-            return
+        if not stored:
+            raise HTTPException(404, 'Operação não encontrada. / Trade not found.')
+        if stored[0] == values['symbol']:
+            return True  # kept as saved; save() confirms under its lock that nobody changed it meanwhile
     complete_ticker(values['symbol'])
+    return False
 
 
 def save(user, values, trade_id=None):
-    if values:
-        check_ticker(user, values, trade_id)
+    kept = bool(values) and check_ticker(user, values, trade_id)
     conn = connection()
     try:
         with conn.cursor() as cur:
@@ -393,6 +395,8 @@ def save(user, values, trade_id=None):
             if trade_id is not None and not any(t['id'] == trade_id for t in trades):
                 raise HTTPException(404, 'Operação não encontrada. / Trade not found.')
             others = [t for t in trades if t['id'] != trade_id]
+            if kept and not any(t['id'] == trade_id and t['symbol'] == values['symbol'] for t in trades):
+                raise HTTPException(409, 'A operação mudou enquanto você editava. Abra de novo e salve. / The trade changed while you were editing. Open it again and save.')
             if values and trade_id is None and len(trades) >= MAX_TRADES:
                 raise HTTPException(400, f'Limite de {MAX_TRADES} operações atingido. / Limit of {MAX_TRADES} trades reached.')
             if values and len({t['symbol'] for t in others} | {values['symbol']}) > MAX_SYMBOLS:

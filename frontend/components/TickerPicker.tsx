@@ -58,7 +58,7 @@ export default function TickerPicker({ value, onChange, authorized, en, id }: { 
       onChange={e => { setText(e.target.value); setOpen(true); setIndex(-1); }} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
       onKeyDown={e => {
         if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (all.length) setIndex(i => (i + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length); }
-        else if (e.key === "Enter") { e.preventDefault(); if (all.length) choose(all[index >= 0 ? index : 0]); }  // Enter picks, never saves the form
+        else if (e.key === "Enter") { e.preventDefault(); if (open && all.length) choose(all[index >= 0 ? index : 0]); else setOpen(true); }  // Enter picks from the open list, never saves the form
         else if (e.key === "Escape") setOpen(false);
       }}
       onInvalid={e => e.currentTarget.setCustomValidity(en ? "Pick the company from the list." : "Escolha a empresa na lista.")} onInput={e => e.currentTarget.setCustomValidity("")}
