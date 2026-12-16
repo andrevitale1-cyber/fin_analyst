@@ -234,7 +234,7 @@ function MultiplesCard({ asset, symbol, authorized, en }: { asset: Asset; symbol
     </div>
     <div role="tabpanel" className="mt-4 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3">
       {current[4].map(id => { const on = metric === id; return <button key={id} type="button" aria-pressed={on} onClick={() => setMetric(on ? null : id)} className={`group min-w-0 rounded-xl border p-3 text-left transition sm:p-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5266eb] ${on ? "border-[#5266eb] bg-[#f5f6fe]" : "border-[#ededf0] bg-white hover:border-[#c9d0f7] hover:bg-[#fafbff]"}`}>
-        <span className="flex items-start justify-between gap-2"><span className="min-w-0 truncate text-lg leading-7 tabular-nums sm:text-2xl sm:leading-8">{formatMetric(id, asset.multiples[id], en, asset.quote.currency)}</span><TrendingUp size={16} aria-hidden="true" className={`mt-1 shrink-0 sm:mt-1.5 transition ${on ? "text-[#5266eb]" : "text-[#c4c4cc] group-hover:text-[#5266eb]"}`} /></span>
+        <span className="flex items-start justify-between gap-2"><span className="min-w-0 text-lg leading-6 tabular-nums [overflow-wrap:anywhere] sm:text-2xl sm:leading-8">{formatMetric(id, asset.multiples[id], en, asset.quote.currency)}</span><TrendingUp size={16} aria-hidden="true" className={`mt-1 shrink-0 sm:mt-1.5 transition ${on ? "text-[#5266eb]" : "text-[#c4c4cc] group-hover:text-[#5266eb]"}`} /></span>
         <span className="mt-0.5 block text-[13px] font-medium leading-5 sm:mt-1 sm:text-sm">{names[id]}</span>
         <span className={`mt-1 block text-[11px] leading-4 text-[#70707d] sm:text-xs sm:leading-5 ${styles.help}`}>{HELP[id][en ? 1 : 0]}</span>
       </button>; })}
