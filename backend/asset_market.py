@@ -175,6 +175,7 @@ def quarters(symbol):
         joined.append({
             'end': day, 'revenue': _n(row, 'totalRevenue'), 'grossProfit': _n(row, 'grossProfit'),
             'ebit': _n(row, 'ebit', 'cleanEbit'), 'ebitda': _n(row, 'cleanEbitda'), 'netIncome': _n(row, 'netIncome'),
+            'eps': _n(row, 'basicEarningsPerShare', 'earningsPerShare', 'basicEarningsPerCommonShare'),
             'assets': _n(row, 'totalAssets'), 'equity': _n(row, 'shareholdersEquity', 'totalStockholderEquity'),
             'currentAssets': _n(row, 'totalCurrentAssets'), 'currentLiabilities': _n(row, 'currentLiabilities', 'totalCurrentLiabilities'),
             'cash': _sum(row, 'cash', 'shortTermInvestments'),
@@ -203,11 +204,18 @@ def _ratio(a, b, scale=1):
     return a / b * scale if a is not None and b not in (None, 0) else None
 
 
-def _close_on(points, day):
-    """The traded price on that day, not the dividend-adjusted one, so old ratios compare with today's quote."""
-    times = [_stamp(p['time']).date() for p in points]
+def _on_day(series, day):
+    times = [d for d, _ in series]
     i = bisect_right(times, day)
-    return (points[i - 1].get('nominal') or points[i - 1]['close']) if i else None
+    return series[i - 1][1] if i else None
+
+
+def _shares_then(row):
+    """Shares outstanding in that quarter, from its net income over its earnings per share."""
+    if row.get('netIncome') and row.get('eps'):
+        shares = row['netIncome'] / row['eps']
+        return shares if shares > 0 else None
+    return None
 
 
 def metrics_at(rows, i, price, shares, paid_per_share):
@@ -256,16 +264,22 @@ def multiples_history(symbol, metric, shares):
     rows = quarters(symbol)
     if not rows:
         return []
-    prices = market_data.market_snapshot(symbol, '5y').get('points', [])
+    points_5y = market_data.market_snapshot(symbol, '5y').get('points', [])
+    # Neither price is dividend-adjusted. The traded price goes with that quarter's own share count; when the statements
+    # don't give it, the price on today's share basis (known splits undone) goes with today's count.
+    traded = [(_stamp(p['time']).date(), p.get('nominal') or p['close']) for p in points_5y]
+    today_basis = portfolio.split_adjusted(points_5y, portfolio.splits(symbol))
     payouts = portfolio.dividends(symbol)
     start = date.today() - timedelta(days=5 * 366)
     points = []
     for i, row in enumerate(rows):
         if row['end'] < start:
             continue
-        price = _close_on(prices, row['end'])
+        # Payouts come per share on today's basis, so dividend yield and payout stay on that basis too.
+        then = None if metric in ('dividendYield', 'payout') else _shares_then(row)
+        price, count = (_on_day(traded, row['end']), then) if then else (_on_day(today_basis, row['end']), shares)
         # Ratios on the statements alone (margins, ROE, leverage) need no price or share count.
-        value = metrics_at(rows, i, price, shares, _paid_before(payouts, row['end'])).get(metric)
+        value = metrics_at(rows, i, price, count, _paid_before(payouts, row['end'])).get(metric)
         if value is not None:
             points.append({'time': row['end'].isoformat(), 'value': round(value, 4)})
     return points

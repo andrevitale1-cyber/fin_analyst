@@ -46,6 +46,7 @@ def test_quarterly_multiples_use_trailing_twelve_months(monkeypatch):
     monkeypatch.setattr(asset_market, '_fundamentals', {})
     monkeypatch.setattr(asset_market, '_statement', lambda kind, symbol: rows if kind == 'income-statement' else [])
     monkeypatch.setattr(asset_market.portfolio, 'dividends', lambda symbol: [(date(2026, 8, 1), 0.5)])
+    monkeypatch.setattr(asset_market.portfolio, 'splits', lambda symbol: [])
     monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda s, p, quote_only=False: snapshot([('2025-12-30', 8.0), ('2026-09-29', 10.0)]))
     now = asset_market.latest_multiples('PETR4', 10.0, 100)
     assert now['marketCap'] == 1000 and now['pe'] == 1000 / 40 and now['psr'] == 1000 / 400
@@ -69,6 +70,7 @@ def test_statement_ratios_need_no_price_or_shares_and_history_uses_traded_prices
     monkeypatch.setattr(asset_market, '_fundamentals', {})
     monkeypatch.setattr(asset_market, '_statement', lambda kind, symbol: rows if kind == 'income-statement' else [])
     monkeypatch.setattr(asset_market.portfolio, 'dividends', lambda symbol: [])
+    monkeypatch.setattr(asset_market.portfolio, 'splits', lambda symbol: [])
     monkeypatch.setattr(asset_market.market_data, 'market_snapshot',
                         lambda s, p, quote_only=False: {'points': [{'time': '2026-09-29', 'close': 9.0, 'nominal': 10.0}]})
     now = asset_market.latest_multiples('PETR4', None, None)
@@ -85,3 +87,23 @@ def test_a_comparison_the_providers_reject_leaves_the_chart(monkeypatch):
     monkeypatch.setattr(asset_market.market_data, 'market_snapshot', fake_snapshot)
     body = asset_market.history('PETR4', '1y', 'S&P', today=date(2026, 12, 16))
     assert len(body['series'][0]['points']) == 2 and body['series'][1] == {'label': 'S&P', 'points': []}
+
+
+def test_history_keeps_price_and_share_count_on_the_same_basis_across_a_split(monkeypatch):
+    # A 2-for-1 split on 2026-07-01: 50 shares before, 100 after; the traded price halves.
+    rows = []
+    for end, eps in (('2025-12-31', 0.2), ('2026-03-31', 0.2), ('2026-06-30', 0.2), ('2026-09-30', 0.1)):
+        rows.append({**quarter(end, 100, 10), 'basicEarningsPerShare': eps})
+    monkeypatch.setenv('BRAPI_API_KEY', 'x')
+    monkeypatch.setattr(asset_market, '_fundamentals', {})
+    monkeypatch.setattr(asset_market, '_statement', lambda kind, symbol: rows if kind == 'income-statement' else [])
+    monkeypatch.setattr(asset_market.portfolio, 'dividends', lambda symbol: [])
+    monkeypatch.setattr(asset_market.portfolio, 'splits', lambda symbol: [(date(2026, 7, 1), 2, 1)])
+    monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda s, p, quote_only=False: {'points': [
+        {'time': '2026-06-29', 'close': 9.0, 'nominal': 20.0}, {'time': '2026-09-29', 'close': 10.0}]})
+    both = [{'time': '2026-06-30', 'value': 1000.0}, {'time': '2026-09-30', 'value': 1000.0}]
+    assert asset_market.multiples_history('PETR4', 'marketCap', 100) == both
+    for row in rows:
+        row['basicEarningsPerShare'] = None  # no share count in the statement: today's basis price and count
+    asset_market._fundamentals.clear()
+    assert asset_market.multiples_history('PETR4', 'marketCap', 100) == both
