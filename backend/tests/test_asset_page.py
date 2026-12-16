@@ -76,8 +76,7 @@ def test_sentences_keep_abbreviations_together():
     assert asset_page._sentence('Divulgou em nov. 12 de 2026 o guidance. Outra.') == 'Divulgou em nov. 12 de 2026 o guidance.'
 
 
-def test_highlights_follow_the_newest_analysis_and_fall_back_after_a_deletion():
-    import json
+def memory_db():
     import sqlite3
     db = sqlite3.connect(':memory:')
     db.executescript('''CREATE TABLE historico(id INTEGER PRIMARY KEY,empresa TEXT,ano TEXT,trimestre TEXT,resultado_json TEXT,user_id TEXT);
@@ -89,6 +88,66 @@ def test_highlights_follow_the_newest_analysis_and_fall_back_after_a_deletion():
             self.rows = db.execute(sql.replace('%%', '%').replace('%s', '?').replace('::jsonb', '').replace('NOW()', 'CURRENT_TIMESTAMP'), params)
         def fetchall(self): return self.rows.fetchall()
         def fetchone(self): return self.rows.fetchone()
+    return db, Cursor
+
+
+def test_ai_pick_replaces_the_text_extraction_newest_quarters_first(monkeypatch):
+    import json
+    monkeypatch.setenv('OPENAI_API_KEY', 'test')
+    calls = []
+
+    class Client:
+        def __init__(self, **_): pass
+        def chat_text(self, prompt, system='', **_):
+            calls.append(prompt)
+            if 'earnings call' in prompt:
+                return '```json\n{"points": ["Guidance de 2027 mantido.", "Capex sobe 10%.", "Dividendo extra.", "Quarta frase."], "tone": "Cauteloso"}\n```'
+            return '{"points": ["Receita subiu 12%."], "verdict": "Bom trimestre."}'
+    monkeypatch.setattr(asset_page, 'OpenAIClient', Client)
+    db, Cursor = memory_db()
+    for id, quarter, result in ((1, '1T', {'data': {'nota_geral': 4}, 'analise_completa': RESULTS}),
+                                (2, '2T', {'data': {}, 'analise_completa': RESULTS}),
+                                (3, '2T', {'metadata': {'tipo': 'Earnings Call'}, 'analise_completa': CALL})):
+        db.execute('INSERT INTO historico VALUES (?,?,?,?,?,?)', (id, 'PETR4', '2026', quarter, json.dumps(result), 'u'))
+
+    def rows():
+        asset_page.save_new_highlights(Cursor(), 'u', 'PETR4')
+        return {(q, k): json.loads(h) for _u, _s, _y, q, k, _a, h, _c in db.execute('SELECT * FROM asset_highlights')}
+
+    first = rows()  # two picks per visit: the 2T call and 2T results; 1T waits with the text extraction
+    assert len(calls) == 2
+    assert first[(2, 'call')] == {'points': ['Guidance de 2027 mantido.', 'Capex sobe 10%.', 'Dividendo extra.'], 'tone': 'confiante', 'source': 'ai'}
+    assert first[(2, 'results')]['points'] == ['Receita subiu 12%.'] and first[(2, 'results')]['verdict'] == 'Bom trimestre.'
+    assert first[(1, 'results')]['source'] == 'text' and first[(1, 'results')]['points'][0].startswith('Receita de R$ 2,4')
+    second = rows()
+    assert len(calls) == 3 and second[(1, 'results')] == {'points': ['Receita subiu 12%.'], 'verdict': 'Bom trimestre.', 'score': 4, 'source': 'ai'}
+    rows()
+    assert len(calls) == 3  # nothing left to pick
+
+
+def test_failed_ai_pick_keeps_the_text_extraction_and_stops_after_two_tries(monkeypatch):
+    import json
+    monkeypatch.setenv('OPENAI_API_KEY', 'test')
+    tries = []
+
+    class Client:
+        def __init__(self, **_): pass
+        def chat_text(self, *a, **k):
+            tries.append(1)
+            raise asset_page.OpenAIError('down')
+    monkeypatch.setattr(asset_page, 'OpenAIClient', Client)
+    db, Cursor = memory_db()
+    db.execute('INSERT INTO historico VALUES (?,?,?,?,?,?)', (1, 'PETR4', '2026', '1T', json.dumps({'metadata': {'tipo': 'Earnings Call'}, 'analise_completa': CALL}), 'u'))
+    for _ in range(4):
+        asset_page.save_new_highlights(Cursor(), 'u', 'PETR4')
+    (h,), = db.execute('SELECT highlights FROM asset_highlights')
+    assert len(tries) == 2 and json.loads(h)['source'] == 'text' and json.loads(h)['points'][0].startswith('Volume cresceu 8%')
+
+
+def test_highlights_follow_the_newest_analysis_and_fall_back_after_a_deletion(monkeypatch):
+    import json
+    monkeypatch.delenv('OPENAI_API_KEY', raising=False)
+    db, Cursor = memory_db()
 
     def add(id, tese, call=False):
         result = {'metadata': {'tipo': 'Earnings Call'}, 'analise_completa': '**1. O que explica**\n- ' + tese + '\n**2. Números**'} if call \
