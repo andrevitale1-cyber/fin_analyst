@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth, useUser } from "@clerk/nextjs";
 import { useLocale } from "next-intl";
-import { AlertTriangle, ArrowLeft, ChevronRight, Coins, DollarSign, Download, FileText, LayoutGrid, Loader2, Mic, Percent as PercentIcon, Sparkles, TrendingUp, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookOpen, ChevronRight, Coins, DollarSign, Download, FileText, LayoutGrid, Loader2, Mic, Percent as PercentIcon, Sparkles, TrendingUp, X } from "lucide-react";
 import { Avatar, Card, Money, Pill, message } from "./Portfolio";
 import styles from "./AssetPage.module.css";
+import { publishedReportForCompany } from "../lib/publishedReports";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api-finanalyzer.onrender.com";
 
@@ -244,6 +245,40 @@ function MultiplesCard({ asset, symbol, authorized, en }: { asset: Asset; symbol
   </div>;
 }
 
+type ReportItem = { id: string; company: string; company_name?: string | null; symbol?: string | null; period: string; scope?: string; kind: string; created_at: string; score?: number | null; is_public: boolean; url?: string };
+
+// Full reports of this company that the account can already open: its own and the public library's. Each opens in the reports reader.
+function ReportsSection({ symbol, authorized, en, locale }: { symbol: string; authorized: Authorized; en: boolean; locale: string }) {
+  const [items, setItems] = useState<ReportItem[] | null>(null), [failed, setFailed] = useState(false);
+  const auth = useRef(authorized);
+  useEffect(() => { auth.current = authorized; }, [authorized]);
+  useEffect(() => {
+    let live = true;
+    const key = (value?: string | null) => (value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    auth.current("/api/full-reports").then(r => { if (!r.ok) throw new Error("reports"); return r.json(); }).then(body => {
+      if (!live) return;
+      const own = ((body.reports ?? []) as ReportItem[]).filter(item => key(item.symbol) === key(symbol) || key(item.company) === key(symbol));
+      const published = publishedReportForCompany(symbol, locale);
+      setItems([...(published ? [published as ReportItem] : []), ...own.filter(item => item.id !== published?.id)]);
+    }).catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [symbol, locale]);
+  const date = (value: string) => { const d = toDate(value); return Number.isNaN(d.getTime()) ? value : new Intl.DateTimeFormat(en ? "en-US" : "pt-BR", { dateStyle: "medium" }).format(d); };
+  const kind = (item: ReportItem) => item.scope === "company" ? (en ? "Company overview" : "Visão da empresa") : item.kind === "transcript" ? (en ? "Earnings call" : "Call") : (en ? "Quarterly report" : "Relatório do trimestre");
+  if (failed) return <p className="text-sm text-[#70707d]">{en ? "Could not load the full reports." : "Não foi possível carregar os relatórios completos."}</p>;
+  if (!items) return <p className="flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>;
+  if (items.length === 0) return <p className="text-sm text-[#70707d]">{en ? `No full report of ${symbol} yet.` : `Ainda não há relatório completo de ${symbol}.`}</p>;
+  return <ul className="divide-y divide-[#ededf0] rounded-xl border border-[#ededf0]">{items.map(item => <li key={item.id}>
+    <a href={item.url ?? `/${locale}/dashboard/reports?reportId=${encodeURIComponent(item.id)}`} className="flex items-center gap-3 px-4 py-3 text-sm transition hover:bg-[#f7f7f9] focus-visible:outline-2 focus-visible:outline-[#5266eb]">
+      <BookOpen size={16} aria-hidden="true" className="shrink-0 text-[#70707d]" />
+      <span className="min-w-0 flex-1"><span className="block truncate font-medium">{item.company_name || item.company} · {kind(item)}</span>
+        <span className="mt-0.5 block text-xs text-[#70707d]">{item.scope === "company" ? "" : `${item.period} · `}{date(item.created_at)} · {item.is_public ? (en ? "Public library" : "Biblioteca pública") : (en ? "Yours" : "Seu")}</span></span>
+      {item.score != null && <span className="shrink-0 rounded-full bg-[#e8ebfc] px-2 py-0.5 text-xs text-[#3b4bc8]">{en ? "Score" : "Nota"} {item.score}/5</span>}
+      <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-[#70707d]" />
+    </a>
+  </li>)}</ul>;
+}
+
 export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, onUsageChange, backLabel }: { symbol: string; onBack: () => void; onOpenAnalysis?: (id: number) => void; onUpgrade?: () => void; onUsageChange?: () => void; backLabel?: string }) {
   const locale = useLocale(), en = locale === "en";
   const { getToken } = useAuth();
@@ -251,14 +286,14 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, o
   const [asset, setAsset] = useState<Asset | null>(null), [error, setError] = useState("");
   const [view, setView] = useState<Window | null>(null), [section, setSection] = useState("sec-quote"), lockUntil = useRef(0);
   const [open, setOpen] = useState<string | null>(null), [job, setJob] = useState<Job | null>(null), [jobError, setJobError] = useState("");
-  const NAV: [string, string, string, typeof TrendingUp][] = [["sec-quote", "Cotação", "Quote", TrendingUp], ["sec-multiples", "Múltiplos", "Multiples", LayoutGrid], ["sec-results", "Resultados", "Results", FileText], ["sec-highlights", "Destaques", "Highlights", Sparkles]];
+  const NAV: [string, string, string, typeof TrendingUp][] = [["sec-quote", "Cotação", "Quote", TrendingUp], ["sec-multiples", "Múltiplos", "Multiples", LayoutGrid], ["sec-results", "Resultados", "Results", FileText], ["sec-highlights", "Destaques", "Highlights", Sparkles], ["sec-reports", "Relatórios", "Reports", BookOpen]];
   const label = (q: { year: number; quarter: number }) => en ? `Q${q.quarter} ${String(q.year).slice(2)}` : `${q.quarter}T${String(q.year).slice(2)}`;
   const keyOf = (q: Quarter) => `${q.year}-${q.quarter}`;
 
   // The section bar follows the scroll; a tap on it holds its choice while the page scrolls there.
   useEffect(() => {
     if (!asset || typeof IntersectionObserver === "undefined") return;
-    const ids = ["sec-quote", "sec-multiples", "sec-results", "sec-highlights"], seen = new Set<string>();
+    const ids = ["sec-quote", "sec-multiples", "sec-results", "sec-highlights", "sec-reports"], seen = new Set<string>();
     const watch = new IntersectionObserver(entries => {
       entries.forEach(e => e.isIntersecting ? seen.add(e.target.id) : seen.delete(e.target.id));
       const first = ids.find(id => seen.has(id));
@@ -397,6 +432,8 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, o
           {saved.length === 0 ? <p className="text-sm text-[#70707d]">{en ? "Run a results or call analysis above and its highlights stay saved here." : "Rode a análise do resultado ou da call acima e os destaques ficam salvos aqui."}</p>
             : <div className="grid gap-5">{groups}</div>}
         </Card></div>
+
+        <div id="sec-reports" className="scroll-mt-24"><Card title={en ? "Full reports" : "Relatórios completos"}><ReportsSection symbol={symbol} authorized={authorized} en={en} locale={locale} /></Card></div>
       </div>}
     </div>
   </div>;
