@@ -55,6 +55,10 @@ def _load(kind):
         pass
     return rows
 
+def us_catalogue_loaded():
+    """Whether the SEC list of US tickers could be read, now or in the last day."""
+    return bool(_load("sec"))
+
 def _twelve_search(query, sec_rows):
     token = os.getenv("TWELVE_DATA_API_KEY", "").strip()
     if not token or len(query.strip()) < 3:

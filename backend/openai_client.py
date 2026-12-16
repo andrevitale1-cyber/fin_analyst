@@ -47,7 +47,8 @@ class OpenAIClient:
             payload = kwargs.get("json", {})
             prompt = payload.get("input", "")
             if isinstance(prompt, list):
-                prompt = str((prompt[0].get("content") or [{}])[0].get("text", "")) if prompt else ""
+                content = (prompt[0].get("content") or [{}]) if prompt and isinstance(prompt[0], dict) else ""
+                prompt = content if isinstance(content, str) else str(content[0].get("text", "")) if isinstance(content[0], dict) else ""
             stage = "research" if payload.get("tools") else re.match(r"AGENT [1-4]", str(prompt))
             stage = stage.group(0) if hasattr(stage, "group") else stage or "analysis"
             self.usage_calls.append(usage_record(result, self.model, round((perf_counter() - started) * 1000), stage))
@@ -95,7 +96,7 @@ class OpenAIClient:
 
     def chat_text(self, prompt, system="", *, max_tokens=1000, timeout=None):
         with self._client() as client:
-            return self._chat(client, prompt, system, max_tokens=max_tokens, timeout=timeout)
+            return self._chat(client, [{"type": "input_text", "text": prompt}], system, max_tokens=max_tokens, timeout=timeout)
 
     def translate_analysis(self, text, locale):
         language = "Brazilian Portuguese" if locale == "pt" else "English"

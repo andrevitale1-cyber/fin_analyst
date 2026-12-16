@@ -363,7 +363,27 @@ def checked(trade: Trade, today=None):
     return {**trade.model_dump(), 'symbol': symbol, 'note': trade.note.strip()}
 
 
+def check_ticker(user, values, trade_id=None):
+    """A new ticker must be complete; a trade saved before this check keeps its ticker when only its other fields change.
+    The check may call the company catalogues, so it holds no database connection or lock while it runs."""
+    if trade_id is not None:
+        conn = connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute('SELECT symbol FROM portfolio_transactions WHERE id=%s AND user_id=%s', (trade_id, user))
+                stored = cur.fetchone()
+        finally:
+            conn.close()
+        if not stored:
+            raise HTTPException(404, 'Operação não encontrada. / Trade not found.')
+        if stored[0] == values['symbol']:
+            return True  # kept as saved; save() confirms under its lock that nobody changed it meanwhile
+    complete_ticker(values['symbol'])
+    return False
+
+
 def save(user, values, trade_id=None):
+    kept = bool(values) and check_ticker(user, values, trade_id)
     conn = connection()
     try:
         with conn.cursor() as cur:
@@ -375,6 +395,8 @@ def save(user, values, trade_id=None):
             if trade_id is not None and not any(t['id'] == trade_id for t in trades):
                 raise HTTPException(404, 'Operação não encontrada. / Trade not found.')
             others = [t for t in trades if t['id'] != trade_id]
+            if kept and not any(t['id'] == trade_id and t['symbol'] == values['symbol'] for t in trades):
+                raise HTTPException(409, 'A operação mudou enquanto você editava. Abra de novo e salve. / The trade changed while you were editing. Open it again and save.')
             if values and trade_id is None and len(trades) >= MAX_TRADES:
                 raise HTTPException(400, f'Limite de {MAX_TRADES} operações atingido. / Limit of {MAX_TRADES} trades reached.')
             if values and len({t['symbol'] for t in others} | {values['symbol']}) > MAX_SYMBOLS:
@@ -405,6 +427,20 @@ def save(user, values, trade_id=None):
 @router.get('')
 async def get_portfolio(user: str = Depends(require_active_user)):
     return await asyncio.to_thread(build, user)
+
+
+def complete_ticker(symbol):
+    """Turn away a B3 ticker typed without its class number ("PETR" for PETR3 or PETR4), which would be read as a US stock
+    with no quote. A US ticker spelled the same way ("VALE") is still taken."""
+    if not re.fullmatch(r'[A-Z]{4}', symbol):
+        return
+    import company_search
+    found = [item['ticker'].upper() for item in company_search.search_companies(symbol)]
+    classes = sorted({t for t in found if B3.fullmatch(t) and t.startswith(symbol)})
+    # Without the US catalogue there is no telling a US ticker apart, so the trade is taken rather than turned away.
+    if classes and symbol not in found and company_search.us_catalogue_loaded():
+        names = ' ou '.join(classes[:3])
+        raise HTTPException(400, f'Use o ticker completo, como {names}. / Use the full ticker, such as {names.replace(" ou ", " or ")}.')
 
 
 @router.post('/transactions', status_code=201)
