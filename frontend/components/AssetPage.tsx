@@ -7,6 +7,7 @@ import { AlertTriangle, ArrowLeft, BookOpen, ChevronRight, Coins, DollarSign, Do
 import { Avatar, Card, Money, Pill, message } from "./Portfolio";
 import styles from "./AssetPage.module.css";
 import { publishedReportForCompany } from "../lib/publishedReports";
+import { reportMatches } from "../lib/reportMatch";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api-finanalyzer.onrender.com";
 
@@ -247,36 +248,45 @@ function MultiplesCard({ asset, symbol, authorized, en }: { asset: Asset; symbol
 
 type ReportItem = { id: string; company: string; company_name?: string | null; symbol?: string | null; period: string; scope?: string; kind: string; created_at: string; score?: number | null; is_public: boolean; url?: string };
 
-// Full reports of this company that the account can already open: its own and the public library's. Each opens in the reports reader.
+// Full reports of this company that the account can already open: its own and the public library's. Each opens in the reports reader,
+// and the last link opens the whole library, which left the side menu.
 function ReportsSection({ symbol, authorized, en, locale }: { symbol: string; authorized: Authorized; en: boolean; locale: string }) {
-  const [items, setItems] = useState<ReportItem[] | null>(null), [failed, setFailed] = useState(false);
+  // The editorial edition is part of the app, so it shows even when the saved reports cannot be read.
+  const published = publishedReportForCompany(symbol, locale) as ReportItem | undefined;
+  const [got, setGot] = useState<{ symbol: string; items?: ReportItem[]; failed?: boolean } | null>(null);
+  const own = got?.symbol === symbol ? got.items ?? null : null, failed = got?.symbol === symbol && !!got.failed;
   const auth = useRef(authorized);
   useEffect(() => { auth.current = authorized; }, [authorized]);
   useEffect(() => {
     let live = true;
-    const key = (value?: string | null) => (value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const editorial = publishedReportForCompany(symbol, locale);
     auth.current("/api/full-reports").then(r => { if (!r.ok) throw new Error("reports"); return r.json(); }).then(body => {
       if (!live) return;
-      const own = ((body.reports ?? []) as ReportItem[]).filter(item => key(item.symbol) === key(symbol) || key(item.company) === key(symbol));
-      const published = publishedReportForCompany(symbol, locale);
-      setItems([...(published ? [published as ReportItem] : []), ...own.filter(item => item.id !== published?.id)]);
-    }).catch(() => { if (live) setFailed(true); });
+      // Like the library: a public company overview gives way to the editorial edition of the same company.
+      setGot({ symbol, items: ((body.reports ?? []) as ReportItem[]).filter(item => reportMatches(symbol, [item.symbol, item.company, item.company_name])
+        && item.id !== editorial?.id && !(editorial && item.is_public && item.scope === "company")) });
+    }).catch(() => { if (live) setGot({ symbol, failed: true }); });
     return () => { live = false; };
   }, [symbol, locale]);
+  const items = [...(published ? [published] : []), ...(own ?? [])];
   const date = (value: string) => { const d = toDate(value); return Number.isNaN(d.getTime()) ? value : new Intl.DateTimeFormat(en ? "en-US" : "pt-BR", { dateStyle: "medium" }).format(d); };
   const kind = (item: ReportItem) => item.scope === "company" ? (en ? "Company overview" : "Visão da empresa") : item.kind === "transcript" ? (en ? "Earnings call" : "Call") : (en ? "Quarterly report" : "Relatório do trimestre");
-  if (failed) return <p className="text-sm text-[#70707d]">{en ? "Could not load the full reports." : "Não foi possível carregar os relatórios completos."}</p>;
-  if (!items) return <p className="flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>;
-  if (items.length === 0) return <p className="text-sm text-[#70707d]">{en ? `No full report of ${symbol} yet.` : `Ainda não há relatório completo de ${symbol}.`}</p>;
-  return <ul className="divide-y divide-[#ededf0] rounded-xl border border-[#ededf0]">{items.map(item => <li key={item.id}>
-    <a href={item.url ?? `/${locale}/dashboard/reports?reportId=${encodeURIComponent(item.id)}`} className="flex items-center gap-3 px-4 py-3 text-sm transition hover:bg-[#f7f7f9] focus-visible:outline-2 focus-visible:outline-[#5266eb]">
-      <BookOpen size={16} aria-hidden="true" className="shrink-0 text-[#70707d]" />
-      <span className="min-w-0 flex-1"><span className="block truncate font-medium">{item.company_name || item.company} · {kind(item)}</span>
-        <span className="mt-0.5 block text-xs text-[#70707d]">{item.scope === "company" ? "" : `${item.period} · `}{date(item.created_at)} · {item.is_public ? (en ? "Public library" : "Biblioteca pública") : (en ? "Yours" : "Seu")}</span></span>
-      {item.score != null && <span className="shrink-0 rounded-full bg-[#e8ebfc] px-2 py-0.5 text-xs text-[#3b4bc8]">{en ? "Score" : "Nota"} {item.score}/5</span>}
-      <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-[#70707d]" />
-    </a>
-  </li>)}</ul>;
+  const library = <a href={`/${locale}/dashboard/reports`} className="mt-3 inline-flex items-center gap-1 text-sm text-[#5266eb] hover:underline focus-visible:outline-2 focus-visible:outline-[#5266eb]">{en ? "See all full reports" : "Ver todos os relatórios completos"}<ChevronRight size={15} aria-hidden="true" /></a>;
+  return <div>
+    {items.length > 0 && <ul className="divide-y divide-[#ededf0] rounded-xl border border-[#ededf0]">{items.map(item => <li key={item.id}>
+      <a href={item.url ?? `/${locale}/dashboard/reports?reportId=${encodeURIComponent(item.id)}`} className="flex items-center gap-3 px-4 py-3 text-sm transition hover:bg-[#f7f7f9] focus-visible:outline-2 focus-visible:outline-[#5266eb]">
+        <BookOpen size={16} aria-hidden="true" className="shrink-0 text-[#70707d]" />
+        <span className="min-w-0 flex-1"><span className="block truncate font-medium">{item.company_name || item.company} · {kind(item)}</span>
+          <span className="mt-0.5 block text-xs text-[#70707d]">{item.scope === "company" ? "" : `${item.period} · `}{date(item.created_at)} · {item.is_public ? (en ? "Public library" : "Biblioteca pública") : (en ? "Yours" : "Seu")}</span></span>
+        {item.score != null && <span className="shrink-0 rounded-full bg-[#e8ebfc] px-2 py-0.5 text-xs text-[#3b4bc8]">{en ? "Score" : "Nota"} {item.score}/5</span>}
+        <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-[#70707d]" />
+      </a>
+    </li>)}</ul>}
+    {failed ? <p className={`text-sm text-[#70707d] ${items.length ? "mt-3" : ""}`}>{en ? "Could not load your saved full reports." : "Não foi possível carregar os seus relatórios completos salvos."}</p>
+      : !own ? <p className={`flex items-center gap-2 text-sm text-[#70707d] ${items.length ? "mt-3" : ""}`}><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>
+      : items.length === 0 && <p className="text-sm text-[#70707d]">{en ? `No full report of ${symbol} yet.` : `Ainda não há relatório completo de ${symbol}.`}</p>}
+    {library}
+  </div>;
 }
 
 export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, onUsageChange, backLabel }: { symbol: string; onBack: () => void; onOpenAnalysis?: (id: number) => void; onUpgrade?: () => void; onUsageChange?: () => void; backLabel?: string }) {
