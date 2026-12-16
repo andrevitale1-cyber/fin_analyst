@@ -363,7 +363,25 @@ def checked(trade: Trade, today=None):
     return {**trade.model_dump(), 'symbol': symbol, 'note': trade.note.strip()}
 
 
+def check_ticker(user, values, trade_id=None):
+    """A new ticker must be complete; a trade saved before this check keeps its ticker when only its other fields change.
+    The check may call the company catalogues, so it holds no database connection or lock while it runs."""
+    if trade_id is not None:
+        conn = connection()
+        try:
+            with conn.cursor() as cur:
+                cur.execute('SELECT symbol FROM portfolio_transactions WHERE id=%s AND user_id=%s', (trade_id, user))
+                stored = cur.fetchone()
+        finally:
+            conn.close()
+        if stored and stored[0] == values['symbol']:
+            return
+    complete_ticker(values['symbol'])
+
+
 def save(user, values, trade_id=None):
+    if values:
+        check_ticker(user, values, trade_id)
     conn = connection()
     try:
         with conn.cursor() as cur:
@@ -375,9 +393,6 @@ def save(user, values, trade_id=None):
             if trade_id is not None and not any(t['id'] == trade_id for t in trades):
                 raise HTTPException(404, 'Operação não encontrada. / Trade not found.')
             others = [t for t in trades if t['id'] != trade_id]
-            # A new ticker must be complete; a trade saved before this check keeps its ticker when only its other fields change.
-            if values and not any(t['id'] == trade_id and t['symbol'] == values['symbol'] for t in trades if trade_id is not None):
-                complete_ticker(values['symbol'])
             if values and trade_id is None and len(trades) >= MAX_TRADES:
                 raise HTTPException(400, f'Limite de {MAX_TRADES} operações atingido. / Limit of {MAX_TRADES} trades reached.')
             if values and len({t['symbol'] for t in others} | {values['symbol']}) > MAX_SYMBOLS:

@@ -23,16 +23,16 @@ const FULL_B3 = /^[A-Z]{4}\d{1,2}$/;
 /** The ticker of a trade, picked from the same company search as New analysis, with the company's logo. */
 export default function TickerPicker({ value, onChange, authorized, en, id }: { value: string; onChange: (ticker: string) => void; authorized: Authorized; en: boolean; id: string }) {
   // Results and the request in flight keep the term they belong to, so an older search never shows for a newer one.
-  const [text, setText] = useState(""), [got, setGot] = useState<{ term: string; rows: Company[] } | null>(null), [asked, setAsked] = useState("");
+  const [text, setText] = useState(""), [got, setGot] = useState<{ term: string; rows: Company[] } | null>(null);
   const [open, setOpen] = useState(false), [index, setIndex] = useState(-1);
   const term = text.trim(), typed = term.toUpperCase();
-  const found = got?.term === term ? got.rows : [], loading = term.length >= 2 && asked === term && got?.term !== term;
+  // Until the search for this very term answers, the list is still searching, never "nothing found".
+  const found = got?.term === term ? got.rows : [], loading = !value && term.length >= 2 && got?.term !== term;
 
   useEffect(() => {
     if (value || term.length < 2) return;
     let live = true;
     const timer = setTimeout(() => {
-      setAsked(term);
       authorized(`/api/company-suggestions?q=${encodeURIComponent(term)}`).then(r => r.ok ? r.json() : [])
         .then(rows => { if (live) setGot({ term, rows: Array.isArray(rows) ? rows : [] }); })
         .catch(() => { if (live) setGot({ term, rows: [] }); });
@@ -58,7 +58,7 @@ export default function TickerPicker({ value, onChange, authorized, en, id }: { 
       onChange={e => { setText(e.target.value); setOpen(true); setIndex(-1); }} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
       onKeyDown={e => {
         if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (all.length) setIndex(i => (i + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length); }
-        else if (e.key === "Enter" && open && all.length) { e.preventDefault(); choose(all[index >= 0 ? index : 0]); }
+        else if (e.key === "Enter") { e.preventDefault(); if (all.length) choose(all[index >= 0 ? index : 0]); }  // Enter picks, never saves the form
         else if (e.key === "Escape") setOpen(false);
       }}
       onInvalid={e => e.currentTarget.setCustomValidity(en ? "Pick the company from the list." : "Escolha a empresa na lista.")} onInput={e => e.currentTarget.setCustomValidity("")}
