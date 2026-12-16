@@ -259,27 +259,30 @@ def latest_multiples(symbol, price, shares):
     return metrics_at(rows, len(rows) - 1, price, shares, _paid_before(portfolio.dividends(symbol), date.today()))
 
 
+# Payouts per share and share counts don't come on one basis across splits, so these keep only today's value.
+NO_HISTORY = frozenset(('dividendYield', 'payout'))
+
+
 def multiples_history(symbol, metric, shares):
-    """The metric at each quarter end of the last five years, at that day's closing price."""
+    """The metric at each quarter end of the last five years, at that day's closing price.
+
+    brapi's history carries the traded price, which goes with that quarter's own share count (net income over EPS);
+    a quarter without EPS keeps only the ratios from the statements. Yahoo and Twelve Data closes are already on
+    today's share basis, so they go with today's count. Neither is dividend-adjusted."""
     rows = quarters(symbol)
-    if not rows:
+    if not rows or metric in NO_HISTORY:
         return []
-    points_5y = market_data.market_snapshot(symbol, '5y').get('points', [])
-    # Neither price is dividend-adjusted. The traded price goes with that quarter's own share count; when the statements
-    # don't give it, the price on today's share basis (known splits undone) goes with today's count.
-    traded = [(_stamp(p['time']).date(), p.get('nominal') or p['close']) for p in points_5y]
-    today_basis = portfolio.split_adjusted(points_5y, portfolio.splits(symbol))
-    payouts = portfolio.dividends(symbol)
+    snapshot = market_data.market_snapshot(symbol, '5y')
+    traded_basis = snapshot.get('source') == 'brapi'
+    series = [(_stamp(p['time']).date(), p.get('nominal') or p['close']) for p in snapshot.get('points', [])]
     start = date.today() - timedelta(days=5 * 366)
     points = []
     for i, row in enumerate(rows):
         if row['end'] < start:
             continue
-        # Payouts come per share on today's basis, so dividend yield and payout stay on that basis too.
-        then = None if metric in ('dividendYield', 'payout') else _shares_then(row)
-        price, count = (_on_day(traded, row['end']), then) if then else (_on_day(today_basis, row['end']), shares)
+        price, count = _on_day(series, row['end']), _shares_then(row) if traded_basis else shares
         # Ratios on the statements alone (margins, ROE, leverage) need no price or share count.
-        value = metrics_at(rows, i, price, count, _paid_before(payouts, row['end'])).get(metric)
+        value = metrics_at(rows, i, price, count, None).get(metric)
         if value is not None:
             points.append({'time': row['end'].isoformat(), 'value': round(value, 4)})
     return points

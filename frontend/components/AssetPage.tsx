@@ -188,7 +188,7 @@ function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbo
     <p className="text-sm text-[#70707d]">{en ? "Quarterly history" : "Série histórica trimestral"}</p>
     {failed ? <p className="mt-2 text-sm text-[#70707d]">{en ? "Could not load the history." : "Não foi possível carregar a série histórica."}</p>
       : !points ? <p className="mt-2 text-sm text-[#70707d]">{en ? "Loading…" : "Carregando…"}</p>
-        : values.length < 2 ? <p className="mt-2 text-sm text-[#70707d]">{en ? "Not enough history yet." : "Ainda não há histórico suficiente."}</p>
+        : values.length < 2 ? <p className="mt-2 text-sm text-[#70707d]">{id === "dividendYield" || id === "payout" ? (en ? "This indicator shows today's value only for now." : "Por enquanto este indicador mostra só o valor de hoje.") : (en ? "Not enough history yet." : "Ainda não há histórico suficiente.")}</p>
           : <>
             <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="mt-3 h-36 w-full" role="img" aria-label={`${name} ${en ? "history" : "série histórica"}`}>
               {mean != null && <line x1="0" x2="100" y1={y(mean)} y2={y(mean)} stroke="#b9bfe9" strokeWidth="1" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}

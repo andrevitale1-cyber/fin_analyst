@@ -76,7 +76,7 @@ def test_statement_ratios_need_no_price_or_shares_and_history_uses_traded_prices
     now = asset_market.latest_multiples('PETR4', None, None)
     assert now['roe'] == 4.0 and now['pe'] is None and now['marketCap'] is None
     assert asset_market.multiples_history('PETR4', 'netMargin', None) == [{'time': '2026-09-30', 'value': 10.0}]
-    assert asset_market.multiples_history('PETR4', 'pe', 100) == [{'time': '2026-09-30', 'value': 25.0}]
+    assert asset_market.multiples_history('PETR4', 'pe', 100) == [{'time': '2026-09-30', 'value': 25.0}]  # not brapi: today's count
 
 
 def test_a_comparison_the_providers_reject_leaves_the_chart(monkeypatch):
@@ -90,20 +90,23 @@ def test_a_comparison_the_providers_reject_leaves_the_chart(monkeypatch):
 
 
 def test_history_keeps_price_and_share_count_on_the_same_basis_across_a_split(monkeypatch):
-    # A 2-for-1 split on 2026-07-01: 50 shares before, 100 after; the traded price halves.
-    rows = []
-    for end, eps in (('2025-12-31', 0.2), ('2026-03-31', 0.2), ('2026-06-30', 0.2), ('2026-09-30', 0.1)):
-        rows.append({**quarter(end, 100, 10), 'basicEarningsPerShare': eps})
+    # A 2-for-1 split on 2026-07-01: 50 shares before, 100 after; the traded price halves, Yahoo's close doesn't.
+    rows = [{**quarter(end, 100, 10), 'basicEarningsPerShare': eps}
+            for end, eps in (('2025-12-31', 0.2), ('2026-03-31', 0.2), ('2026-06-30', 0.2), ('2026-09-30', 0.1))]
     monkeypatch.setenv('BRAPI_API_KEY', 'x')
     monkeypatch.setattr(asset_market, '_fundamentals', {})
     monkeypatch.setattr(asset_market, '_statement', lambda kind, symbol: rows if kind == 'income-statement' else [])
-    monkeypatch.setattr(asset_market.portfolio, 'dividends', lambda symbol: [])
-    monkeypatch.setattr(asset_market.portfolio, 'splits', lambda symbol: [(date(2026, 7, 1), 2, 1)])
-    monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda s, p, quote_only=False: {'points': [
-        {'time': '2026-06-29', 'close': 9.0, 'nominal': 20.0}, {'time': '2026-09-29', 'close': 10.0}]})
+    feed = {}
+    monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda s, p, quote_only=False: feed)
     both = [{'time': '2026-06-30', 'value': 1000.0}, {'time': '2026-09-30', 'value': 1000.0}]
+    feed.update(source='brapi', points=[{'time': '2026-06-29', 'close': 9.0, 'nominal': 20.0}, {'time': '2026-09-29', 'close': 10.0}])
+    assert asset_market.multiples_history('PETR4', 'marketCap', 100) == both
+    feed.update(source='Yahoo Finance', points=[{'time': '2026-06-29', 'close': 10.0}, {'time': '2026-09-29', 'close': 10.0}])
     assert asset_market.multiples_history('PETR4', 'marketCap', 100) == both
     for row in rows:
-        row['basicEarningsPerShare'] = None  # no share count in the statement: today's basis price and count
+        row['basicEarningsPerShare'] = None  # brapi without a share count: no market-based value, statement ratios stay
     asset_market._fundamentals.clear()
-    assert asset_market.multiples_history('PETR4', 'marketCap', 100) == both
+    feed.update(source='brapi', points=[{'time': '2026-06-29', 'close': 9.0, 'nominal': 20.0}, {'time': '2026-09-29', 'close': 10.0}])
+    assert asset_market.multiples_history('PETR4', 'marketCap', 100) == []
+    assert [p['value'] for p in asset_market.multiples_history('PETR4', 'netMargin', 100)] == [10.0]
+    assert asset_market.multiples_history('PETR4', 'dividendYield', 100) == []
