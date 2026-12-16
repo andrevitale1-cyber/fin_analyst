@@ -22,25 +22,26 @@ const FULL_B3 = /^[A-Z]{4}\d{1,2}$/;
 
 /** The ticker of a trade, picked from the same company search as New analysis, with the company's logo. */
 export default function TickerPicker({ value, onChange, authorized, en, id }: { value: string; onChange: (ticker: string) => void; authorized: Authorized; en: boolean; id: string }) {
-  const [text, setText] = useState(""), [found, setFound] = useState<Company[]>([]), [loading, setLoading] = useState(false);
+  // Results and the request in flight keep the term they belong to, so an older search never shows for a newer one.
+  const [text, setText] = useState(""), [got, setGot] = useState<{ term: string; rows: Company[] } | null>(null), [asked, setAsked] = useState("");
   const [open, setOpen] = useState(false), [index, setIndex] = useState(-1);
   const term = text.trim(), typed = term.toUpperCase();
+  const found = got?.term === term ? got.rows : [], loading = term.length >= 2 && asked === term && got?.term !== term;
 
   useEffect(() => {
     if (value || term.length < 2) return;
     let live = true;
     const timer = setTimeout(() => {
-      setLoading(true);
+      setAsked(term);
       authorized(`/api/company-suggestions?q=${encodeURIComponent(term)}`).then(r => r.ok ? r.json() : [])
-        .then(rows => { if (live) setFound(Array.isArray(rows) ? rows : []); })
-        .catch(() => { if (live) setFound([]); })
-        .finally(() => { if (live) setLoading(false); });
+        .then(rows => { if (live) setGot({ term, rows: Array.isArray(rows) ? rows : [] }); })
+        .catch(() => { if (live) setGot({ term, rows: [] }); });
     }, 250);
     return () => { live = false; clearTimeout(timer); };
   }, [term, value, authorized]);
 
   const quick = term ? QUICK.filter(c => norm(`${c.name} ${c.ticker}`).includes(norm(term))) : [];
-  const options = [...quick, ...(term.length >= 2 ? found : []).filter(c => !quick.some(q => q.ticker === c.ticker))].slice(0, 8);
+  const options = [...quick, ...found.filter(c => !quick.some(q => q.ticker === c.ticker))].slice(0, 8);
   const typedOption = FULL_B3.test(typed) && !options.some(c => c.ticker.toUpperCase() === typed) ? [{ name: en ? "Use this B3 ticker" : "Usar este ticker da B3", ticker: typed, market: "B3" }] : [];
   const all = [...options, ...typedOption];
   const choose = (c: Company) => { onChange(c.ticker.toUpperCase()); setText(""); setOpen(false); setIndex(-1); };

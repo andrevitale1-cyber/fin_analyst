@@ -11,6 +11,7 @@ import portfolio
 def no_company_search(monkeypatch):
     import company_search
     monkeypatch.setattr(company_search, 'search_companies', lambda q: [])  # the ticker check never calls out in tests
+    monkeypatch.setattr(company_search, 'us_catalogue_loaded', lambda: True)
 from account_limits import require_active_user
 from test_account_limits import database
 
@@ -219,3 +220,21 @@ def test_a_b3_ticker_without_its_class_number_is_turned_away(monkeypatch):
         assert exc.status_code == 400 and 'PETR3 ou PETR4' in exc.detail
     for taken in ('VALE', 'PETR4', 'AAPL', 'MSFT'):
         portfolio.complete_ticker(taken)
+    monkeypatch.setattr(company_search, 'us_catalogue_loaded', lambda: False)  # no US list to tell PETR apart from a US ticker
+    portfolio.complete_ticker('PETR')
+
+
+def test_an_incomplete_b3_ticker_is_refused_but_an_old_trade_can_still_be_edited(client, monkeypatch):
+    import company_search
+    api, user = client
+    monkeypatch.setattr(company_search, 'search_companies', lambda q: [{'name': 'PETROBRAS', 'ticker': 'PETR4', 'market': 'B3'}] if q == 'PETR' else [])
+    assert post(api, symbol='PETR', quantity=10, price=30, trade_date='2026-03-01').status_code == 400
+    check = portfolio.complete_ticker
+    monkeypatch.setattr(portfolio, 'complete_ticker', lambda symbol: None)  # a trade saved before the check existed
+    assert post(api, symbol='PETR', quantity=10, price=30, trade_date='2026-03-01').status_code == 201
+    monkeypatch.setattr(portfolio, 'complete_ticker', check)
+    trade_id = 1  # the only trade in a fresh table
+    same = {'symbol': 'PETR', 'side': 'buy', 'quantity': 20, 'price': 25, 'trade_date': '2026-03-01'}
+    assert api.put(f'/api/portfolio/transactions/{trade_id}', json=same).status_code == 200
+    assert api.put(f'/api/portfolio/transactions/{trade_id}', json={**same, 'symbol': 'PETR4'}).status_code == 200
+    assert api.get('/api/portfolio').json()['positions'][0]['quantity'] == 20

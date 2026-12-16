@@ -375,6 +375,9 @@ def save(user, values, trade_id=None):
             if trade_id is not None and not any(t['id'] == trade_id for t in trades):
                 raise HTTPException(404, 'Operação não encontrada. / Trade not found.')
             others = [t for t in trades if t['id'] != trade_id]
+            # A new ticker must be complete; a trade saved before this check keeps its ticker when only its other fields change.
+            if values and not any(t['id'] == trade_id and t['symbol'] == values['symbol'] for t in trades if trade_id is not None):
+                complete_ticker(values['symbol'])
             if values and trade_id is None and len(trades) >= MAX_TRADES:
                 raise HTTPException(400, f'Limite de {MAX_TRADES} operações atingido. / Limit of {MAX_TRADES} trades reached.')
             if values and len({t['symbol'] for t in others} | {values['symbol']}) > MAX_SYMBOLS:
@@ -412,27 +415,24 @@ def complete_ticker(symbol):
     with no quote. A US ticker spelled the same way ("VALE") is still taken."""
     if not re.fullmatch(r'[A-Z]{4}', symbol):
         return
-    from company_search import search_companies
-    found = [item['ticker'].upper() for item in search_companies(symbol)]
+    import company_search
+    found = [item['ticker'].upper() for item in company_search.search_companies(symbol)]
     classes = sorted({t for t in found if B3.fullmatch(t) and t.startswith(symbol)})
-    if classes and symbol not in found:
+    # Without the US catalogue there is no telling a US ticker apart, so the trade is taken rather than turned away.
+    if classes and symbol not in found and company_search.us_catalogue_loaded():
         names = ' ou '.join(classes[:3])
         raise HTTPException(400, f'Use o ticker completo, como {names}. / Use the full ticker, such as {names.replace(" ou ", " or ")}.')
 
 
 @router.post('/transactions', status_code=201)
 async def add_trade(trade: Trade, user: str = Depends(require_active_user)):
-    values = checked(trade)
-    await asyncio.to_thread(complete_ticker, values['symbol'])
-    await asyncio.to_thread(save, user, values)
+    await asyncio.to_thread(save, user, checked(trade))
     return {'ok': True}
 
 
 @router.put('/transactions/{trade_id}')
 async def edit_trade(trade_id: int, trade: Trade, user: str = Depends(require_active_user)):
-    values = checked(trade)
-    await asyncio.to_thread(complete_ticker, values['symbol'])
-    await asyncio.to_thread(save, user, values, trade_id)
+    await asyncio.to_thread(save, user, checked(trade), trade_id)
     return {'ok': True}
 
 
