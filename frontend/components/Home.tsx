@@ -6,6 +6,8 @@ import { useLocale } from "next-intl";
 import { ArrowRight, Loader2, Search } from "lucide-react";
 import AssetPage from "./AssetPage";
 import { Avatar } from "./Portfolio";
+import CompanyLogo from "./CompanyLogo";
+import { FULL_B3, QUICK, norm } from "./TickerPicker";
 import styles from "./Home.module.css";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api-finanalyzer.onrender.com";
@@ -44,8 +46,14 @@ export default function Home({ onOpenAnalysis, onUpgrade, onUsageChange }: { onO
     return () => { clearTimeout(timer); controller.abort(); };
   }, [q, getToken]);
 
-  // Suggestions count only for the text they were found for, so Enter never opens a company from an earlier query.
-  const shown = q.trim().length >= 2 && found.term === q.trim() ? found.list : [];
+  // The same list as New analysis: its quick companies first, then the catalogue, then a typed full B3 ticker.
+  // Catalogue rows count only for the text they were found for, so Enter never opens a company from an earlier query.
+  const term = q.trim(), typed = term.toUpperCase();
+  const quick = term ? QUICK.filter(c => norm(`${c.name} ${c.ticker}`).includes(norm(term))) : [];
+  const catalogue = term.length >= 2 && found.term === term ? found.list : [];
+  const listed = [...quick, ...catalogue.filter(c => !quick.some(k => k.ticker === c.ticker))].slice(0, 8);
+  const shown = [...listed, ...(FULL_B3.test(typed) && !listed.some(c => c.ticker.toUpperCase() === typed) ? [{ name: en ? "Open this B3 ticker" : "Abrir este ticker da B3", ticker: typed, market: "B3" }] : [])];
+  const waiting = term.length >= 2 && found.term !== term;
   // The dashboard scrolls its main area, not the window.
   const choose = (ticker: string) => { setSymbol(ticker.toUpperCase()); setQ(""); setFound({ term: "", list: [] }); setOpen(false); setIndex(-1); (input.current?.closest("main") ?? document.scrollingElement)?.scrollTo(0, 0); };
   const submit = (e: React.FormEvent) => {
@@ -66,9 +74,12 @@ export default function Home({ onOpenAnalysis, onUpgrade, onUsageChange }: { onO
           onKeyDown={e => { if (e.key === "ArrowDown") { e.preventDefault(); setIndex(i => Math.min(shown.length - 1, i + 1)); } else if (e.key === "ArrowUp") { e.preventDefault(); setIndex(i => Math.max(-1, i - 1)); } else if (e.key === "Escape") setOpen(false); }} />
       </label>
       {q.trim() ? <button type="submit" aria-label={en ? "Search" : "Buscar"} className={styles.go}>{searching ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}</button> : <kbd aria-hidden="true" className={styles.kbd}>/</kbd>}
-      {open && shown.length > 0 && <ul id="home-companies" role="listbox" className={styles.list}>{shown.map((c, i) => <li key={c.ticker} id={`home-company-${i}`} role="option" aria-selected={index === i} onMouseDown={e => e.preventDefault()} onClick={() => choose(c.ticker)} className={`${styles.option} ${index === i ? styles.active : ""}`}>
-        <Avatar symbol={c.ticker.toUpperCase()} /><span className={styles.name}>{c.name}</span><span className={styles.ticker}>{c.ticker}</span>
-      </li>)}</ul>}
+      {open && term.length > 0 && (shown.length > 0 || term.length >= 2) && <div className={styles.list}>
+        {shown.length === 0 && <p role="status" className={styles.empty}>{waiting ? <><Loader2 size={14} className="animate-spin" aria-hidden="true" />{en ? "Searching…" : "Buscando…"}</> : (en ? "No company found. B3 tickers need their number, like PETR4." : "Nenhuma empresa encontrada. Tickers da B3 levam o número, como PETR4.")}</p>}
+        <ul id="home-companies" role="listbox">{shown.map((c, i) => <li key={`${c.market}-${c.ticker}`} id={`home-company-${i}`} role="option" aria-selected={index === i} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setIndex(i)} onClick={() => choose(c.ticker)} className={`${styles.option} ${index === i ? styles.active : ""}`}>
+          <CompanyLogo small symbol={c.ticker} company={c.name} /><span className={styles.ticker}>{c.ticker}</span><span className={styles.name}>{c.name}</span><span className={styles.market}>{c.market}</span>
+        </li>)}</ul>
+      </div>}
     </form>
     <div className={styles.popular}>
       <p className={styles.popularTitle}>{en ? "Popular with investors" : "Populares entre investidores"}</p>

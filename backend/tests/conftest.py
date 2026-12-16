@@ -13,3 +13,6 @@ def isolate_runtime_side_effects(monkeypatch):
     monkeypatch.setenv("REPORT_JOB_WORKER", "0")
     monkeypatch.setattr(full_reports, "record_run", lambda *args, **kwargs: None)
     monkeypatch.setattr(pipeline, "checkpoint", lambda stage, identity, compute: compute())
+    # CVM archives are read in a background thread; tests that need them stub the read itself.
+    import cvm_fundamentals
+    monkeypatch.setattr(cvm_fundamentals, "rows_for", lambda symbol: [])

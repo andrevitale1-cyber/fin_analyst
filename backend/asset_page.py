@@ -12,6 +12,7 @@ from psycopg2 import Error as DatabaseError
 
 from account_limits import require_active_user
 import asset_market
+import company_profile
 from company_match import same_company
 import market_data
 from openai_client import OpenAIClient, OpenAIError
@@ -318,9 +319,13 @@ def multiples(symbol, price):
     paid = sum(amount for day, amount in portfolio.dividends(symbol) if day > year_ago)
     found['dividendYield'] = paid / price * 100 if price and paid else None
     # The rest come from the latest quarterly statements at today's price; the provider's own figures win where both exist.
-    for key, value in asset_market.latest_multiples(symbol, price, shares).items():
+    from_provider = any(found.get(k) is not None for k in ('pe', 'pb', 'evEbitda', 'marketCap'))
+    statements = asset_market.latest_multiples(symbol, price, shares)
+    for key, value in statements.items():
         if found.get(key) is None:
             found[key] = value
+    if not from_provider and B3.fullmatch(symbol) and any(v is not None for v in statements.values()) and asset_market.from_cvm(symbol):
+        found['source'] = 'CVM'
     if eps is not None:
         found['eps'] = eps
     return found
@@ -376,7 +381,7 @@ def build(user, symbol, today=None):
         'quote': {'price': price, 'changePercent': market_data.number(snapshot.get('changePercent')),
                   'currency': portfolio.currency_of(symbol, snapshot), 'asOf': snapshot.get('asOf'), 'source': snapshot.get('source'),
                   'points': [{'time': p['time'], 'close': p['close']} for p in snapshot.get('points', [])]},
-        'multiples': multiples(symbol, price),
+        'multiples': multiples(symbol, price), 'multiplesPending': asset_market.pending(symbol),
         'quarters': [{'year': y, 'quarter': q, 'released': (y, q) in cache or any((y, q, k) in saved for k in ('results', 'call')),
                       'releaseUrl': cache.get((y, q)), 'results': saved.get((y, q, 'results')), 'call': saved.get((y, q, 'call'))}
                      for y, q in periods],
@@ -402,12 +407,40 @@ def metric_history(symbol, metric):
     return {'metric': metric, 'points': asset_market.multiples_history(symbol, metric, shares_of(found, price))}
 
 
+def current_multiples(symbol):
+    price = market_data.number(market_data.market_snapshot(symbol, '1d', quote_only=True).get('price'))
+    return {'multiples': multiples(symbol, price), 'pending': asset_market.pending(symbol)}
+
+
+@router.get('/{symbol}/multiples')
+async def current(symbol: str, user: str = Depends(require_active_user)):
+    """The page asks again while the statements behind the multiples are still being read."""
+    symbol = checked_symbol(symbol)
+    return await asyncio.to_thread(current_multiples, symbol)
+
+
 @router.get('/{symbol}/multiples-history')
 async def multiples_history(symbol: str, metric: str, user: str = Depends(require_active_user)):
     symbol = checked_symbol(symbol)
     if metric not in MULTIPLES:
         raise HTTPException(400, 'Múltiplo inválido. / Invalid multiple.')
     return await asyncio.to_thread(metric_history, symbol, metric)
+
+
+@router.get('/sectors')
+async def sectors(symbols: str = '', lang: str = 'pt', user: str = Depends(require_active_user)):
+    """Sector of each ticker in the portfolio, for its sector chart."""
+    wanted = list(dict.fromkeys(checked_symbol(s) for s in symbols.split(',') if s.strip()))
+    if len(wanted) > 60:
+        raise HTTPException(400, 'Tickers demais. / Too many tickers.')
+    return await asyncio.to_thread(company_profile.sectors, wanted, 'en' if lang == 'en' else 'pt')
+
+
+@router.get('/{symbol}/profile')
+async def about(symbol: str, lang: str = 'pt', user: str = Depends(require_active_user)):
+    """What the company does and its sector, for the page's About section."""
+    symbol = checked_symbol(symbol)
+    return await asyncio.to_thread(company_profile.profile, symbol, 'en' if lang == 'en' else 'pt')
 
 
 @router.get('/{symbol}')
@@ -477,3 +510,39 @@ async def transcript(symbol: str, year: int, quarter: int, user: str = Depends(r
     name = f'{symbol}-{quarter}T{str(year)[2:]}-transcricao.txt'
     return Response(f'{title}\n\n{text}' if title else text, media_type='text/plain; charset=utf-8',
                     headers={'Content-Disposition': f'attachment; filename="{name}"', 'Cache-Control': 'no-store'})
+
+
+@router.get('/{symbol}/release')
+async def release(symbol: str, year: int, quarter: int, user: str = Depends(require_active_user)):
+    """The official release of the quarter, found by the same search New analysis uses; the page opens its address."""
+    symbol = checked_symbol(symbol)
+    if not (1900 <= year <= 2100 and 1 <= quarter <= 4):
+        raise HTTPException(422, 'Período inválido. / Invalid period.')
+    cached = released(symbol).get((year, quarter))
+    if isinstance(cached, str) and cached.startswith('https://'):
+        return {'url': cached}
+    from release_pipeline import ReleaseError, fetch_release
+    from agents.search_client import SearchError
+    key = (symbol, year, quarter, 'release')
+    if _misses.get(key, 0) > time.monotonic():
+        raise HTTPException(404, 'Não encontramos o release oficial deste trimestre. / No official release of this quarter was found.')
+    if not claim_live_search(user, date.today()):
+        raise HTTPException(429, f'Você pode fazer até {LIVE_SEARCHES_PER_DAY} buscas novas por dia, uma de cada vez. Tente mais tarde. / You can run up to {LIVE_SEARCHES_PER_DAY} new searches a day, one at a time. Please try later.')
+    market = 'B3' if B3.fullmatch(symbol) else ''
+    search = asyncio.ensure_future(asyncio.to_thread(fetch_release, symbol, str(year), f'{quarter}T', connection=connection, market=market))
+    search.add_done_callback(lambda _: _busy.discard(user))
+    try:
+        document = await asyncio.wait_for(asyncio.shield(search), timeout=180.0)
+    except (asyncio.TimeoutError, TimeoutError):
+        raise HTTPException(504, 'A busca pelo release demorou muito. Tente novamente. / The release search took too long. Please try again.') from None
+    except (SearchError, ValueError):
+        raise HTTPException(502, 'A busca de releases está indisponível agora. / Release search is unavailable right now.') from None
+    except ReleaseError:
+        document = None
+    url = getattr(document, 'url', '') or ''
+    if not url.startswith('https://'):
+        if len(_misses) > 1000:
+            _misses.clear()
+        _misses[key] = time.monotonic() + MISS_SECONDS
+        raise HTTPException(404, 'Não encontramos o release oficial deste trimestre. / No official release of this quarter was found.')
+    return {'url': url}

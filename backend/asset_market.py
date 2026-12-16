@@ -8,6 +8,7 @@ import time
 
 import requests
 
+import cvm_fundamentals
 import market_data
 import portfolio
 from portfolio import B3
@@ -22,6 +23,7 @@ COMPARE_NAME = re.compile(r'[A-Z0-9][A-Z0-9.&-]{0,14}|S&P 500')
 _lock = threading.Lock()
 _cdi = {}
 _fundamentals = {}
+_brapi_empty = {}
 FUNDAMENTALS_SECONDS, CDI_SECONDS = 12 * 3600, 6 * 3600
 # shortcut: ROIC uses Brazil's 34% combined income tax rate on EBIT for every company; good enough for a trend line.
 TAX_RATE = 0.34
@@ -162,10 +164,22 @@ def quarters(symbol):
             return cached[1]
     rows = {}
     if B3.fullmatch(symbol):
-        for kind in ('income-statement', 'balance-sheet'):
+        with _lock:
+            denied = _brapi_empty.get(symbol, 0) > time.monotonic()
+        for kind in ('income-statement', 'balance-sheet') if not denied else ():
             for row in _statement(kind, symbol):
                 if str(row.get('type', 'quarterly')).lower() in ('quarterly', 'quarter'):
                     rows.setdefault(str(row['endDate'])[:10], {}).update(row)
+        if not rows:
+            # brapi's plan may not serve statements; CVM's open data has them, read in the background.
+            with _lock:
+                _brapi_empty[symbol] = time.monotonic() + 1800
+            found = cvm_fundamentals.rows_for(symbol)
+            if found is None:
+                return []
+            with _lock:
+                _fundamentals[symbol] = (time.monotonic() + (FUNDAMENTALS_SECONDS if found else 300), found)
+            return found
     joined = []
     for end, row in sorted(rows.items()):
         try:
@@ -256,7 +270,20 @@ def latest_multiples(symbol, price, shares):
     rows = quarters(symbol)
     if not rows:
         return {}
+    shares = shares or rows[-1].get('shares')
     return metrics_at(rows, len(rows) - 1, price, shares, _paid_before(portfolio.dividends(symbol), date.today()))
+
+
+def from_cvm(symbol):
+    """True when this issuer's statements came from CVM's open data rather than brapi."""
+    with _lock:
+        cached = _fundamentals.get(symbol)
+    return bool(cached and cached[1] and 'shares' in cached[1][-1])
+
+
+def pending(symbol):
+    """True while the statements behind the multiples are still being read."""
+    return bool(B3.fullmatch(symbol)) and cvm_fundamentals.pending(symbol)
 
 
 # Payouts per share and share counts don't come on one basis across splits, so these keep only today's value.
@@ -280,7 +307,7 @@ def multiples_history(symbol, metric, shares):
     for i, row in enumerate(rows):
         if row['end'] < start:
             continue
-        price, count = _on_day(series, row['end']), _shares_then(row) if traded_basis else shares
+        price, count = _on_day(series, row['end']), (row.get('shares') or _shares_then(row)) if traded_basis else (shares or row.get('shares'))
         # Ratios on the statements alone (margins, ROE, leverage) need no price or share count.
         value = metrics_at(rows, i, price, count, None).get(metric)
         if value is not None:

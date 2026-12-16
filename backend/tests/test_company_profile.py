@@ -1,0 +1,109 @@
+import asyncio
+
+import pytest
+from fastapi import HTTPException
+
+import asset_page
+import company_profile
+
+
+class Reply:
+    def __init__(self, body):
+        self.body = body
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self.body
+
+
+@pytest.fixture(autouse=True)
+def fresh(monkeypatch):
+    monkeypatch.setattr(company_profile, '_sectors', {})
+    monkeypatch.setattr(company_profile, '_profiles', {})
+
+
+def test_sectors_from_b3_classification_and_sec_codes():
+    assert company_profile.b3_sector('Financeiro / Intermediários Financeiros / Bancos') == 'financeiro'
+    assert company_profile.b3_sector('Consumo não Cíclico / Alimentos Processados / Carnes') == 'nao_ciclico'
+    assert company_profile.b3_sector('Consumo Cíclico / Comércio / Tecidos') == 'ciclico'
+    assert company_profile.b3_sector('Petróleo, Gás e Biocombustíveis / Petróleo') == 'petroleo'
+    assert company_profile.b3_sector('') is None
+    assert company_profile.sic_sector('7372') == 'tecnologia'
+    assert company_profile.sic_sector(3674) == 'tecnologia'
+    assert company_profile.sic_sector('2834') == 'saude'
+    assert company_profile.sic_sector('6022') == 'financeiro'
+    assert company_profile.sic_sector('3711') == 'ciclico'
+    assert company_profile.sic_sector(None) is None
+
+
+def test_wikipedia_takes_the_first_article_about_the_company(monkeypatch):
+    pages = {'query': {'pages': {
+        '1': {'index': 1, 'extract': 'Pine é uma árvore conífera do gênero Pinus, comum no hemisfério norte e muito usada na indústria madeireira.' * 2},
+        '2': {'index': 2, 'fullurl': 'https://pt.wikipedia.org/wiki/Banco_Pine',
+              'extract': 'O Banco Pine é um banco brasileiro fundado em 1997, com foco em crédito para empresas de grande porte. ' * 3}}}}
+    seen = {}
+    def fake_get(url, headers=None, timeout=None, params=None):
+        seen.update(params)
+        return Reply(pages)
+    monkeypatch.setattr(company_profile.requests, 'get', fake_get)
+    text, url = company_profile.wikipedia(['BANCO PINE S.A.'], 'pt')
+    assert url == 'https://pt.wikipedia.org/wiki/Banco_Pine' and text.startswith('O Banco Pine é um banco brasileiro')
+    assert seen['gsrsearch'] == 'BANCO PINE'
+
+
+def test_wikipedia_rejects_articles_about_something_else(monkeypatch):
+    pages = {'query': {'pages': {'1': {'index': 1, 'extract': 'Microsoft Flight Simulator é um jogo de simulação de voo lançado em 2020 para computadores.' * 2}}}}
+    monkeypatch.setattr(company_profile.requests, 'get', lambda *a, **k: Reply(pages))
+    assert company_profile.wikipedia(['MICROSOFT CORP'], 'pt') == (None, None)
+
+
+def test_profile_falls_back_to_b3_activity_and_caches(monkeypatch):
+    calls = []
+    def detail(symbol):
+        calls.append(symbol)
+        return {'name': 'PINE', 'classification': 'Financeiro / Intermediários Financeiros / Bancos', 'activity': 'Banco múltiplo.',
+                'sector': 'financeiro', 'industry': 'Bancos', 'website': 'www.pine.com'}
+    monkeypatch.setattr(company_profile, '_detail', detail)
+    monkeypatch.setattr(company_profile, 'wikipedia', lambda names, lang: (None, None))
+    found = company_profile.profile('PINE4', 'pt')
+    assert found['about'] == 'Banco múltiplo.' and found['source'] == {'name': 'B3', 'url': None}
+    assert found['sector'] == 'Financeiro' and found['website'] == 'https://www.pine.com'
+    assert company_profile.profile('PINE4', 'pt') == found and calls == ['PINE4']
+    assert company_profile.sectors(['PINE4', 'XYZW11'], 'en') == {'PINE4': {'key': 'financeiro', 'label': 'Financials'},
+                                                                  'XYZW11': {'key': 'financeiro', 'label': 'Financials'}}
+
+
+def test_funds_and_bdrs_without_b3_detail(monkeypatch):
+    monkeypatch.setattr(company_profile, '_b3_detail', lambda symbol: {})
+    assert company_profile._detail('HGLG11')['sector'] == 'fundos'
+    assert company_profile._detail('AAPL34')['sector'] == 'bdrs'
+
+
+def test_sector_route_checks_tickers():
+    with pytest.raises(HTTPException):
+        asyncio.run(asset_page.sectors(symbols='PETR4,../x', lang='pt', user='u'))
+
+
+def test_release_route_returns_the_cached_release_without_a_search(monkeypatch):
+    monkeypatch.setattr(asset_page, 'released', lambda symbol: {(2026, 3): 'https://ri.example.com/3T26.pdf'})
+    monkeypatch.setattr(asset_page, 'claim_live_search', lambda *a: pytest.fail('no search for a cached release'))
+    assert asyncio.run(asset_page.release('PINE4', 2026, 3, user='u')) == {'url': 'https://ri.example.com/3T26.pdf'}
+
+
+def test_release_route_remembers_a_miss(monkeypatch):
+    import release_pipeline
+    monkeypatch.setattr(asset_page, 'released', lambda symbol: {})
+    monkeypatch.setattr(asset_page, '_misses', {})
+    monkeypatch.setattr(asset_page, 'claim_live_search', lambda *a: True)
+    tries = []
+    def fetch(*a, **k):
+        tries.append(a)
+        raise release_pipeline.ReleaseError('not_found')
+    monkeypatch.setattr(release_pipeline, 'fetch_release', fetch)
+    for _ in range(2):
+        with pytest.raises(HTTPException) as caught:
+            asyncio.run(asset_page.release('PINE4', 2026, 1, user='u'))
+        assert caught.value.status_code == 404
+    assert len(tries) == 1

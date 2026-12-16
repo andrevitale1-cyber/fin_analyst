@@ -108,6 +108,14 @@ def _json(url, params, headers, preserve_plan_error=False):
         return {}
 
 def reaction_prompt(symbol, text, call=False):
+    event = publication_date(symbol, text, call)
+    if not event:
+        return ""
+    return _reaction_for(symbol, event)
+
+
+def publication_date(symbol, text, call=False):
+    """The day the release (or, for a call, the call) says it was published, as YYYY-MM-DD, or '' when it can't tell."""
     # Transcripts rarely restate the release date; the call date (same day or the next) anchors the window instead.
     call_words = r'|earnings call|conference call|teleconfer[eê]ncia|webcast|transcri' if call else ''
     def period_end(match):
@@ -161,6 +169,10 @@ def reaction_prompt(symbol, text, call=False):
     event = next(iter(candidates))
     if event > datetime.now(ZoneInfo('America/Sao_Paulo' if re.fullmatch(r'[A-Z]{4}\d{1,2}', symbol) else 'America/New_York')).date().isoformat():
         return ''
+    return event
+
+
+def _reaction_for(symbol, event):
     snapshot = earnings_prices(symbol, event)
     cutoff = completed_price_day(symbol)
     points = []
