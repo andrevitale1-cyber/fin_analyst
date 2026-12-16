@@ -178,7 +178,8 @@ def quarters(symbol):
             if found is None:
                 return []
             with _lock:
-                _fundamentals[symbol] = (time.monotonic() + (FUNDAMENTALS_SECONDS if found else 300), found)
+                # Kept no longer than the CVM read itself, which says how long its rows hold.
+                _fundamentals[symbol] = (time.monotonic() + 300, found)
             return found
     joined = []
     for end, row in sorted(rows.items()):
@@ -270,8 +271,39 @@ def latest_multiples(symbol, price, shares):
     rows = quarters(symbol)
     if not rows:
         return {}
-    shares = shares or rows[-1].get('shares')
     return metrics_at(rows, len(rows) - 1, price, shares, _paid_before(portfolio.dividends(symbol), date.today()))
+
+
+def class_basis(symbol, price, row):
+    """Shares counted in units of this ticker: each class (ON, PN) at its own price, over this ticker's price.
+
+    CVM gives one count per class, while the page quotes one ticker; a unit (SANB11) or the other class trades
+    at another price, so multiplying this ticker's price by every share would misstate the company's value."""
+    on, pn = row.get('sharesOn'), row.get('sharesPn')
+    if not price or (on is None and pn is None) or not B3.fullmatch(symbol):
+        return None
+    root, suffix = symbol[:4], int(re.search(r'\d+$', symbol).group())
+    def quote(candidates):
+        for code in candidates:
+            if code == symbol:
+                return price
+            value = market_data.number(market_data.market_snapshot(code, '1d', quote_only=True).get('price'))
+            if value:
+                return value
+        # A class with no quote of its own is valued at this ticker's price, except for a unit, which holds several shares.
+        return price if suffix != 11 else None
+    value = 0.0
+    if on:
+        p = quote([symbol] if suffix == 3 else [root + '3'])
+        if p is None:
+            return None
+        value += on * p
+    if pn:
+        p = quote([symbol] if suffix in (4, 5, 6) else [root + '4', root + '5', root + '6'])
+        if p is None:
+            return None
+        value += pn * p
+    return value / price if value else None
 
 
 def from_cvm(symbol):
@@ -301,13 +333,15 @@ def multiples_history(symbol, metric, shares):
         return []
     snapshot = market_data.market_snapshot(symbol, '5y')
     traded_basis = snapshot.get('source') == 'brapi'
+    # CVM counts go on this ticker's basis by the ratio of today's basis to today's count.
+    scale = shares / rows[-1]['shares'] if shares and rows[-1].get('shares') else 1
     series = [(_stamp(p['time']).date(), p.get('nominal') or p['close']) for p in snapshot.get('points', [])]
     start = date.today() - timedelta(days=5 * 366)
     points = []
     for i, row in enumerate(rows):
         if row['end'] < start:
             continue
-        price, count = _on_day(series, row['end']), (row.get('shares') or _shares_then(row)) if traded_basis else (shares or row.get('shares'))
+        price, count = _on_day(series, row['end']), (row['shares'] * scale if row.get('shares') else _shares_then(row)) if traded_basis else shares
         # Ratios on the statements alone (margins, ROE, leverage) need no price or share count.
         value = metrics_at(rows, i, price, count, None).get(metric)
         if value is not None:

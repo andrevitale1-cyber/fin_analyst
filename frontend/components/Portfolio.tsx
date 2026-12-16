@@ -121,23 +121,25 @@ function Donut({ slices }: { slices: { label: string; value: number; color: stri
 // Positions by sector: B3's economic sector for Brazilian shares, the SEC's industry for US ones.
 function SectorMix({ positions, authorized, en }: { positions: Position[]; authorized: (path: string, init?: RequestInit) => Promise<Response>; en: boolean }) {
   const symbols = positions.filter(p => p.value).map(p => p.symbol).sort().join(",");
-  const [sectors, setSectors] = useState<{ key: string; symbols: string; map: Record<string, { key: string; label: string }> } | null>(null);
+  const [sectors, setSectors] = useState<{ key: string; map: Record<string, { key: string; label: string }> | null } | null>(null);
   const lang = en ? "en" : "pt", key = `${lang}:${symbols}`;
   useEffect(() => {
     if (!symbols) return;
     let live = true;
+    // A failed request ends the wait too, so the card never stays on "loading".
     authorized(`/api/assets/sectors?symbols=${encodeURIComponent(symbols)}&lang=${lang}`).then(r => r.ok ? r.json() : null)
-      .then(body => { if (live && body) setSectors({ key, symbols, map: body }); }).catch(() => {});
+      .then(body => { if (live) setSectors({ key, map: body && typeof body === "object" ? body : null }); }).catch(() => { if (live) setSectors({ key, map: null }); });
     return () => { live = false; };
   }, [authorized, symbols, lang, key]);
   if (!symbols) return null;
-  const ready = sectors?.key === key ? sectors.map : null;
+  const settled = sectors?.key === key, ready = settled ? sectors.map : null;
   const totals = new Map<string, number>();
   if (ready) positions.forEach(p => { if (p.value) { const label = ready[p.symbol]?.label ?? (en ? "Other" : "Outros"); totals.set(label, (totals.get(label) ?? 0) + p.value); } });
   const slices = [...totals.entries()].sort((a, b) => b[1] - a[1]).map(([label, value], i) => ({ label, value, color: PALETTE[i % PALETTE.length] }));
   const total = slices.reduce((sum, sl) => sum + sl.value, 0);
   return <Card title={en ? "By sector" : "Por setor"}>
-    {!ready ? <p className="flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading sectors…" : "Carregando setores…"}</p>
+    {!settled ? <p className="flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading sectors…" : "Carregando setores…"}</p>
+      : !ready ? <p className="text-sm text-[#70707d]">{en ? "Could not load the sectors right now." : "Não foi possível carregar os setores agora."}</p>
       : <div className="grid items-center gap-6 sm:grid-cols-[auto_1fr]">
         <Donut slices={slices} />
         <ul className="space-y-3">{slices.map(sl => <li key={sl.label} className="flex items-center gap-3 text-sm"><span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 rounded" style={{ background: sl.color }} /><span className="min-w-0 flex-1">{sl.label}</span><span className="text-[#1e1e2a]"><Share value={total ? sl.value / total * 100 : null} /></span></li>)}</ul>

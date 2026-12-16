@@ -312,6 +312,7 @@ def multiples(symbol, price):
     """P/L, P/VP, EV/EBITDA, market value and 12m dividend yield; missing ones stay None."""
     found = provider_multiples(symbol)
     eps, shares = found.pop('eps', None), shares_of(found, price)
+    shares = shares or cvm_shares(symbol, price)
     if found['pe'] is None and price and eps and eps > 0:
         found['pe'] = price / eps
     # Dividend yield from the payouts the portfolio already reads, so its unit is never in doubt.
@@ -329,6 +330,12 @@ def multiples(symbol, price):
     if eps is not None:
         found['eps'] = eps
     return found
+
+
+def cvm_shares(symbol, price):
+    """This ticker's share basis from CVM's per-class counts, when the statements came from CVM."""
+    rows = asset_market.quarters(symbol) if B3.fullmatch(symbol) else []
+    return asset_market.class_basis(symbol, price, rows[-1]) if rows and 'sharesOn' in rows[-1] else None
 
 
 def shares_of(found, price):
@@ -404,7 +411,7 @@ async def price_history(symbol: str, range: str = '1y', compare: str = '', user:
 def metric_history(symbol, metric):
     found = provider_multiples(symbol)
     price = market_data.number(market_data.market_snapshot(symbol, '1d', quote_only=True).get('price'))
-    return {'metric': metric, 'points': asset_market.multiples_history(symbol, metric, shares_of(found, price))}
+    return {'metric': metric, 'points': asset_market.multiples_history(symbol, metric, shares_of(found, price) or cvm_shares(symbol, price))}
 
 
 def current_multiples(symbol):
@@ -431,7 +438,7 @@ async def multiples_history(symbol: str, metric: str, user: str = Depends(requir
 async def sectors(symbols: str = '', lang: str = 'pt', user: str = Depends(require_active_user)):
     """Sector of each ticker in the portfolio, for its sector chart."""
     wanted = list(dict.fromkeys(checked_symbol(s) for s in symbols.split(',') if s.strip()))
-    if len(wanted) > 60:
+    if len(wanted) > 200:
         raise HTTPException(400, 'Tickers demais. / Too many tickers.')
     return await asyncio.to_thread(company_profile.sectors, wanted, 'en' if lang == 'en' else 'pt')
 
@@ -528,8 +535,8 @@ async def release(symbol: str, year: int, quarter: int, user: str = Depends(requ
         raise HTTPException(404, 'Não encontramos o release oficial deste trimestre. / No official release of this quarter was found.')
     if not claim_live_search(user, date.today()):
         raise HTTPException(429, f'Você pode fazer até {LIVE_SEARCHES_PER_DAY} buscas novas por dia, uma de cada vez. Tente mais tarde. / You can run up to {LIVE_SEARCHES_PER_DAY} new searches a day, one at a time. Please try later.')
-    market = 'B3' if B3.fullmatch(symbol) else ''
-    search = asyncio.ensure_future(asyncio.to_thread(fetch_release, symbol, str(year), f'{quarter}T', connection=connection, market=market))
+    # No market hint: the pipeline resolves renamed tickers (JBSS3 to JBS) first, and the hint would then reject them.
+    search = asyncio.ensure_future(asyncio.to_thread(fetch_release, symbol, str(year), f'{quarter}T', connection=connection))
     search.add_done_callback(lambda _: _busy.discard(user))
     try:
         document = await asyncio.wait_for(asyncio.shield(search), timeout=180.0)
@@ -537,7 +544,9 @@ async def release(symbol: str, year: int, quarter: int, user: str = Depends(requ
         raise HTTPException(504, 'A busca pelo release demorou muito. Tente novamente. / The release search took too long. Please try again.') from None
     except (SearchError, ValueError):
         raise HTTPException(502, 'A busca de releases está indisponível agora. / Release search is unavailable right now.') from None
-    except ReleaseError:
+    except ReleaseError as exc:
+        if exc.code == 'search_unavailable':  # an outage, not a miss: let the next try search again
+            raise HTTPException(502, 'A busca de releases está indisponível agora. / Release search is unavailable right now.') from None
         document = None
     url = getattr(document, 'url', '') or ''
     if not url.startswith('https://'):

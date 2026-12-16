@@ -107,3 +107,20 @@ def test_release_route_remembers_a_miss(monkeypatch):
             asyncio.run(asset_page.release('PINE4', 2026, 1, user='u'))
         assert caught.value.status_code == 404
     assert len(tries) == 1
+
+
+def test_release_route_does_not_remember_a_search_outage(monkeypatch):
+    import release_pipeline
+    monkeypatch.setattr(asset_page, 'released', lambda symbol: {})
+    monkeypatch.setattr(asset_page, '_misses', {})
+    monkeypatch.setattr(asset_page, 'claim_live_search', lambda *a: True)
+    calls = []
+    def fetch(*a, **k):
+        calls.append(k)
+        raise release_pipeline.ReleaseError('search_unavailable')
+    monkeypatch.setattr(release_pipeline, 'fetch_release', fetch)
+    for _ in range(2):
+        with pytest.raises(HTTPException) as caught:
+            asyncio.run(asset_page.release('JBSS3', 2026, 1, user='u'))
+        assert caught.value.status_code == 502
+    assert len(calls) == 2 and 'market' not in calls[0]

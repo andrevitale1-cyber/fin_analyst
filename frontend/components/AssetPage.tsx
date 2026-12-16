@@ -355,7 +355,8 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onUpgrade, o
     if (!pending) return;
     let tries = 0, live = true;
     const timer = window.setInterval(() => {
-      if (++tries > 30) { window.clearInterval(timer); setAsset(a => a && { ...a, multiplesPending: false }); return; }
+      // About ten minutes: a read can wait behind another company's, and the server reads one at a time.
+      if (++tries > 100) { window.clearInterval(timer); setAsset(a => a && { ...a, multiplesPending: false }); return; }
       authorized(`/api/assets/${encodeURIComponent(symbol)}/multiples`).then(r => r.ok ? r.json() : null).then(body => {
         if (!live || !body) return;
         if (!body.pending) window.clearInterval(timer);

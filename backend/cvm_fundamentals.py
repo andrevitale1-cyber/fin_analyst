@@ -141,17 +141,22 @@ def _eps(row):
 
 
 def _shares(row):
-    def total(kind):
-        value = next((v for k, v in row.items() if k and re.fullmatch(rf'QT_ACAO_TOTAL_{kind}.*', k)), None)
-        if value in (None, ''):
-            parts = [v for k, v in row.items() if k and re.fullmatch(rf'QT_ACAO_(ORDIN|PREF)\w*_{kind}.*', k)]
-            value = sum(float(v) for v in parts if v not in (None, '')) if parts else None
+    """Shares outstanding (issued less treasury) of each class, ON and PN, and in all."""
+    def count(cls, kind):
+        value = next((v for k, v in row.items() if k and re.fullmatch(rf'QT_ACAO_{cls}\w*_{kind}\w*', k)), None)
         try:
             return float(value) if value not in (None, '') else None
         except ValueError:
             return None
-    issued, treasury = total('CAP'), total('TESOURO')
-    return issued - (treasury or 0) if issued and issued > (treasury or 0) else None
+    out = {}
+    for name, cls in (('on', 'ORDIN'), ('pn', 'PREF')):
+        issued, treasury = count(cls, 'CAP'), count(cls, 'TESOURO')
+        out[name] = max(issued - (treasury or 0), 0) if issued is not None else None
+    out['total'] = (out['on'] or 0) + (out['pn'] or 0)
+    if out['total'] > 0:
+        return out
+    issued, treasury = count('TOTAL', 'CAP'), count('TOTAL', 'TESOURO')
+    return {'on': None, 'pn': None, 'total': issued - (treasury or 0)} if issued and issued > (treasury or 0) else None
 
 
 def _quarterly(ytd):
@@ -180,26 +185,31 @@ def quarters(cvm_code, cnpj, today=None):
     digits = re.sub(r'\D', '', str(cnpj or ''))
     code = int(cvm_code) if str(cvm_code or '').strip().isdigit() else None
     if len(digits) != 14 and not code:
-        return []
-    ytd, stocks, shares = {}, {}, {}
+        return [], True
+    ytd, stocks, shares, complete = {}, {}, {}, True
     for year in (today.year - 1, today.year):
         for kind, opener in (('dfp', cvm_financials.archive), ('itr', cvm_itr._archive)):
             try:
                 with opener(year) as zipped:
                     _read(zipped, kind, year, digits, code, ytd, stocks, shares)
             except (requests.RequestException, ValueError, OSError, zipfile.BadZipFile, csv.Error) as exc:
-                logger.info('cvm_fundamentals kind=%s year=%s outcome=unavailable reason=%s', kind, year, type(exc).__name__)
+                # A year CVM hasn't published yet answers 404; anything else leaves the read incomplete.
+                status = getattr(getattr(exc, 'response', None), 'status_code', None)
+                complete = complete and status == 404
+                logger.info('cvm_fundamentals kind=%s year=%s outcome=unavailable reason=%s', kind, year, status or type(exc).__name__)
     flows = _quarterly(ytd)
     rows = []
     for end in sorted(set(flows) | set(stocks)):
         f, s = flows.get(end, {}), stocks.get(end, {})
-        count = shares.get(end)
+        classes = dict(shares.get(end) or {})
+        count = classes.get('total')
         net = f.get('netParent', f.get('netTotal'))
         # Some filers state the share count in thousands; the year-to-date EPS tells which.
         if count and f.get('_ytdEps') and f.get('_ytdNet'):
             implied = f['_ytdNet'] / f['_ytdEps']
             if implied > 0 and 500 < implied / count < 2000:
-                count *= 1000
+                classes = {k: v * 1000 if v else v for k, v in classes.items()}
+                count = classes['total']
         equity = s.get('equityTotal') - (s.get('minority') or 0) if s.get('equityTotal') is not None else None
         ebitda = f['ebit'] + f['da'] if f.get('ebit') is not None and f.get('da') is not None else None
         rows.append({'end': date.fromisoformat(end), 'revenue': f.get('revenue'), 'grossProfit': f.get('grossProfit'),
@@ -207,18 +217,18 @@ def quarters(cvm_code, cnpj, today=None):
                      'eps': net / count if net is not None and count else None,
                      'assets': s.get('assets'), 'equity': equity, 'currentAssets': s.get('currentAssets'),
                      'currentLiabilities': s.get('currentLiabilities'), 'cash': s.get('cash'), 'debt': s.get('debt'),
-                     'shares': count})
-    return rows
+                     'shares': count, 'sharesOn': classes.get('on'), 'sharesPn': classes.get('pn')})
+    return rows, complete
 
 
 def _load(symbol):
-    rows = []
+    rows, complete = [], False
     try:
         with _work:
             import release_pipeline
             identity = release_pipeline.issuer_identity(symbol)
             if identity.get('cvm') or identity.get('cnpj'):
-                rows = quarters(identity.get('cvm'), identity.get('cnpj'))
+                rows, complete = quarters(identity.get('cvm'), identity.get('cnpj'))
         logger.info('cvm_fundamentals issuer=%s outcome=%s quarters=%s', symbol, 'found' if rows else 'not_found', len(rows))
     except Exception:  # a background read must never take the page down
         logger.exception('cvm_fundamentals issuer=%s outcome=error', symbol)
@@ -226,7 +236,8 @@ def _load(symbol):
         with _lock:
             if len(_cache) > 500:
                 _cache.clear()
-            _cache[symbol] = (time.monotonic() + (READY_SECONDS if rows else MISS_SECONDS), rows)
+            # A read that missed an archive is kept briefly, so the next visit tries the archives again.
+            _cache[symbol] = (time.monotonic() + (READY_SECONDS if rows and complete else MISS_SECONDS), rows)
             _running.discard(symbol)
 
 

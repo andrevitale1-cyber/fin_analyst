@@ -28,7 +28,7 @@ def archive(kind, year, dre, bpa, bpp, shares, versions=((1,),)):
         z.writestr(f'{kind}_cia_aberta_composicao_capital_{year}.csv',
                    'CNPJ_CIA;DT_REFER;VERSAO;DENOM_CIA;QT_ACAO_ORDIN_CAP_INTEGR;QT_ACAO_PREF_CAP_INTEGR;QT_ACAO_TOTAL_CAP_INTEGR;'
                    'QT_ACAO_ORDIN_TESOURO;QT_ACAO_PREF_TESOURO;QT_ACAO_TOTAL_TESOURO\n'
-                   + '\n'.join(f'{CNPJ};{ref};1;BANCO PINE;0;0;{n};0;0;{t}' for ref, n, t in shares))
+                   + '\n'.join(f'{CNPJ};{ref};1;BANCO PINE;{n // 2};{n - n // 2};{n};0;{t};{t}' for ref, n, t in shares))
     buffer.seek(0)
     return zipfile.ZipFile(buffer)
 
@@ -77,11 +77,12 @@ def test_quarters_from_year_to_date_filings(archives):
     b26 = balance('2026-09-30', 10000, 1210)
     archives['itr'] = {2025: archive('itr', 2025, itr25, *balance('2025-09-30', 8000, 900), [('2025-09-30', 1000, 0)]),
                        2026: archive('itr', 2026, itr26, *b26, [('2026-09-30', 1100, 100)])}
-    rows = cvm_fundamentals.quarters(None, CNPJ, date(2026, 12, 16))
+    rows, complete = cvm_fundamentals.quarters(None, CNPJ, date(2026, 12, 16))
+    assert complete is False  # this year's DFP is missing for another reason than a 404
     by_end = {r['end'].isoformat(): r for r in rows}
     assert [by_end[e]['netIncome'] for e in ('2025-12-31', '2026-03-31', '2026-06-30', '2026-09-30')] == [100000, 110000, 120000, 130000]
     last = rows[-1]
-    assert last['end'] == date(2026, 9, 30) and last['shares'] == 1000 and last['equity'] == 1200000 and last['assets'] == 10000000
+    assert last['end'] == date(2026, 9, 30) and last['shares'] == 1000 and last['sharesOn'] == 550 and last['sharesPn'] == 450 and last['equity'] == 1200000 and last['assets'] == 10000000
     multiples = asset_market.metrics_at(rows, len(rows) - 1, 10.0, last['shares'], None)
     assert multiples['marketCap'] == 10000
     assert multiples['pe'] == pytest.approx(10000 / ((100 + 110 + 120 + 130) * 1000))
@@ -91,8 +92,8 @@ def test_quarters_from_year_to_date_filings(archives):
 def test_other_issuers_and_missing_archives(archives):
     archives['itr'] = {}
     archives['dfp'] = {}
-    assert cvm_fundamentals.quarters(None, CNPJ, date(2026, 12, 16)) == []
-    assert cvm_fundamentals.quarters(None, '', date(2026, 12, 16)) == []
+    assert cvm_fundamentals.quarters(None, CNPJ, date(2026, 12, 16)) == ([], False)
+    assert cvm_fundamentals.quarters(None, '', date(2026, 12, 16)) == ([], True)
 
 
 def test_page_falls_back_to_cvm_while_brapi_serves_no_statements(monkeypatch):
@@ -107,3 +108,29 @@ def test_page_falls_back_to_cvm_while_brapi_serves_no_statements(monkeypatch):
     assert asset_market.quarters('PINE4') == state['rows']
     asset_market._fundamentals.clear()
     asset_market._brapi_empty.clear()
+
+
+def test_a_missing_year_is_not_an_incomplete_read(archives):
+    import requests
+    response = requests.Response()
+    response.status_code = 404
+    def missing(year):
+        raise requests.HTTPError(response=response)
+    import cvm_financials
+    from agents import cvm_itr
+    archives.clear()
+    cvm_itr._archive, cvm_financials.archive = missing, missing
+    assert cvm_fundamentals.quarters(None, CNPJ, date(2026, 12, 16)) == ([], True)
+
+
+def test_market_value_prices_each_share_class(monkeypatch):
+    quotes = {'SANB3': 14.0, 'SANB4': 15.0}
+    monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda code, period, quote_only=False: {'price': quotes.get(code)})
+    row = {'sharesOn': 100, 'sharesPn': 50, 'shares': 150}
+    # A unit is valued through its classes: 100 x 14 + 50 x 15 = 2150, over the unit's 29.0.
+    assert asset_market.class_basis('SANB11', 29.0, row) == pytest.approx(2150 / 29.0)
+    # The PN ticker uses its own price and the ON one's quote.
+    assert asset_market.class_basis('SANB4', 15.0, row) == pytest.approx((100 * 14 + 50 * 15) / 15.0)
+    quotes.clear()
+    assert asset_market.class_basis('SANB11', 29.0, row) is None  # no class quote: no value for a unit
+    assert asset_market.class_basis('SANB4', 15.0, row) == pytest.approx(150)  # the other class at this price
