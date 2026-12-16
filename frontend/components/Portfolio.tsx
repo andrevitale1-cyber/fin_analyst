@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { useLocale } from "next-intl";
+import AssetPage from "./AssetPage";
 import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Bell, Building2, CalendarClock, ChevronRight, Coins, Columns3, FileText, Globe, Layers, LayoutGrid, Loader2, PieChart, Plus, Repeat, Split, X } from "lucide-react";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api-finanalyzer.onrender.com";
@@ -21,7 +22,7 @@ const DEFAULT_COLUMNS: Column[] = ["qty", "avg", "price", "vsAvg", "weight", "30
 const COLUMNS_KEY = "finanalyser.portfolio.columns";
 
 // API errors come as "pt / en"; show the reader's half.
-const message = (detail: unknown, en: boolean, fallback: string) => typeof detail === "string" ? (detail.split(" / ")[en ? 1 : 0] || detail) : fallback;
+export const message = (detail: unknown, en: boolean, fallback: string) => typeof detail === "string" ? (detail.split(" / ")[en ? 1 : 0] || detail) : fallback;
 const today = () => new Date().toLocaleDateString("en-CA");
 const blank = (status: Trade["status"]): Draft => ({ symbol: "", side: "buy", status, quantity: "", price: "", trade_date: today(), note: "" });
 const currencyOf = (symbol: string) => /^[A-Z]{4}\d{1,2}$/.test(symbol) ? "BRL" : "USD";
@@ -34,7 +35,7 @@ const CLASSES: Record<AssetClass, { pt: string; en: string; color: string; icon:
 const PALETTE = ["#5266eb", "#2bb3a3", "#f2b441", "#e0628a", "#8b5cf6", "#4aa3df", "#9aa0b4"];
 
 // Mercury-style amount: whole part at full size, cents raised and smaller.
-function Money({ value, currency = "BRL", signed = false, compact = false, className = "" }: { value: number | null | undefined; currency?: string; signed?: boolean; compact?: boolean; className?: string }) {
+export function Money({ value, currency = "BRL", signed = false, compact = false, className = "" }: { value: number | null | undefined; currency?: string; signed?: boolean; compact?: boolean; className?: string }) {
   const locale = useLocale();
   if (value == null || !Number.isFinite(value)) return <span className={className}>—</span>;
   const format = new Intl.NumberFormat(locale === "en" ? "en-US" : "pt-BR", { style: "currency", currency, signDisplay: signed ? "exceptZero" : "auto", ...(compact ? { notation: "compact", maximumFractionDigits: 1 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 }) });
@@ -44,7 +45,7 @@ function Money({ value, currency = "BRL", signed = false, compact = false, class
   return <span className={`tabular-nums ${className}`}>{text.slice(0, cut)}<span className="ml-px align-super text-[0.6em]">{text.slice(cut)}</span></span>;
 }
 
-function Percent({ value, digits = 2, className = "" }: { value: number | null | undefined; digits?: number; className?: string }) {
+export function Percent({ value, digits = 2, className = "" }: { value: number | null | undefined; digits?: number; className?: string }) {
   const locale = useLocale();
   if (value == null || !Number.isFinite(value)) return <span className={className}>—</span>;
   return <span className={`tabular-nums ${className}`}>{new Intl.NumberFormat(locale === "en" ? "en-US" : "pt-BR", { maximumFractionDigits: digits, minimumFractionDigits: digits, signDisplay: "exceptZero" }).format(value)}%</span>;
@@ -55,16 +56,16 @@ function Trend({ value, children }: { value: number | null | undefined; children
   return <span className={`inline-flex items-center gap-1 ${value == null ? "text-[#70707d]" : up ? "text-[#188a5a]" : "text-[#d03f3f]"}`}>{value != null && <Icon size={16} aria-hidden="true" />}{children}</span>;
 }
 
-function Pill({ value }: { value: number | null | undefined }) {
+export function Pill({ value }: { value: number | null | undefined }) {
   const up = (value ?? 0) >= 0, Icon = up ? ArrowUpRight : ArrowDownRight;
   return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-sm ${value == null ? "bg-[#f0f0f3] text-[#70707d]" : up ? "bg-[#e4f5ec] text-[#167a50]" : "bg-[#fbe9e9] text-[#b83535]"}`}><Percent value={value} />{value != null && <Icon size={14} aria-hidden="true" />}</span>;
 }
 
-function Avatar({ symbol }: { symbol: string }) {
-  return <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#e5eff0] text-[10px] font-semibold uppercase tracking-wide text-[#4d6a6e]">{symbol.replace(/[^A-Z]/g, "").slice(0, 2)}</span>;
+export function Avatar({ symbol, large = false }: { symbol: string; large?: boolean }) {
+  return <span aria-hidden="true" className={`flex shrink-0 items-center justify-center rounded-full bg-[#e5eff0] font-semibold uppercase tracking-wide text-[#4d6a6e] ${large ? "h-9 w-9 text-xs" : "h-7 w-7 text-[10px]"}`}>{symbol.replace(/[^A-Z]/g, "").slice(0, 2)}</span>;
 }
 
-function Card({ title, action, children, className = "" }: { title: React.ReactNode; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
+export function Card({ title, action, children, className = "" }: { title: React.ReactNode; action?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return <section className={`rounded-xl border border-[#e6e6eb] bg-white p-5 sm:p-6 ${className}`}><div className="mb-3 flex min-h-8 items-center justify-between gap-3"><h3 className="text-[15px] text-[#1e1e2a]">{title}</h3>{action}</div>{children}</section>;
 }
 
@@ -94,7 +95,7 @@ function Donut({ slices }: { slices: { label: string; value: number; color: stri
   </svg>;
 }
 
-export default function Portfolio() {
+export default function Portfolio({ onOpenAnalysis, onUpgrade, onUsageChange }: { onOpenAnalysis?: (id: number) => void; onUpgrade?: () => void; onUsageChange?: () => void } = {}) {
   const locale = useLocale(), en = locale === "en";
   const { getToken } = useAuth();
   const [data, setData] = useState<Data | null>(null);
@@ -106,7 +107,7 @@ export default function Portfolio() {
   useEffect(() => { try { const saved = JSON.parse(localStorage.getItem(COLUMNS_KEY) || "null"); if (Array.isArray(saved)) setColumns(COLUMNS.filter(c => saved.includes(c))); } catch { /* keep defaults */ } }, []);
   const toggleColumn = (column: Column) => setColumns(current => { const next = COLUMNS.filter(c => c === column ? !current.includes(c) : current.includes(c)); try { localStorage.setItem(COLUMNS_KEY, JSON.stringify(next)); } catch { /* not saved */ } return next; });
   const [draft, setDraft] = useState<Draft | null>(null), [saving, setSaving] = useState(false), [formError, setFormError] = useState("");
-  const [confirming, setConfirming] = useState<number | null>(null);
+  const [confirming, setConfirming] = useState<number | null>(null), [asset, setAsset] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null), carousel = useRef<HTMLDivElement>(null);
   const date = (value: string) => new Intl.DateTimeFormat(en ? "en-US" : "pt-BR", { timeZone: "UTC", day: "2-digit", month: "short", year: "numeric" }).format(new Date(value + "T00:00:00Z"));
   const monthLabel = (value: string) => `${value.slice(5, 7)}/${value.slice(2, 4)}`;
@@ -237,6 +238,8 @@ export default function Portfolio() {
   };
   const shownPositions = (data?.positions ?? []).filter(p => !classFilter || p.assetClass === classFilter);
 
+  if (asset) return <AssetPage symbol={asset} onBack={() => { setAsset(null); load(); }} onOpenAnalysis={onOpenAnalysis} onUpgrade={onUpgrade} onUsageChange={onUsageChange} />;
+
   return <div className="-mx-4 -mb-4 min-h-full bg-white p-4 text-[#1e1e2a] md:-m-8 md:p-8">
     <div className="mx-auto max-w-[934px] pb-20">
       <h1 className="text-[28px] font-normal tracking-tight sm:text-[32px]">{en ? "Portfolio" : "Carteira"}</h1>
@@ -340,7 +343,7 @@ export default function Portfolio() {
             <caption className="sr-only">{en ? "Holdings" : "Ativos da carteira"}</caption>
             <thead><tr><th className={`${th} sticky left-0 z-10 bg-white pl-4 md:pl-3`}>Ticker</th>{columns.map(c => <th key={c} className={`${th} whitespace-nowrap text-right`}>{columnLabel[c]}</th>)}</tr></thead>
             <tbody>{shownPositions.map(p => <tr key={p.symbol} className="group">
-              <td className={`${td} sticky left-0 z-10 bg-white pl-4 group-hover:bg-[#fafafb] md:pl-3`}><span className="flex items-center gap-2"><Avatar symbol={p.symbol} />{p.symbol}</span></td>
+              <td className={`${td} sticky left-0 z-10 bg-white pl-4 group-hover:bg-[#fafafb] md:pl-3`}><button type="button" onClick={() => setAsset(p.symbol)} className="flex items-center gap-2 text-[#1e1e2a] hover:text-[#5266eb] hover:underline"><Avatar symbol={p.symbol} />{p.symbol}</button></td>
               {columns.map(c => <td key={c} className={`${td} whitespace-nowrap text-right group-hover:bg-[#fafafb]`}>{cell(p, c)}</td>)}
             </tr>)}</tbody>
           </table></div>

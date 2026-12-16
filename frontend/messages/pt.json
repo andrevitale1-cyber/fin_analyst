@@ -48,6 +48,7 @@
       "retryAccess": "Tentar novamente"
     },
     "nav": {
+      "home": "Início",
       "newAnalysis": "Nova Análise",
       "aggregatedTable": "Tabela Agregada",
       "comparison": "Comparar Empresas",

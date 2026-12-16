@@ -93,9 +93,9 @@ class OpenAIClient:
             raise OpenAIError("A IA retornou uma resposta vazia ou inválida.")
         return text
 
-    def chat_text(self, prompt, system=""):
+    def chat_text(self, prompt, system="", *, max_tokens=1000, timeout=None):
         with self._client() as client:
-            return self._chat(client, prompt, system, max_tokens=1000)
+            return self._chat(client, prompt, system, max_tokens=max_tokens, timeout=timeout)
 
     def translate_analysis(self, text, locale):
         language = "Brazilian Portuguese" if locale == "pt" else "English"
