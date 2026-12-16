@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from psycopg2 import Error as DatabaseError
 
 from account_limits import require_active_user
+import asset_market
 import market_data
 from openai_client import OpenAIClient, OpenAIError
 import portfolio
@@ -279,14 +280,25 @@ def released(symbol):
 def multiples(symbol, price):
     """P/L, P/VP, EV/EBITDA, market value and 12m dividend yield; missing ones stay None."""
     found = provider_multiples(symbol)
-    eps = found.pop('eps', None)
+    eps, shares = found.pop('eps', None), shares_of(found, price)
     if found['pe'] is None and price and eps and eps > 0:
         found['pe'] = price / eps
     # Dividend yield from the payouts the portfolio already reads, so its unit is never in doubt.
     year_ago = date.today() - timedelta(days=365)
     paid = sum(amount for day, amount in portfolio.dividends(symbol) if day > year_ago)
     found['dividendYield'] = paid / price * 100 if price and paid else None
+    # The rest come from the latest quarterly statements at today's price; the provider's own figures win where both exist.
+    for key, value in asset_market.latest_multiples(symbol, price, shares).items():
+        if found.get(key) is None:
+            found[key] = value
+    if eps is not None:
+        found['eps'] = eps
     return found
+
+
+def shares_of(found, price):
+    shares = found.pop('shares', None)
+    return shares or (found['marketCap'] / price if found.get('marketCap') and price else None)
 
 
 def provider_multiples(symbol):
@@ -305,16 +317,18 @@ def provider_multiples(symbol):
         # brapi mirrors Yahoo's key statistics; P/L comes from EPS when the ratio itself is absent.
         found = {'pe': n(row.get('trailingPE') or row.get('priceEarnings')), 'eps': n(row.get('trailingEps')),
                  'pb': n(row.get('priceToBook')), 'evEbitda': n(row.get('enterpriseToEbitda')), 'marketCap': n(row.get('marketCap')),
-                 'source': 'brapi'}
+                 'shares': n(row.get('sharesOutstanding')), 'source': 'brapi'}
     else:
         token = os.getenv('TWELVE_DATA_API_KEY', '').strip()
         body = market_data._json('https://api.twelvedata.com/statistics', {'symbol': symbol},
                                  {'Authorization': f'apikey {token}'}) if token else {}
         if (body.get('meta') or {}).get('symbol', symbol).upper() != symbol:
             body = {}
-        row = (body.get('statistics') or {}).get('valuations_metrics') or {}
+        stats = body.get('statistics') or {}
+        row = stats.get('valuations_metrics') or {}
         found = {'pe': n(row.get('trailing_pe')), 'pb': n(row.get('price_to_book_mrq')), 'evEbitda': n(row.get('enterprise_to_ebitda')),
-                 'marketCap': n(row.get('market_capitalization')), 'source': 'Twelve Data'}
+                 'marketCap': n(row.get('market_capitalization')),
+                 'shares': n((stats.get('stock_statistics') or {}).get('shares_outstanding')), 'source': 'Twelve Data'}
     if len(_multiples) > 1000:
         _multiples.clear()
     _multiples[symbol] = (time.monotonic() + (6 * 3600 if body else 120), found)
@@ -337,6 +351,33 @@ def build(user, symbol, today=None):
                       'releaseUrl': cache.get((y, q)), 'results': saved.get((y, q, 'results')), 'call': saved.get((y, q, 'call'))}
                      for y, q in periods],
     }
+
+
+MULTIPLES = frozenset(('marketCap', 'pe', 'pb', 'evEbitda', 'evEbit', 'pEbit', 'pAssets', 'psr', 'eps', 'bvps', 'dividendYield', 'payout',
+                       'roe', 'roic', 'roa', 'grossMargin', 'ebitdaMargin', 'netMargin', 'netDebtEbitda', 'netDebtEquity',
+                       'currentRatio', 'cagrRevenue5y', 'cagrProfit5y'))
+
+
+@router.get('/{symbol}/history')
+async def price_history(symbol: str, range: str = '1y', compare: str = '', user: str = Depends(require_active_user)):
+    symbol = checked_symbol(symbol)
+    if range not in asset_market.RANGES or len(compare) > 120:
+        raise HTTPException(400, 'Período inválido. / Invalid period.')
+    return await asyncio.to_thread(asset_market.history, symbol, range, compare)
+
+
+def metric_history(symbol, metric):
+    found = provider_multiples(symbol)
+    price = market_data.number(market_data.market_snapshot(symbol, '1d', quote_only=True).get('price'))
+    return {'metric': metric, 'points': asset_market.multiples_history(symbol, metric, shares_of(found, price))}
+
+
+@router.get('/{symbol}/multiples-history')
+async def multiples_history(symbol: str, metric: str, user: str = Depends(require_active_user)):
+    symbol = checked_symbol(symbol)
+    if metric not in MULTIPLES:
+        raise HTTPException(400, 'Múltiplo inválido. / Invalid multiple.')
+    return await asyncio.to_thread(metric_history, symbol, metric)
 
 
 @router.get('/{symbol}')

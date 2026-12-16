@@ -61,8 +61,8 @@ export function Pill({ value }: { value: number | null | undefined }) {
   return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-sm ${value == null ? "bg-[#f0f0f3] text-[#70707d]" : up ? "bg-[#e4f5ec] text-[#167a50]" : "bg-[#fbe9e9] text-[#b83535]"}`}><Percent value={value} />{value != null && <Icon size={14} aria-hidden="true" />}</span>;
 }
 
-export function Avatar({ symbol }: { symbol: string }) {
-  return <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#e5eff0] text-[10px] font-semibold uppercase tracking-wide text-[#4d6a6e]">{symbol.replace(/[^A-Z]/g, "").slice(0, 2)}</span>;
+export function Avatar({ symbol, large = false }: { symbol: string; large?: boolean }) {
+  return <span aria-hidden="true" className={`flex shrink-0 items-center justify-center rounded-full bg-[#e5eff0] font-semibold uppercase tracking-wide text-[#4d6a6e] ${large ? "h-9 w-9 text-xs" : "h-7 w-7 text-[10px]"}`}>{symbol.replace(/[^A-Z]/g, "").slice(0, 2)}</span>;
 }
 
 export function Card({ title, action, children, className = "" }: { title: React.ReactNode; action?: React.ReactNode; children: React.ReactNode; className?: string }) {

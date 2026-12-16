@@ -5,6 +5,7 @@ import { useAuth, useUser, UserButton } from "@clerk/nextjs";
 import { useTranslations, useLocale } from "next-intl";
 import { formatPeriod } from "../../../lib/analysisText";
 import DashboardSidebar from "../../../components/DashboardSidebar";
+import Home from "../../../components/Home";
 import ReportFeedback from "../../../components/ReportFeedback";
 import LanguageSwitcher from "../../../components/LanguageSwitcher";
 import QuarterlyUpdateNotice from "../../../components/QuarterlyUpdateNotice";
@@ -111,7 +112,7 @@ export default function FinancialDashboard() {
   accountRef.current = user?.id;
   useEffect(() => { setPendingDelete(null); setDeletingHistory(false); setDeleteHistoryError(""); }, [user?.id]);
 
-  const [currentView, setCurrentView] = useState<'dashboard' | 'history' | 'result' | 'table' | 'comparison' | 'portfolio'>('dashboard');
+  const [currentView, setCurrentView] = useState<'home' | 'dashboard' | 'history' | 'result' | 'table' | 'comparison' | 'portfolio'>('dashboard');
   const [openingAnalysis, setOpeningAnalysis] = useState(true);
   const [openAnalysisError, setOpenAnalysisError] = useState(false);
   const analysisRequest = useRef<AbortController | null>(null);
@@ -207,7 +208,7 @@ export default function FinancialDashboard() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const view = params.get("view");
-    if (view === "history" || view === "table" || view === "comparison" || view === "portfolio") setCurrentView(view);
+    if (view === "home" || view === "history" || view === "table" || view === "comparison" || view === "portfolio") setCurrentView(view);
     const company = params.get("company")?.trim() || "";
     const known = QUICK_COMPANIES.find(item => item.ticker === company.toUpperCase());
     if (known) chooseCompany(known);
@@ -347,7 +348,7 @@ export default function FinancialDashboard() {
     }
   };
 
-  const handleNavClick = (view: 'dashboard' | 'history' | 'table' | 'comparison' | 'portfolio') => {
+  const handleNavClick = (view: 'home' | 'dashboard' | 'history' | 'table' | 'comparison' | 'portfolio') => {
     analysisRequest.current?.abort(); setOpeningAnalysis(false); setOpenAnalysisError(false);
     setIsSidebarOpen(false);
     window.history.replaceState(null, '', `/${locale}/dashboard${view === 'dashboard' ? '' : `?view=${view}`}`);
@@ -556,12 +557,12 @@ export default function FinancialDashboard() {
         setOpeningAnalysis(false); setOpenAnalysisError(false); setIsSidebarOpen(false);
       }} onNavigate={view => view === "reports" ? router.push(`/${locale}/dashboard/reports`) : handleNavClick(view)}>
         {!isSidebarCollapsed && accessStatus === 'active' && (
-          <div className="mt-auto mb-6 px-2">
-            <div className="rounded-xl border border-white/10 bg-white/[0.04] p-4">
-              <div className="flex items-center justify-between gap-2"><p className="text-xs font-semibold uppercase tracking-wider text-white/60">{locale === 'en' ? 'Your plan' : 'Seu plano'}</p><span className="rounded-full bg-white/10 px-2 py-1 text-[10px] font-bold text-white">{isPremium ? 'PREMIUM' : locale === 'en' ? 'FREE' : 'GRÁTIS'}</span></div>
-              <div className="mt-4 flex items-end justify-between gap-2"><div><p className="text-sm font-semibold text-white">{locale === 'en' ? 'Analyses remaining' : 'Análises restantes'}</p><p className="mt-1 text-xs leading-4 text-slate-400">{locale === 'en' ? (isPremium ? 'Results, calls and duels' : 'Quarterly results and calls') : (isPremium ? 'Resultados, calls e duelos' : 'Resultados trimestrais e calls')}</p></div><span className="whitespace-nowrap text-lg font-bold text-white">{unlimitedAnalyses ? (locale === 'en' ? 'Unlimited' : 'Ilimitadas') : <>{dailyRemaining.analysis ?? '—'}<span className="text-xs font-normal text-slate-400"> / {isPremium ? 50 : 10}</span></>}</span></div>
-              <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-4 text-slate-400">{unlimitedAnalyses ? (locale === 'en' ? 'Unlimited analyses enabled for your account.' : 'Análises ilimitadas liberadas para sua conta.') : isPremium ? (locale === 'en' ? '50 analyses per calendar month.' : '50 análises por mês calendário.') : (locale === 'en' ? '10 analyses in total, with no expiry date. No automatic reset.' : '10 análises no total, sem prazo de validade. Sem renovação automática.')}</p>
-              {!isPremium && <button onClick={() => setShowUpgradeModal(true)} className="mt-4 flex w-full items-center justify-center gap-2 rounded-md bg-[#1a1aff] px-3 py-2.5 text-xs font-bold text-white transition hover:bg-[#4032ff]"><Sparkles size={14} />{t("sidebar.goPremium")}</button>}
+          <div className="mt-auto mb-4 px-2">
+            <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2"><p className="text-[10px] font-semibold uppercase tracking-wider text-white/60">{locale === 'en' ? 'Your plan' : 'Seu plano'}</p><span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-bold text-white">{isPremium ? 'PREMIUM' : locale === 'en' ? 'FREE' : 'GRÁTIS'}</span></div>
+              <div className="mt-2 flex items-end justify-between gap-2"><div><p className="text-[13px] font-semibold text-white">{locale === 'en' ? 'Analyses remaining' : 'Análises restantes'}</p><p className="mt-0.5 text-[11px] leading-4 text-slate-400">{locale === 'en' ? (isPremium ? 'Results, calls and duels' : 'Quarterly results and calls') : (isPremium ? 'Resultados, calls e duelos' : 'Resultados trimestrais e calls')}</p></div><span className="whitespace-nowrap text-base font-bold text-white">{unlimitedAnalyses ? (locale === 'en' ? 'Unlimited' : 'Ilimitadas') : <>{dailyRemaining.analysis ?? '—'}<span className="text-xs font-normal text-slate-400"> / {isPremium ? 50 : 10}</span></>}</span></div>
+              <p className="mt-2 border-t border-white/10 pt-2 text-[11px] leading-4 text-slate-400">{unlimitedAnalyses ? (locale === 'en' ? 'Unlimited analyses enabled for your account.' : 'Análises ilimitadas liberadas para sua conta.') : isPremium ? (locale === 'en' ? '50 analyses per calendar month.' : '50 análises por mês calendário.') : (locale === 'en' ? '10 analyses in total, with no expiry date. No automatic reset.' : '10 análises no total, sem prazo de validade. Sem renovação automática.')}</p>
+              {!isPremium && <button onClick={() => setShowUpgradeModal(true)} className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-md bg-[#1a1aff] px-3 py-2 text-[11px] font-bold text-white transition hover:bg-[#4032ff]"><Sparkles size={13} />{t("sidebar.goPremium")}</button>}
             </div>
           </div>
         )}
@@ -577,6 +578,7 @@ export default function FinancialDashboard() {
         </div>
         {currentView === 'dashboard' && <QuarterlyUpdateNotice locale={locale} />}
 
+        {currentView === 'home' && <Home key={`${user?.id}:${locale}`} onOpenAnalysis={id => void openComparedAnalysis(id)} onUpgrade={() => setShowUpgradeModal(true)} onUsageChange={() => setAccessRetry(value => value + 1)} />}
         {currentView === 'portfolio' && <Portfolio key={`${user?.id}:${locale}`} onOpenAnalysis={id => void openComparedAnalysis(id)} onUpgrade={() => setShowUpgradeModal(true)} onUsageChange={() => setAccessRetry(value => value + 1)} />}
         {currentView === 'comparison' && <CompanyComparison key={`${user?.id}:${locale}`} premium={isPremium} unlimited={unlimitedAnalyses} onUpgrade={() => setShowUpgradeModal(true)} onOpenAnalysis={id => void openComparedAnalysis(id)} onUsageChange={() => setAccessRetry(value => value+1)} />}
         {currentView === 'table' && (
