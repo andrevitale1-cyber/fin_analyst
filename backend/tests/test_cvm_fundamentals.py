@@ -238,6 +238,9 @@ def test_table_shows_da_as_a_cost_and_net_debt_over_ebitda():
     # a quarter without four quarters behind it gets no yearly ratio
     assert asset_market._table_row(row, flows, None, None, None, None, quarterly=True)['netDebtEbitda'] is None
     assert asset_market._table_row(row, flows | {'sbc': 7.0}, None)['sbc'] == 7.0  # for the cash flows less SBC
+    line = asset_market._table_row({**row, 'shares': 50.0}, flows | {'capex': 30.0, 'buyback': 4.0}, None)
+    assert line['capex'] == -30.0 and line['buyback'] == 4.0  # capex shown as the outflow it is
+    assert line['netDebt'] == 200.0 and line['eps'] == 1.0
 
 
 def test_five_year_dividend_yield_from_the_fiscal_years():

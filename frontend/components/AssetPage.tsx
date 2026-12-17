@@ -31,7 +31,7 @@ type Asset = {
 };
 type Profile = { name: string | null; sector: string | null; industry: string | null; website: string | null; about: string | null; source: { name: string; url: string | null } | null;
   founded?: number | null; headquarters?: string | null; employees?: number | null; ceo?: string | null; segment?: string | null; registrar?: string | null; country?: string | null; aboutPending?: boolean };
-type StatementRow = { end: string; ttm?: boolean } & Partial<Record<"revenue" | "ebitda" | "ebitdaMargin" | "da" | "ebit" | "financialResult" | "taxes" | "discontinued" | "netIncome" | "netMargin" | "equity" | "roe" | "cash" | "debt" | "debtWithLeases" | "netDebtEbitda" | "operatingCash" | "freeCash" | "sbc" | "dividends" | "payout" | "dy", number | null>>;
+type StatementRow = { end: string; ttm?: boolean } & Partial<Record<"revenue" | "ebitda" | "ebitdaMargin" | "da" | "ebit" | "financialResult" | "taxes" | "discontinued" | "netIncome" | "netMargin" | "equity" | "roe" | "cash" | "debt" | "debtWithLeases" | "netDebtEbitda" | "operatingCash" | "freeCash" | "sbc" | "operatingCashLessSbc" | "freeCashLessSbc" | "capex" | "buyback" | "netDebt" | "eps" | "dividends" | "payout" | "dy", number | null>>;
 type NewAnalysis = (company: { name: string; ticker: string; market: string }) => void;
 type Job = { key: string; kind: "results" | "call" | "transcript" | "release" };
 type Authorized = (path: string, init?: RequestInit) => Promise<Response>;
@@ -631,14 +631,16 @@ const COLUMNS: [keyof StatementRow, string, string, "m" | "pct" | "x", keyof typ
   ["revenue", "Receita líq.", "Net revenue", "m", "result"], ["ebitda", "EBITDA", "EBITDA", "m", "result"], ["ebitdaMargin", "Mrg. EBITDA", "EBITDA mrg.", "pct", "result"],
   ["da", "D&A", "D&A", "m", "cash"], ["ebit", "EBIT", "EBIT", "m", "result"], ["financialResult", "Res. fin.", "Fin. result", "m", "result"],
   ["taxes", "Impostos", "Taxes", "m", "result"], ["discontinued", "Op. desc.", "Discont. ops", "m", "result"], ["netIncome", "Lucro líq.", "Net income", "m", "result"],
-  ["netMargin", "Mrg. líq.", "Net mrg.", "pct", "result"], ["equity", "Patrimônio", "Equity", "m", "balance"], ["roe", "ROE", "ROE", "pct", "balance"],
+  ["netMargin", "Mrg. líq.", "Net mrg.", "pct", "result"], ["eps", "LPA", "EPS", "x", "result"], ["equity", "Patrimônio", "Equity", "m", "balance"], ["roe", "ROE", "ROE", "pct", "balance"],
   ["cash", "Caixa & inv.", "Cash & inv.", "m", "balance"], ["debt", "Dívida", "Debt", "m", "balance"], ["debtWithLeases", "Dívida c/ leasing", "Debt incl. leases", "m", "balance"],
-  ["netDebtEbitda", "DL/EBITDA", "ND/EBITDA", "x", "balance"], ["operatingCash", "FCO", "OCF", "m", "cash"], ["freeCash", "FCL", "FCF", "m", "cash"],
-  ["dividends", "Proventos", "Dividends", "m", "payout"], ["payout", "Payout", "Payout", "pct", "payout"], ["dy", "DY", "DY", "pct", "payout"],
+  ["netDebt", "Dív. líq.", "Net debt", "m", "balance"], ["netDebtEbitda", "DL/EBITDA", "ND/EBITDA", "x", "balance"],
+  ["operatingCash", "FCO", "OCF", "m", "cash"], ["operatingCashLessSbc", "FCO aj.", "OCF ex-SBC", "m", "cash"], ["capex", "Capex", "Capex", "m", "cash"],
+  ["freeCash", "FCL", "FCF", "m", "cash"], ["freeCashLessSbc", "FCL aj.", "FCF ex-SBC", "m", "cash"],
+  ["buyback", "Recompra", "Buybacks", "m", "payout"], ["dividends", "Proventos", "Dividends", "m", "payout"], ["payout", "Payout", "Payout", "pct", "payout"], ["dy", "DY", "DY", "pct", "payout"],
 ];
 
 function StatementsTable({ symbol, authorized, en }: { symbol: string; authorized: Authorized; en: boolean }) {
-  const [period, setPeriod] = useState<"annual" | "quarterly">("annual"), [leases, setLeases] = useState(false), [lessSbc, setLessSbc] = useState(false);
+  const [period, setPeriod] = useState<"annual" | "quarterly">("annual"), [leases, setLeases] = useState(false);
   const [got, setGot] = useState<{ key: string; rows: StatementRow[]; currency: string; pending: boolean; failed?: boolean; stalled?: boolean; partial?: boolean } | null>(null);
   const key = `${symbol}:${period}`;
   useEffect(() => {
@@ -654,15 +656,17 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
     return () => { live = false; window.clearTimeout(timer); };
   }, [authorized, symbol, period, key]);
   const data = got?.key === key ? got : null, locale = en ? "en-US" : "pt-BR";
-  const columns = COLUMNS.filter(([id]) => id !== "debtWithLeases" || leases);
-  // Stock-based compensation is paid in shares, not cash: taking it out of the cash flows shows what owners keep after dilution.
-  const hasSbc = !!data?.rows.some(r => r.sbc != null), adjust = lessSbc && hasSbc;
+  // Share-based compensation (RBA) is paid in shares, not cash: the adjusted columns take it out of the cash flows,
+  // showing what owners keep after dilution. They show for every company whose statements carry the line.
+  const hasSbc = !!data?.rows.some(r => r.sbc != null);
+  const columns = COLUMNS.filter(([id]) => (id !== "debtWithLeases" || leases) && (hasSbc || (id !== "operatingCashLessSbc" && id !== "freeCashLessSbc")));
   const value = (row: StatementRow, id: keyof StatementRow) => {
-    const v = row[id] as number | null | undefined;
-    // A period without the compensation line shows a dash, never the flow as if it had none.
-    return adjust && (id === "operatingCash" || id === "freeCash") ? (v != null && row.sbc != null ? v - row.sbc : null) : v;
+    if (id === "operatingCashLessSbc" || id === "freeCashLessSbc") {
+      const v = row[id === "operatingCashLessSbc" ? "operatingCash" : "freeCash"];
+      return v != null && row.sbc != null ? v - row.sbc : null;  // a period without the line shows a dash, never the flow as if it had none
+    }
+    return row[id] as number | null | undefined;
   };
-  const heading = (id: keyof StatementRow, name: string) => adjust && (id === "operatingCash" || id === "freeCash") ? `${name} ${en ? "ex-SBC" : "aj. SBC"}` : name;
     // Months show the fiscal year's end, as companies like Microsoft close theirs in June.
   const label = (row: StatementRow) => row.ttm ? `${row.end.slice(5, 7)}/${row.end.slice(2, 4)} ${en ? "LTM" : "12m"}` : period === "annual" ? `${row.end.slice(5, 7)}/${row.end.slice(0, 4)}` : `${row.end.slice(5, 7)}/${row.end.slice(2, 4)}`;
   const cell = (v: number | null | undefined, kind: "m" | "pct" | "x") => v == null || !Number.isFinite(v) ? "—"
@@ -678,7 +682,6 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
         {(["annual", "quarterly"] as const).map(p => <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)} className={`${seg} ${period === p ? "bg-white text-[#1e1e2a] shadow-sm" : "text-[#70707d]"}`}>{p === "annual" ? (en ? "Annual" : "Anual") : (en ? "Quarterly" : "Trimestral")}</button>)}
       </div>
       <label className="inline-flex min-h-9 items-center gap-2 text-sm text-[#4a4a57]"><input type="checkbox" checked={leases} onChange={e => setLeases(e.target.checked)} className="h-4 w-4 accent-[#5266eb]" />{en ? "Show debt with leases" : "Mostrar dívida com leasing"}</label>
-      {hasSbc && <label className="inline-flex min-h-9 items-center gap-2 text-sm text-[#4a4a57]"><input type="checkbox" checked={lessSbc} onChange={e => setLessSbc(e.target.checked)} className="h-4 w-4 accent-[#5266eb]" />{en ? "Cash flows less stock-based compensation" : "Fluxos de caixa ajustados pela remuneração em ações"}</label>}
     </div>
     {!data || (data.pending && data.rows.length === 0) ? <p className="mt-4 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{data?.pending ? (en ? "Reading the statements filed with CVM. The table fills in on its own." : "Lendo os balanços entregues à CVM. A tabela aparece sozinha.") : (en ? "Loading…" : "Carregando…")}</p>
       : data.rows.length === 0 ? <p className="mt-4 text-sm text-[#70707d]">{data.stalled ? (en ? "Reading CVM's statements is taking longer than usual. Open the page again in a few minutes." : "A leitura dos balanços na CVM está demorando mais que o normal. Abra a página de novo em alguns minutos.") : data.failed ? (en ? "Could not load the results table right now." : "Não foi possível carregar a tabela agora.") : (en ? "No statements available for this company yet." : "Ainda não há demonstrativos disponíveis desta empresa.")}</p>
@@ -687,7 +690,7 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
           <table className="w-full border-separate border-spacing-0 text-right text-sm tabular-nums">
             <thead><tr>
               <th scope="col" className="sticky left-0 z-10 border-b border-r border-[#ededf0] bg-white px-3 py-2 text-left text-xs font-medium text-[#70707d]">{period === "annual" ? (en ? "Year" : "Ano") : (en ? "Quarter" : "Trimestre")}</th>
-              {columns.map(([id, pt, enName, , group]) => <th key={id} scope="col" className={`whitespace-nowrap border-b border-[#ededf0] px-3 py-2 text-xs font-semibold ${GROUP_COLOR[group]}`}>{heading(id, en ? enName : pt)}</th>)}
+              {columns.map(([id, pt, enName, , group]) => <th key={id} scope="col" className={`whitespace-nowrap border-b border-[#ededf0] px-3 py-2 text-xs font-semibold ${GROUP_COLOR[group]}`}>{en ? enName : pt}</th>)}
             </tr></thead>
             <tbody>{data.rows.map(row => <tr key={`${row.end}-${row.ttm ? "ttm" : ""}`} className="group">
               <th scope="row" className="sticky left-0 z-10 whitespace-nowrap border-b border-r border-[#f4f4f7] border-r-[#ededf0] bg-white px-3 py-2 text-left font-medium group-hover:bg-[#fafafb]">{label(row)}</th>
@@ -695,7 +698,7 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
             </tr>)}</tbody>
           </table>
         </div>
-        <p className="mt-3 text-xs text-[#70707d]">{en ? `In millions of ${data.currency}. Debt excludes leases unless you show the column with them.` : `Em milhões de ${data.currency === "BRL" ? "reais" : "dólares"}. A dívida não inclui leasing, a não ser na coluna com leasing.`}{adjust ? (en ? " Operating and free cash flow are shown less stock-based compensation, which is paid in shares." : " FCO e FCL aparecem descontada a remuneração em ações, que é paga em ações e dilui os acionistas.") : ""}{data.partial ? (en ? " Some periods could not be read from CVM yet; open the page again later to fill them in." : " Alguns períodos ainda não foram lidos na CVM; abra a página mais tarde para completá-los.") : ""}</p>
+        <p className="mt-3 text-xs text-[#70707d]">{en ? `In millions of ${data.currency}. Debt excludes leases unless you show the column with them.` : `Em milhões de ${data.currency === "BRL" ? "reais" : "dólares"}. A dívida não inclui leasing, a não ser na coluna com leasing.`}{en ? ` EPS in ${data.currency} per share.` : ` LPA em ${data.currency === "BRL" ? "reais" : "dólares"} por ação.`}{hasSbc ? (en ? " OCF and FCF ex-SBC take out stock-based compensation, which is paid in shares." : " FCO aj. e FCL aj. descontam a remuneração baseada em ações (RBA), que é paga em ações e dilui os acionistas.") : ""}{data.partial ? (en ? " Some periods could not be read from CVM yet; open the page again later to fill them in." : " Alguns períodos ainda não foram lidos na CVM; abra a página mais tarde para completá-los.") : ""}</p>
       </>}
   </div>;
 }

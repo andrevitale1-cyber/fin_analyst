@@ -490,7 +490,7 @@ def eps_and_price(symbol, shares, ratio=None):
 
 # Results table ---------------------------------------------------------------------------------------------------------
 
-TABLE_FLOWS = ('revenue', 'ebitda', 'da', 'ebit', 'financialResult', 'taxes', 'discontinued', 'netIncome', 'operatingCash', 'freeCash', 'sbc', 'dividends')
+TABLE_FLOWS = ('revenue', 'ebitda', 'da', 'ebit', 'financialResult', 'taxes', 'discontinued', 'netIncome', 'operatingCash', 'capex', 'freeCash', 'sbc', 'buyback', 'dividends')
 TABLE_STOCKS = ('equity', 'cash', 'debt', 'debtWithLeases')
 QUARTER_ROWS = 12
 
@@ -500,6 +500,8 @@ def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=Non
     out = {'end': row['end'].isoformat(), **{k: flows.get(k) for k in TABLE_FLOWS}, **{k: row.get(k) for k in TABLE_STOCKS}}
     if out['da'] is not None:
         out['da'] = -abs(out['da'])  # a cost, shown as it reduces EBITDA down to EBIT
+    if out['capex'] is not None:
+        out['capex'] = -abs(out['capex'])  # an outflow, shown as it takes the operating cash flow down to the free one
     # A quarter's ratios on a year's basis need four quarters; one quarter alone would overstate debt against EBITDA.
     year_ebitda = ttm_ebitda if quarterly else flows.get('ebitda')
     debt, cash = row.get('debt'), row.get('cash')
@@ -511,6 +513,8 @@ def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=Non
     out['netMargin'] = _ratio(net, revenue if revenue and revenue > 0 else None, 100)
     out['roe'] = _ratio(year_net, row.get('equity') if row.get('equity') and row['equity'] > 0 else None, 100)
     out['payout'] = _ratio(flows.get('dividends'), net if net and net > 0 else None, 100)
+    out['netDebt'] = debt - (cash or 0) if debt is not None else None
+    out['eps'] = _ratio(net, row.get('shares') if row.get('shares') and row['shares'] > 0 else None)  # the period's own
     out['dy'] = _ratio(year_dividends, cap, 100) if cap else None
     return out
 
