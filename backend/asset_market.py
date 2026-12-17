@@ -14,8 +14,8 @@ import portfolio
 from portfolio import B3
 
 # The page's periods, read through the snapshot periods market_data already caches, then trimmed to their window.
-RANGES = {'1d': ('1d', None), '5d': ('5d', None), '30d': ('1mo', 30), '90d': ('6mo', 90), 'ytd': ('1y', 'ytd'),
-          '1y': ('1y', None), '5y': ('5y', None)}
+RANGES = {'1d': ('1d', None), '5d': ('5d', None), '30d': ('1mo', 30), '90d': ('6mo', 90), '180d': ('1y', 183), 'ytd': ('1y', 'ytd'),
+          '1y': ('1y', None), '5y': ('5y', None), '10y': ('max', 3653), 'max': ('max', None)}
 MAX_COMPARE = 4
 # Indexes are drawn from the ETF that tracks them, because the quote providers serve tickers, not index levels.
 TRACKERS = {'IBOV': 'BOVA11', 'IBOVESPA': 'BOVA11', 'IFIX': 'XFIX11', 'S&P 500': 'SPY', 'SP500': 'SPY', 'S&P500': 'SPY'}
@@ -58,14 +58,21 @@ def cdi_index(start, end):
         cached = _cdi.get(key)
         if cached and cached[0] > time.monotonic():
             return cached[1]
-    try:
-        response = requests.get('https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados',
-                                params={'formato': 'json', 'dataInicial': start.strftime('%d/%m/%Y'), 'dataFinal': end.strftime('%d/%m/%Y')},
-                                timeout=8)
-        response.raise_for_status()
-        rows = response.json()
-    except (requests.RequestException, ValueError):
-        rows = []
+    # The Central Bank answers a daily series ten years at a time, so a longer period is read in ten-year pieces.
+    rows, piece = [], start
+    while piece <= end:
+        last = min(end, piece + timedelta(days=3650))
+        try:
+            response = requests.get('https://api.bcb.gov.br/dados/serie/bcdata.sgs.12/dados',
+                                    params={'formato': 'json', 'dataInicial': piece.strftime('%d/%m/%Y'), 'dataFinal': last.strftime('%d/%m/%Y')},
+                                    timeout=8)
+            response.raise_for_status()
+            got = response.json()
+        except (requests.RequestException, ValueError):
+            rows = []
+            break
+        rows += got if isinstance(got, list) else []
+        piece = last + timedelta(days=1)
     level, index = 100.0, []
     for row in rows if isinstance(rows, list) else []:
         try:

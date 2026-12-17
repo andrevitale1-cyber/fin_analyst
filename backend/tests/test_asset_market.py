@@ -118,3 +118,32 @@ def test_eps_and_price_share_the_multiples_basis(monkeypatch):
     import cvm_fundamentals
     monkeypatch.setattr(cvm_fundamentals, 'rows_for', lambda symbol, kind='quarterly': None)
     assert asset_market.eps_and_price('PETR4', 100) is None
+
+
+def test_cdi_is_read_ten_years_at_a_time(monkeypatch):
+    asked = []
+
+    class Reply:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self.rows
+
+    def get(url, params, timeout):
+        asked.append((params['dataInicial'], params['dataFinal']))
+        return Reply([{'data': params['dataInicial'], 'valor': '0,05'}])
+    monkeypatch.setattr(asset_market, '_cdi', {})
+    monkeypatch.setattr(asset_market.requests, 'get', get)
+    index = asset_market.cdi_index(date(2004, 1, 1), date(2026, 1, 1))
+    assert len(asked) == 3 and asked[0][0] == '01/01/2004' and asked[-1][1] == '01/01/2026'
+    assert len(index) == 3 and index[-1][1] > index[0][1]
+
+
+def test_long_periods_window_the_full_history():
+    points = [{'time': f'{y}-06-01', 'close': 1.0} for y in range(2000, 2027)]
+    assert len(asset_market._window(points, 'max', date(2026, 12, 17))) == 27
+    assert [p['time'][:4] for p in asset_market._window(points, '10y', date(2026, 12, 17))][0] == '2017'
