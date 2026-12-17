@@ -421,9 +421,33 @@ def multiples_history(symbol, metric, shares, ratio=None):
     return points
 
 
+def eps_and_price(symbol, shares, ratio=None):
+    """Earnings per share and the closing price at each fiscal year end of the last ten years, on one share basis.
+
+    The share count is the one the multiples' history uses, so price over EPS here is that year's P/E. None while
+    CVM's annual filings are still being read."""
+    rows = years(symbol)
+    if rows is None:
+        return None
+    rows = rows[-HISTORY_YEARS:]
+    if not rows:
+        return []
+    series, traded_basis = _long_series(symbol)
+    scale = _scale(rows, shares, ratio)
+    points = []
+    for row in rows:
+        count = (row['shares'] * scale if row.get('shares') else _shares_then(row)) if traded_basis else shares
+        eps = row['netIncome'] / count if row.get('netIncome') is not None and count else None
+        price = _on_day(series, row['end'])
+        if eps is not None or price is not None:
+            points.append({'time': row['end'].isoformat(), 'eps': round(eps, 4) if eps is not None else None,
+                           'price': round(price, 4) if price is not None else None})
+    return points
+
+
 # Results table ---------------------------------------------------------------------------------------------------------
 
-TABLE_FLOWS = ('revenue', 'ebitda', 'da', 'ebit', 'financialResult', 'taxes', 'discontinued', 'netIncome', 'operatingCash', 'freeCash', 'dividends')
+TABLE_FLOWS = ('revenue', 'ebitda', 'da', 'ebit', 'financialResult', 'taxes', 'discontinued', 'netIncome', 'operatingCash', 'freeCash', 'sbc', 'dividends')
 TABLE_STOCKS = ('equity', 'cash', 'debt', 'debtWithLeases')
 QUARTER_ROWS = 12
 

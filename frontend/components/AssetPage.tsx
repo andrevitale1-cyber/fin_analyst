@@ -7,6 +7,7 @@ import { AlertTriangle, ArrowLeft, Heart, BookOpen, Building2, CalendarDays, Che
 import { Avatar, Card, Money, Pill, message } from "./Portfolio";
 import styles from "./AssetPage.module.css";
 import CompanyLogo from "./CompanyLogo";
+import HistoryChart from "./HistoryChart";
 import { publishedReportForCompany } from "../lib/publishedReports";
 import { reportMatches } from "../lib/reportMatch";
 
@@ -26,8 +27,8 @@ type Asset = {
   quarters: Quarter[];
 };
 type Profile = { name: string | null; sector: string | null; industry: string | null; website: string | null; about: string | null; source: { name: string; url: string | null } | null;
-  founded?: number | null; headquarters?: string | null; employees?: number | null; ceo?: string | null; segment?: string | null; registrar?: string | null };
-type StatementRow = { end: string; ttm?: boolean } & Partial<Record<"revenue" | "ebitda" | "ebitdaMargin" | "da" | "ebit" | "financialResult" | "taxes" | "discontinued" | "netIncome" | "netMargin" | "equity" | "roe" | "cash" | "debt" | "debtWithLeases" | "netDebtEbitda" | "operatingCash" | "freeCash" | "dividends" | "payout" | "dy", number | null>>;
+  founded?: number | null; headquarters?: string | null; employees?: number | null; ceo?: string | null; segment?: string | null; registrar?: string | null; country?: string | null; aboutPending?: boolean };
+type StatementRow = { end: string; ttm?: boolean } & Partial<Record<"revenue" | "ebitda" | "ebitdaMargin" | "da" | "ebit" | "financialResult" | "taxes" | "discontinued" | "netIncome" | "netMargin" | "equity" | "roe" | "cash" | "debt" | "debtWithLeases" | "netDebtEbitda" | "operatingCash" | "freeCash" | "sbc" | "dividends" | "payout" | "dy", number | null>>;
 type NewAnalysis = (company: { name: string; ticker: string; market: string }) => void;
 type Job = { key: string; kind: "results" | "call" | "transcript" | "release" };
 type Authorized = (path: string, init?: RequestInit) => Promise<Response>;
@@ -203,6 +204,7 @@ function formatMetric(id: Metric, v: number | null | undefined, en: boolean, cur
 
 function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbol: string; id: Metric; name: string; authorized: Authorized; en: boolean; currency: string }) {
   const [points, setPoints] = useState<{ time: string; value: number }[] | null>(null), [failed, setFailed] = useState(false);
+  const [kind, setKind] = useState<"line" | "bar">("line");
   const auth = useRef(authorized);
   useEffect(() => { auth.current = authorized; }, [authorized]);
   useEffect(() => {
@@ -216,24 +218,59 @@ function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbo
     return () => { live = false; window.clearTimeout(timer); };
   }, [symbol, id]);
   const show = (v: number | null) => formatMetric(id, v, en, currency);
-  const values = (points ?? []).map(p => p.value), min = Math.min(...values), max = Math.max(...values), mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null, span = max - min || 1;
-  const y = (v: number) => (38 - (v - min) / span * 36).toFixed(2);
-  const date = (t: string) => t.slice(5, 7) === "12" ? t.slice(0, 4) : `${t.slice(5, 7)}/${t.slice(0, 4)}`;
+  const values = (points ?? []).map(p => p.value), min = Math.min(...values), max = Math.max(...values), mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+  const seg = "inline-flex h-7 items-center rounded-md px-2.5 text-xs transition focus-visible:outline-2 focus-visible:outline-[#5266eb]";
   return <div>
-    <p className="text-sm text-[#70707d]">{en ? "Yearly history, last 10 years" : "Série histórica anual, últimos 10 anos"}</p>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-sm text-[#70707d]">{en ? "Yearly history, last 10 years" : "Série histórica anual, últimos 10 anos"}</p>
+      <div role="group" aria-label={en ? "Chart type" : "Tipo de gráfico"} className="inline-flex rounded-lg bg-[#f4f4f7] p-0.5">
+        {(["line", "bar"] as const).map(k => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`${seg} ${kind === k ? "bg-white text-[#1e1e2a] shadow-sm" : "text-[#70707d]"}`}>{k === "line" ? (en ? "Line" : "Linha") : (en ? "Columns" : "Colunas")}</button>)}
+      </div>
+    </div>
     {failed ? <p className="mt-2 text-sm text-[#70707d]">{en ? "Could not load the history." : "Não foi possível carregar a série histórica."}</p>
       : !points ? <p className="mt-2 text-sm text-[#70707d]">{en ? "Loading…" : "Carregando…"}</p>
         : values.length < 2 ? <p className="mt-2 text-sm text-[#70707d]">{["dividendYield", "payout", "dps", "totalYield", "dividendYield5y"].includes(id) ? (en ? "This indicator shows today's value only for now." : "Por enquanto este indicador mostra só o valor de hoje.") : (en ? "Not enough history yet." : "Ainda não há histórico suficiente.")}</p>
           : <>
-            <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="mt-3 h-36 w-full" role="img" aria-label={`${name} ${en ? "history" : "série histórica"}`}>
-              {mean != null && <line x1="0" x2="100" y1={y(mean)} y2={y(mean)} stroke="#b9bfe9" strokeWidth="1" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
-              <polyline points={values.map((v, i) => `${(i / (values.length - 1) * 100).toFixed(2)},${y(v)}`).join(" ")} fill="none" stroke="#5266eb" strokeWidth="1.75" vectorEffect="non-scaling-stroke" />
-            </svg>
-            <p aria-hidden="true" className="mt-1 flex justify-between text-xs tabular-nums text-[#70707d]">{(points.length <= 6 ? points.map((_, i) => i) : [0, 0.25, 0.5, 0.75, 1].map(f => Math.round(f * (points.length - 1)))).filter((v, i, a) => a.indexOf(v) === i).map(i => <span key={i}>{date(points[i].time)}</span>)}</p>
+            <HistoryChart key={kind} en={en} mean={mean} label={`${name} ${en ? "history" : "série histórica"}`}
+              series={[{ points, color: "#5266eb", name, format: show, kind }]} />
             <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">{([[en ? "Current" : "Atual", values[values.length - 1]], [en ? "Minimum" : "Mínimo", min], [en ? "Average" : "Média", mean], [en ? "Maximum" : "Máximo", max]] as [string, number | null][]).map(([label, v]) => <div key={label}><dt className="text-xs text-[#70707d]">{label}</dt><dd className="tabular-nums">{show(v)}</dd></div>)}</dl>
-            <p className="mt-3 text-xs text-[#70707d]">{en ? "Each point uses that fiscal year's results and the closing price at its end. The dashed line is the average." : "Cada ponto usa os resultados do ano fiscal e o preço de fechamento no fim dele. A linha tracejada é a média."}</p>
+            <p className="mt-3 text-xs text-[#70707d]">{en ? "Each point uses that fiscal year's results and the closing price at its end. Touch or hover the chart to see each year." : "Cada ponto usa os resultados do ano fiscal e o preço de fechamento no fim dele. Toque ou passe o dedo no gráfico para ver cada ano."}{kind === "line" ? (en ? " The dashed line is the average." : " A linha tracejada é a média.") : ""}</p>
           </>}
   </div>;
+}
+
+// Earnings per share in columns and the year-end price as a line, each on its own scale, so you can see whether the
+// price followed the earnings. Both come on the same share basis as the P/E history.
+function EpsPriceChart({ symbol, authorized, en, currency }: { symbol: string; authorized: Authorized; en: boolean; currency: string }) {
+  const [points, setPoints] = useState<{ time: string; eps: number | null; price: number | null }[] | null>(null), [failed, setFailed] = useState(false);
+  const auth = useRef(authorized);
+  useEffect(() => { auth.current = authorized; }, [authorized]);
+  useEffect(() => {
+    let live = true, tries = 0, timer = 0;
+    const ask = () => auth.current(`/api/assets/${encodeURIComponent(symbol)}/eps-price`)
+      .then(r => { if (!r.ok) throw new Error("eps"); return r.json(); })
+      .then(b => { if (!live) return; if (b.pending && ++tries <= 100) { timer = window.setTimeout(ask, 6000); return; } setPoints(Array.isArray(b.points) ? b.points : []); })
+      .catch(() => { if (live) setFailed(true); });
+    ask();
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [symbol]);
+  const locale = en ? "en-US" : "pt-BR";
+  const money = (v: number | null) => v == null || !Number.isFinite(v) ? "—" : new Intl.NumberFormat(locale, { style: "currency", currency: currency || "BRL", maximumFractionDigits: 2, minimumFractionDigits: 2 }).format(v);
+  const eps = en ? "EPS" : "LPA", price = en ? "Price" : "Cotação";
+  return failed ? <p className="text-sm text-[#70707d]">{en ? "Could not load the chart." : "Não foi possível carregar o gráfico."}</p>
+    : !points ? <p className="flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>
+      : points.length < 2 ? <p className="text-sm text-[#70707d]">{en ? "Not enough history yet." : "Ainda não há histórico suficiente."}</p>
+        : <div>
+          <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#4a4a57]">
+            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm bg-[#5266eb]" />{en ? "EPS (columns)" : "LPA (colunas)"}</span>
+            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3.5 rounded bg-[#e0457b]" />{en ? "Price at year end (line)" : "Cotação no fim do ano (linha)"}</span>
+          </p>
+          <HistoryChart en={en} label={en ? "Earnings per share and price, yearly" : "LPA e cotação, por ano"} series={[
+            { points: points.map(p => ({ time: p.time, value: p.eps })), color: "#5266eb", name: eps, format: money, kind: "bar" },
+            { points: points.map(p => ({ time: p.time, value: p.price })), color: "#e0457b", name: price, format: money, kind: "line" },
+          ]} />
+          <p className="mt-3 text-xs text-[#70707d]">{en ? "Each year's net income over the share count used for the P/E history, and the closing price at the fiscal year end. Each has its own scale. Touch or hover the chart to see each year." : "O lucro líquido de cada ano dividido pela mesma quantidade de ações da série do P/L, e a cotação de fechamento no fim do ano fiscal. Cada um tem a sua escala. Toque ou passe o dedo no gráfico para ver cada ano."}</p>
+        </div>;
 }
 
 function MultipleSheet({ name, help, en, onClose, children }: { name: string; help: string; en: boolean; onClose: () => void; children: React.ReactNode }) {
@@ -346,7 +383,7 @@ function UserRating({ symbol, authorized, en }: { symbol: string; authorized: Au
       .finally(() => setBusy(false));
   };
   const locale = en ? "en-US" : "pt-BR", shown = hover || state?.mine || 0;
-  return <div className="rounded-xl border border-[#e6e6eb] bg-white px-3 py-1.5 text-center">
+  return <div className="px-3 py-1 text-center">
     {state && state.count > 0 && state.average != null
       ? <><Stars value={state.average} en={en} size={16} /><span className="mt-0.5 block text-[11px] text-[#70707d]">{en ? "Users' rating" : "Nota dos usuários"} · {state.count.toLocaleString(locale)} {state.count === 1 ? (en ? "vote" : "voto") : (en ? "votes" : "votos")}</span></>
       : <span className="block text-[11px] text-[#70707d]">{state ? (en ? "No user has rated it yet" : "Nenhum usuário avaliou ainda") : loadFailed ? (en ? "Could not load the ratings right now." : "Não foi possível carregar as notas agora.") : (en ? "Loading ratings…" : "Carregando notas…")}</span>}
@@ -391,11 +428,9 @@ export function displayName(name: string | null | undefined) {
 }
 
 // What the company does, the facts an investor looks up first, what users rate it and whether it is a favorite.
-function About({ symbol, profile, en, marketCap, currency, rating, favorite }: { symbol: string; profile: Profile | null | undefined; en: boolean; marketCap: number | null | undefined; currency: string; rating: ReactNode; favorite: ReactNode }) {
-  const [more, setMore] = useState(false);
-  if (profile === undefined) return <p className="flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>;
-  const locale = en ? "en-US" : "pt-BR", year = new Date().getFullYear(), name = displayName(profile?.name) || symbol;
-  const kinds = [profile?.sector, profile?.industry && profile.industry !== profile.sector ? profile.industry : null].filter(Boolean) as string[];
+// Market value, founding, country and the rest, each in its own card under the About card.
+function aboutFacts(profile: Profile | null | undefined, en: boolean, marketCap: number | null | undefined, currency: string) {
+  const locale = en ? "en-US" : "pt-BR", year = new Date().getFullYear();
   const facts: [typeof Landmark, string, string, string | null][] = [];
   if (marketCap != null && Number.isFinite(marketCap)) facts.push([DollarSign, new Intl.NumberFormat(locale, { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }).format(marketCap), en ? "Market value" : "Valor de mercado", new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date())]);
   if (profile?.segment) facts.push([Landmark, profile.segment, en ? "Listing" : "Segmento de listagem", null]);
@@ -404,6 +439,25 @@ function About({ symbol, profile, en, marketCap, currency, rating, favorite }: {
   if (profile?.registrar) facts.push([ScrollText, profile.registrar, en ? "Share registrar" : "Escriturador", null]);
   if (profile?.employees) facts.push([Users, new Intl.NumberFormat(locale).format(profile.employees), en ? "Employees" : "Funcionários", null]);
   if (profile?.ceo) facts.push([UserRound, profile.ceo, "CEO", null]);
+  if (profile?.country) facts.splice(Math.min(3, facts.length), 0, [Globe2, profile.country, en ? "Country" : "País", null]);
+  return facts;
+}
+
+function AboutFacts({ profile, en, marketCap, currency }: { profile: Profile | null | undefined; en: boolean; marketCap: number | null | undefined; currency: string }) {
+  const facts = profile === undefined ? [] : aboutFacts(profile, en, marketCap, currency);
+  if (!facts.length) return null;
+  return <ul aria-label={en ? "Company facts" : "Dados da empresa"} className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{facts.map(([Icon, value, label, sub]) => <li key={label} className="min-w-0 rounded-2xl border border-[#ededf0] bg-white p-4 shadow-[0_1px_2px_rgba(20,20,40,0.04)]">
+    <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-lg bg-[#f3f4fe] text-[#5266eb]"><Icon size={16} /></span>
+    <span className="mt-2 block text-base font-medium leading-6 [overflow-wrap:anywhere] sm:text-lg">{value}</span>
+    <span className="block text-xs leading-5 text-[#70707d]">{label}{sub ? ` · ${sub}` : ""}</span>
+  </li>)}</ul>;
+}
+
+function About({ symbol, profile, en, rating, favorite }: { symbol: string; profile: Profile | null | undefined; en: boolean; rating: ReactNode; favorite: ReactNode }) {
+  const [more, setMore] = useState(false);
+  if (profile === undefined) return <p className="flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>;
+  const name = displayName(profile?.name) || symbol;
+  const kinds = [profile?.sector, profile?.industry && profile.industry !== profile.sector ? profile.industry : null].filter(Boolean) as string[];
   const filings = /^[A-Z]{4}\d{1,2}$/.test(symbol) ? null : `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(symbol)}&type=10-K`;
   const link = "inline-flex items-center gap-1 text-sm font-medium text-[#5266eb] hover:underline focus-visible:outline-2 focus-visible:outline-[#5266eb]";
   const paragraphs = (profile?.about || "").split(/\n+/).filter(Boolean), long = (profile?.about || "").length > 420;
@@ -423,11 +477,7 @@ function About({ symbol, profile, en, marketCap, currency, rating, favorite }: {
       {long && <button type="button" onClick={() => setMore(m => !m)} aria-expanded={more} className="mt-2 text-sm text-[#5266eb] hover:underline focus-visible:outline-2 focus-visible:outline-[#5266eb]">{more ? (en ? "Show less" : "Ver menos") : (en ? "Read more" : "Ver tudo")}</button>}
       {profile?.source && <p className="mt-2 text-xs text-[#70707d]">{en ? "Source" : "Fonte"}: {profile.source.url?.startsWith("https://") ? <a href={profile.source.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#5266eb] hover:underline">{profile.source.name}<ExternalLink size={11} aria-hidden="true" /></a> : profile.source.name}</p>}
     </div> : <p className="mt-5 text-center text-sm text-[#70707d]">{en ? "No description of this company is available right now." : "Ainda não há uma descrição desta empresa disponível."}</p>}
-    {facts.length > 0 && <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">{facts.map(([Icon, value, label, sub]) => <div key={label} className="min-w-0 rounded-xl border border-[#ededf0] p-3 sm:p-4">
-      <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-lg bg-[#f3f4fe] text-[#5266eb]"><Icon size={16} /></span>
-      <span className="mt-2 block text-base font-medium leading-6 [overflow-wrap:anywhere] sm:text-lg">{value}</span>
-      <span className="block text-xs leading-5 text-[#70707d]">{label}{sub ? ` · ${sub}` : ""}</span>
-    </div>)}</div>}
+    {profile?.aboutPending && <p className="mt-2 flex items-center justify-center gap-2 text-xs text-[#70707d]"><Loader2 size={13} className="animate-spin" aria-hidden="true" />{en ? "Writing a fuller description of the business and its segments…" : "Escrevendo uma descrição mais completa do negócio e dos segmentos…"}</p>}
   </div>;
 }
 
@@ -449,7 +499,7 @@ function FavoriteButton({ symbol, name, authorized, en }: { symbol: string; name
   };
   return <span className="inline-flex flex-col items-center">
     <button type="button" onClick={toggle} disabled={busy || on === null} aria-pressed={!!on}
-      className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-medium transition disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5266eb] ${on ? "border-[#f2b441] bg-[#fff7e6] text-[#7a5200]" : "border-[#e6e6eb] bg-white text-[#1e1e2a] hover:bg-[#f7f7f9]"}`}>
+      className={`inline-flex h-10 items-center gap-2 rounded-xl px-3 text-sm font-medium transition disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5266eb] ${on ? "text-[#7a5200] hover:bg-[#fff7e6]" : "text-[#1e1e2a] hover:bg-[#f4f4f7]"}`}>
       <Heart size={16} aria-hidden="true" className={on ? "text-[#e0457b]" : "text-[#70707d]"} fill={on ? "#e0457b" : "none"} />{on ? (en ? "Favorite" : "Favorita") : (en ? "Add to favorites" : "Favoritar")}
     </button>
     {error && <span role="alert" className="mt-1 text-[11px] text-[#a12b2b]">{error}</span>}
@@ -470,7 +520,7 @@ const COLUMNS: [keyof StatementRow, string, string, "m" | "pct" | "x", keyof typ
 ];
 
 function StatementsTable({ symbol, authorized, en }: { symbol: string; authorized: Authorized; en: boolean }) {
-  const [period, setPeriod] = useState<"annual" | "quarterly">("annual"), [leases, setLeases] = useState(false);
+  const [period, setPeriod] = useState<"annual" | "quarterly">("annual"), [leases, setLeases] = useState(false), [lessSbc, setLessSbc] = useState(false);
   const [got, setGot] = useState<{ key: string; rows: StatementRow[]; currency: string; pending: boolean; failed?: boolean; stalled?: boolean; partial?: boolean } | null>(null);
   const key = `${symbol}:${period}`;
   useEffect(() => {
@@ -487,6 +537,13 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
   }, [authorized, symbol, period, key]);
   const data = got?.key === key ? got : null, locale = en ? "en-US" : "pt-BR";
   const columns = COLUMNS.filter(([id]) => id !== "debtWithLeases" || leases);
+  // Stock-based compensation is paid in shares, not cash: taking it out of the cash flows shows what owners keep after dilution.
+  const hasSbc = !!data?.rows.some(r => r.sbc != null), adjust = lessSbc && hasSbc;
+  const value = (row: StatementRow, id: keyof StatementRow) => {
+    const v = row[id] as number | null | undefined;
+    return adjust && (id === "operatingCash" || id === "freeCash") && v != null ? v - (row.sbc ?? 0) : v;
+  };
+  const heading = (id: keyof StatementRow, name: string) => adjust && (id === "operatingCash" || id === "freeCash") ? `${name} ${en ? "ex-SBC" : "aj. SBC"}` : name;
   // Months show the fiscal year's end, as companies like Microsoft close theirs in June.
   const label = (row: StatementRow) => row.ttm ? `${row.end.slice(5, 7)}/${row.end.slice(2, 4)} ${en ? "LTM" : "12m"}` : period === "annual" ? `${row.end.slice(5, 7)}/${row.end.slice(0, 4)}` : `${row.end.slice(5, 7)}/${row.end.slice(2, 4)}`;
   const cell = (v: number | null | undefined, kind: "m" | "pct" | "x") => v == null || !Number.isFinite(v) ? "—"
@@ -502,6 +559,7 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
         {(["annual", "quarterly"] as const).map(p => <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)} className={`${seg} ${period === p ? "bg-white text-[#1e1e2a] shadow-sm" : "text-[#70707d]"}`}>{p === "annual" ? (en ? "Annual" : "Anual") : (en ? "Quarterly" : "Trimestral")}</button>)}
       </div>
       <label className="inline-flex min-h-9 items-center gap-2 text-sm text-[#4a4a57]"><input type="checkbox" checked={leases} onChange={e => setLeases(e.target.checked)} className="h-4 w-4 accent-[#5266eb]" />{en ? "Show debt with leases" : "Mostrar dívida com leasing"}</label>
+      {hasSbc && <label className="inline-flex min-h-9 items-center gap-2 text-sm text-[#4a4a57]"><input type="checkbox" checked={lessSbc} onChange={e => setLessSbc(e.target.checked)} className="h-4 w-4 accent-[#5266eb]" />{en ? "Cash flows less stock-based compensation" : "Fluxos de caixa ajustados pela remuneração em ações"}</label>}
     </div>
     {!data || (data.pending && data.rows.length === 0) ? <p className="mt-4 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{data?.pending ? (en ? "Reading the statements filed with CVM. The table fills in on its own." : "Lendo os balanços entregues à CVM. A tabela aparece sozinha.") : (en ? "Loading…" : "Carregando…")}</p>
       : data.rows.length === 0 ? <p className="mt-4 text-sm text-[#70707d]">{data.stalled ? (en ? "Reading CVM's statements is taking longer than usual. Open the page again in a few minutes." : "A leitura dos balanços na CVM está demorando mais que o normal. Abra a página de novo em alguns minutos.") : data.failed ? (en ? "Could not load the results table right now." : "Não foi possível carregar a tabela agora.") : (en ? "No statements available for this company yet." : "Ainda não há demonstrativos disponíveis desta empresa.")}</p>
@@ -510,15 +568,15 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
           <table className="w-full border-separate border-spacing-0 text-right text-sm tabular-nums">
             <thead><tr>
               <th scope="col" className="sticky left-0 z-10 border-b border-r border-[#ededf0] bg-white px-3 py-2 text-left text-xs font-medium text-[#70707d]">{period === "annual" ? (en ? "Year" : "Ano") : (en ? "Quarter" : "Trimestre")}</th>
-              {columns.map(([id, pt, enName, , group]) => <th key={id} scope="col" className={`whitespace-nowrap border-b border-[#ededf0] px-3 py-2 text-xs font-semibold ${GROUP_COLOR[group]}`}>{en ? enName : pt}</th>)}
+              {columns.map(([id, pt, enName, , group]) => <th key={id} scope="col" className={`whitespace-nowrap border-b border-[#ededf0] px-3 py-2 text-xs font-semibold ${GROUP_COLOR[group]}`}>{heading(id, en ? enName : pt)}</th>)}
             </tr></thead>
             <tbody>{data.rows.map(row => <tr key={`${row.end}-${row.ttm ? "ttm" : ""}`} className="group">
               <th scope="row" className="sticky left-0 z-10 whitespace-nowrap border-b border-r border-[#f4f4f7] border-r-[#ededf0] bg-white px-3 py-2 text-left font-medium group-hover:bg-[#fafafb]">{label(row)}</th>
-              {columns.map(([id, , , kind]) => { const v = row[id] as number | null | undefined; return <td key={id} className={`whitespace-nowrap border-b border-[#f4f4f7] px-3 py-2 group-hover:bg-[#fafafb] ${tone(v, kind)}`}>{cell(v, kind)}</td>; })}
+              {columns.map(([id, , , kind]) => { const v = value(row, id); return <td key={id} className={`whitespace-nowrap border-b border-[#f4f4f7] px-3 py-2 group-hover:bg-[#fafafb] ${tone(v, kind)}`}>{cell(v, kind)}</td>; })}
             </tr>)}</tbody>
           </table>
         </div>
-        <p className="mt-3 text-xs text-[#70707d]">{en ? `In millions of ${data.currency}. Debt excludes leases unless you show the column with them.` : `Em milhões de ${data.currency === "BRL" ? "reais" : "dólares"}. A dívida não inclui leasing, a não ser na coluna com leasing.`}{data.partial ? (en ? " Some periods could not be read from CVM yet; open the page again later to fill them in." : " Alguns períodos ainda não foram lidos na CVM; abra a página mais tarde para completá-los.") : ""}</p>
+        <p className="mt-3 text-xs text-[#70707d]">{en ? `In millions of ${data.currency}. Debt excludes leases unless you show the column with them.` : `Em milhões de ${data.currency === "BRL" ? "reais" : "dólares"}. A dívida não inclui leasing, a não ser na coluna com leasing.`}{adjust ? (en ? " Operating and free cash flow are shown less stock-based compensation, which is paid in shares." : " FCO e FCL aparecem descontada a remuneração em ações, que é paga em ações e dilui os acionistas.") : ""}{data.partial ? (en ? " Some periods could not be read from CVM yet; open the page again later to fill them in." : " Alguns períodos ainda não foram lidos na CVM; abra a página mais tarde para completá-los.") : ""}</p>
       </>}
   </div>;
 }
@@ -556,11 +614,14 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
 
   const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
   useEffect(() => {
-    let live = true;
+    let live = true, tries = 0, timer = 0;
     setProfile(undefined);
-    authorized(`/api/assets/${encodeURIComponent(symbol)}/profile?lang=${en ? "en" : "pt"}`)
-      .then(r => r.ok ? r.json() : null).then(body => { if (live) setProfile(body); }).catch(() => { if (live) setProfile(null); });
-    return () => { live = false; };
+    // The fuller summary of the business is written on a first visit: show what there is and ask again until it is in.
+    const ask = () => authorized(`/api/assets/${encodeURIComponent(symbol)}/profile?lang=${en ? "en" : "pt"}`)
+      .then(r => r.ok ? r.json() : null).then(body => { if (!live) return; setProfile(body); if (body?.aboutPending && ++tries <= 12) timer = window.setTimeout(ask, 10000); })
+      .catch(() => { if (live && !tries) setProfile(null); });
+    ask();
+    return () => { live = false; window.clearTimeout(timer); };
   }, [authorized, symbol, en]);
 
   // The multiples of some B3 companies come from CVM filings read in the background: ask again until they are in.
@@ -691,7 +752,8 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
       {!asset && !error && <p className="mt-10 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>}
 
       {asset && <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6">
-        <div id="sec-about" className="scroll-mt-24"><Card title={en ? "About" : "Sobre"}><About symbol={symbol} profile={profile} en={en} marketCap={asset.multiples.marketCap} currency={asset.quote.currency} rating={<UserRating key={symbol} symbol={symbol} authorized={authorized} en={en} />} favorite={<FavoriteButton key={symbol} symbol={symbol} name={displayName(profile?.name) || symbol} authorized={authorized} en={en} />} /></Card></div>
+        <div id="sec-about" className="grid scroll-mt-24 gap-3"><Card title={en ? "About" : "Sobre"}><About symbol={symbol} profile={profile} en={en} rating={<UserRating key={symbol} symbol={symbol} authorized={authorized} en={en} />} favorite={<FavoriteButton key={symbol} symbol={symbol} name={displayName(profile?.name) || symbol} authorized={authorized} en={en} />} /></Card>
+          <AboutFacts profile={profile} en={en} marketCap={asset.multiples.marketCap} currency={asset.quote.currency} /></div>
 
         <div id="sec-quote" className="scroll-mt-24"><Card title={en ? "Quote" : "Cotação"}>
           <p className="flex flex-wrap items-baseline gap-x-3 text-[34px] leading-tight"><Money value={asset.quote.price} currency={asset.quote.currency} /><Pill value={view && view.change != null ? view.change : asset.quote.changePercent} /></p>
@@ -699,7 +761,8 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
           <PriceChart symbol={symbol} authorized={authorized} en={en} fallback={asset.quote.points} onWindow={setView} />
         </Card></div>
 
-        <div id="sec-multiples" className="scroll-mt-24"><Card title={en ? "Multiples" : "Múltiplos"}><MultiplesCard asset={asset} symbol={symbol} authorized={authorized} en={en} /></Card></div>
+        <div id="sec-multiples" className="grid scroll-mt-24 gap-6"><Card title={en ? "Multiples" : "Múltiplos"}><MultiplesCard asset={asset} symbol={symbol} authorized={authorized} en={en} /></Card>
+          <Card title={en ? "EPS and price" : "LPA e cotação"}><EpsPriceChart symbol={symbol} authorized={authorized} en={en} currency={asset.quote.currency} /></Card></div>
 
         <div id="sec-table" className="scroll-mt-24"><Card title={en ? "Statements" : "Demonstrativos"}><StatementsTable symbol={symbol} authorized={authorized} en={en} /></Card></div>
 

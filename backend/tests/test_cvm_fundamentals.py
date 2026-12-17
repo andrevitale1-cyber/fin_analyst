@@ -233,6 +233,7 @@ def test_table_shows_da_as_a_cost_and_net_debt_over_ebitda():
     assert line['da'] == -20.0 and line['netDebtEbitda'] == 2.0
     # a quarter without four quarters behind it gets no yearly ratio
     assert asset_market._table_row(row, flows, None, None, None, None, quarterly=True)['netDebtEbitda'] is None
+    assert asset_market._table_row(row, flows | {'sbc': 7.0}, None)['sbc'] == 7.0  # for the cash flows less SBC
 
 
 def test_five_year_dividend_yield_from_the_fiscal_years():

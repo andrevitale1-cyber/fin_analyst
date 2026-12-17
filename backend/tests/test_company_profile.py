@@ -67,6 +67,8 @@ def test_profile_falls_back_to_b3_activity_and_caches(monkeypatch):
                 'sector': 'financeiro', 'industry': 'Bancos', 'website': 'www.pine.com'}
     monkeypatch.setattr(company_profile, '_detail', detail)
     monkeypatch.setattr(company_profile, 'wikipedia', lambda names, lang: (None, None, None))
+    import company_business
+    monkeypatch.setattr(company_business, 'description', lambda symbol, lang, name, on_ready=None: (None, False))
     found = company_profile.profile('PINE4', 'pt')
     assert found['about'] == 'Banco múltiplo.' and found['source'] == {'name': 'B3', 'url': None}
     assert found['sector'] == 'Financeiro' and found['website'] == 'https://www.pine.com'
@@ -150,3 +152,18 @@ def test_wikidata_prefers_current_claims(monkeypatch):
     labels = {'entities': {'Q99': {'labels': {'pt': {'value': 'Ana Silva'}}}, 'Q98': {'labels': {'pt': {'value': 'Ex Chefe'}}}}}
     monkeypatch.setattr(company_profile.requests, 'get', lambda url, **k: Reply(entity if 'EntityData' in url else labels))
     assert company_profile.wikidata('Q1', 'pt') == {'employees': 50000, 'ceo': 'Ana Silva'}
+
+
+def test_the_ai_summary_replaces_wikipedia_once_written(monkeypatch):
+    import company_business
+    monkeypatch.setattr(company_profile, '_profiles', {})
+    monkeypatch.setattr(company_profile, 'sector_of', lambda symbol: {'name': 'Microsoft', 'sector': 'tecnologia'})
+    monkeypatch.setattr(company_profile, 'wikipedia', lambda names, lang: ('Texto da Wikipedia.', 'https://pt.wikipedia.org/wiki/Microsoft', None))
+    state = {'written': None, 'writing': True}
+    monkeypatch.setattr(company_business, 'description', lambda symbol, lang, name, on_ready=None: (state['written'], state['writing']))
+    first = company_profile.profile('MSFT', 'pt')
+    assert first['about'] == 'Texto da Wikipedia.' and first['aboutPending'] is True
+    state.update(written={'text': 'A Microsoft desenvolve software.', 'source': {'name': 'SEC', 'url': None}}, writing=False)
+    company_profile.forget('MSFT')
+    second = company_profile.profile('MSFT', 'pt')
+    assert second['about'] == 'A Microsoft desenvolve software.' and second['aboutPending'] is False

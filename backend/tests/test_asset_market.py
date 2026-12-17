@@ -104,3 +104,17 @@ def test_a_comparison_the_providers_reject_leaves_the_chart(monkeypatch):
     assert len(body['series'][0]['points']) == 2 and body['series'][1] == {'label': 'S&P', 'points': []}
 
 
+
+
+def test_eps_and_price_share_the_multiples_basis(monkeypatch):
+    annual = [quarter(f'{y}-12-31', 400, 40, eps=0.4) for y in range(2014, 2026)]
+    feed_rows(monkeypatch, [], annual)
+    feed = {'source': 'Yahoo Finance', 'points': [{'time': f'{y}-12-01', 'close': 10.0 + (y - 2014)} for y in range(2014, 2026)]}
+    monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda s, p, quote_only=False: feed)
+    points = asset_market.eps_and_price('PETR4', 100)
+    assert len(points) == 10 and points[-1] == {'time': '2025-12-31', 'eps': 0.4, 'price': 21.0}
+    pe = asset_market.multiples_history('PETR4', 'pe', 100)[-1]['value']
+    assert points[-1]['price'] / points[-1]['eps'] == pe
+    import cvm_fundamentals
+    monkeypatch.setattr(cvm_fundamentals, 'rows_for', lambda symbol, kind='quarterly': None)
+    assert asset_market.eps_and_price('PETR4', 100) is None

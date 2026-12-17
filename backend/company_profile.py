@@ -1,7 +1,8 @@
 """What a company does and which sector it is in, for the asset page's About section and the portfolio's sector chart.
 
-Sector: B3's listed-company detail for Brazilian shares, the SEC's industry code for US ones. Description: the lead
-section of the company's Wikipedia article, checked to be about a company of that name, else B3's activity line."""
+Sector: B3's listed-company detail for Brazilian shares, the SEC's industry code for US ones. Description: the AI's
+summary of the business (company_business) once written, until then the lead section of the company's Wikipedia
+article, checked to be about a company of that name, else B3's activity line."""
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -219,7 +220,7 @@ def wikidata(item, lang):
         except (KeyError, TypeError, ValueError):
             pass
     ids = {key: next((v.get('id') for v in _claims(entity, prop) if isinstance(v, dict) and re.fullmatch(r'Q\d+', v.get('id') or '')), None)
-           for key, prop in (('headquarters', 'P159'), ('ceo', 'P169'))}
+           for key, prop in (('headquarters', 'P159'), ('ceo', 'P169'), ('country', 'P17'))}
     wanted = [q for q in ids.values() if q]
     if wanted:
         response = requests.get('https://www.wikidata.org/w/api.php', headers=HEADERS, timeout=6, params={
@@ -271,17 +272,32 @@ def profile(symbol, lang='pt'):
     source = {'name': 'Wikipedia', 'url': url} if about else None
     if not about and detail.get('activity'):
         about, source = detail['activity'][:1400], {'name': 'B3', 'url': None}
+    # The AI's fuller summary of the business and its segments replaces the encyclopedia's once it is written.
+    import company_business
+    written, writing = company_business.description(symbol, lang, detail.get('name') or detail.get('legal') or symbol, forget)
+    if written:
+        about, source = written['text'], written['source']
     sector = detail.get('sector')
     result = {'symbol': symbol, 'name': detail.get('name'), 'sector': SECTORS[sector][0 if lang == 'pt' else 1] if sector else None,
               'industry': detail.get('industry'), 'website': _website(detail.get('website')), 'about': about, 'source': source,
               'founded': facts.get('founded'), 'headquarters': facts.get('headquarters') or detail.get('city'),
               'employees': facts.get('employees'), 'ceo': facts.get('ceo'), 'segment': detail.get('segment'),
-              'registrar': detail.get('registrar')}
+              'registrar': detail.get('registrar'),
+              'country': facts.get('country') or (('Brasil' if lang == 'pt' else 'Brazil') if B3.fullmatch(symbol) else None),
+              'aboutPending': writing}
     with _lock:
         if len(_profiles) > 4096:
             _profiles.clear()
-        _profiles[key] = (time.monotonic() + (WEEK if about and not failed else HOUR), result)
+        # While the summary is being written the profile is asked again shortly, so keep it only a minute.
+        _profiles[key] = (time.monotonic() + (60 if writing else WEEK if about and not failed else HOUR), result)
     return result
+
+
+def forget(symbol):
+    """Drop a company's cached profiles, so the next visit picks up its new summary."""
+    with _lock:
+        for key in [k for k in _profiles if k[0] == symbol]:
+            _profiles.pop(key, None)
 
 
 def _website(value):

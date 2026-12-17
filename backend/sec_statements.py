@@ -35,7 +35,12 @@ FLOW_TAGS = {
     'sbc': ('ShareBasedCompensation', 'AllocatedShareBasedCompensationExpense'),
     'rnd': ('ResearchAndDevelopmentExpense', 'ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost'),
     'interestExpense': ('InterestExpense', 'InterestExpenseNonoperating', 'InterestExpenseDebt'),
+    # Parts of D&A for companies whose cash flow line is their own tag (Microsoft's "depreciation, amortization and
+    # other" isn't in the standard taxonomy): depreciation and the amortization of intangibles, each from its note.
+    'depreciation': ('Depreciation', 'DepreciationNonproduction'),
+    'amortization': ('AmortizationOfIntangibleAssets',),
 }
+PARTS = ('depreciation', 'amortization')
 STOCK_TAGS = {
     'equity': ('StockholdersEquity',),
     'assets': ('Assets',),
@@ -188,6 +193,9 @@ def rows(symbol, period):
         row = {'end': date.fromisoformat(end), **{k: values[k].get(end) for k in FLOW_TAGS}}
         for k in STOCK_TAGS:
             row[k] = stocks[k].get(end)
+        parts = [row.pop(k) for k in PARTS]
+        if row['da'] is None and parts[0] is not None:
+            row['da'] = parts[0] + (parts[1] or 0)
         if row['ebit'] is not None and row['da'] is not None:
             row['ebitda'] = row['ebit'] + row['da']
         else:
