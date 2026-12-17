@@ -55,8 +55,10 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
   // zoom = [from, to] as fractions of the loaded series, set with the strip under the chart; at = the point being read.
   // Both belong to the request they were set on, so a new period or comparison always opens whole.
   const [zoomed, setZoomed] = useState<{ key: string; z: [number, number] } | null>(null), [reading, setReading] = useState<{ key: string; i: number } | null>(null);
-  const zoom = zoomed?.key === key ? zoomed.z : null, at = reading?.key === key ? reading.i : null;
-  const setZoom = (z: [number, number] | null) => setZoomed(z && { key, z }), setAt = (i: number | null) => setReading(i === null ? null : { key, i });
+  // The quote that stands in while the history loads counts as its own view, so neither carries over when the history arrives.
+  const view = `${key}|${series ? "history" : "quote"}`;
+  const zoom = zoomed?.key === view ? zoomed.z : null, at = reading?.key === view ? reading.i : null;
+  const setZoom = (z: [number, number] | null) => setZoomed(z && { key: view, z }), setAt = (i: number | null) => setReading(i === null ? null : { key: view, i });
   const box = useRef<HTMLDivElement>(null), strip = useRef<HTMLDivElement>(null), grab = useRef<{ edge: 0 | 1 | 2; start: number; zoom: [number, number] } | null>(null);
   const auth = useRef(authorized);
   useEffect(() => { auth.current = authorized; }, [authorized]);
