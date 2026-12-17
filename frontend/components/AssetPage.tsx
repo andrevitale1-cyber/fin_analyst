@@ -19,6 +19,8 @@ type ResultsHighlights = { score: number | null; points: string[]; verdict: stri
 type CallHighlights = { tone: string | null; points: string[] };
 type Quarter = { year: number; quarter: number; released: boolean; releaseUrl: string | null; results: Saved<ResultsHighlights>; call: Saved<CallHighlights> };
 type Point = { time: string; close: number };
+type ChartEvent = { date: string; kind: "dividend" | "split" | "reverseSplit"; amount?: number; ratio?: [number, number] };
+const EVENT_STYLE: Record<ChartEvent["kind"], { letter: string; color: string }> = { dividend: { letter: "D", color: "#188a5a" }, split: { letter: "S", color: "#7c4ddb" }, reverseSplit: { letter: "G", color: "#c46a12" } };
 type Metric = "marketCap" | "pe" | "pb" | "psr" | "pEbitda" | "pEbit" | "pFco" | "pFcl" | "pAssets" | "evRevenue" | "evEbitda" | "evEbit" | "eps" | "bvps" | "dps" | "dividendYield" | "buybackYield" | "totalYield" | "dividendYield5y" | "payout" | "retainedEarnings" | "grossMargin" | "ebitdaMargin" | "ebitMargin" | "netMargin" | "daEbitda" | "rndRevenue" | "capexRevenue" | "capexDa" | "capexFco" | "sbcFco" | "ppeAssets" | "goodwillAssets" | "roe" | "roic" | "roa" | "cagrRevenue5y" | "cagrEbit5y" | "cagrProfit5y" | "cagrEps5y" | "cagrFco5y" | "netDebtEbitda" | "netDebtEquity" | "debtEquity" | "currentRatio" | "quickRatio" | "interestCoverage";
 type Asset = {
   symbol: string;
@@ -50,8 +52,8 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
   const [range, setRange] = useState<Range>("5y"), [cmp, setCmp] = useState<string[]>([]), [comparing, setComparing] = useState(false);
   // Each answer keeps the request it came from, so the last period's line never stands in for the new one while it loads.
   const key = `${symbol}|${range}|${cmp.join(",")}`;
-  const [loaded, setLoaded] = useState<{ key: string; series: { label: string; points: Point[] }[] | null; failed: boolean } | null>(null);
-  const series = loaded?.key === key ? loaded.series : null, failed = loaded?.key === key && loaded.failed;
+  const [loaded, setLoaded] = useState<{ key: string; series: { label: string; points: Point[] }[] | null; events?: ChartEvent[]; failed: boolean } | null>(null);
+  const series = loaded?.key === key ? loaded.series : null, failed = loaded?.key === key && loaded.failed, events = (loaded?.key === key && loaded.events) || [];
   // zoom = [from, to] as fractions of the loaded series, set with the strip under the chart; at = the point being read.
   // Both belong to the request they were set on, so a new period or comparison always opens whole.
   const [zoomed, setZoomed] = useState<{ key: string; z: [number, number] } | null>(null), [reading, setReading] = useState<{ key: string; i: number } | null>(null);
@@ -66,7 +68,7 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
     let live = true;
     auth.current(`/api/assets/${encodeURIComponent(symbol)}/history?range=${range}&compare=${encodeURIComponent(cmp.join(","))}`)
       .then(r => { if (!r.ok) throw new Error("history"); return r.json(); })
-      .then(b => { if (live) { setLoaded({ key, series: b.series, failed: false }); } })
+      .then(b => { if (live) { setLoaded({ key, series: b.series, events: Array.isArray(b.events) ? b.events : [], failed: false }); } })
       .catch(() => { if (live) setLoaded({ key, series: null, failed: true }); });
     return () => { live = false; };
   }, [range, cmp, symbol, key]);
@@ -100,6 +102,26 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
     data[0].times.forEach((t, i) => { const d = toDate(t), key = long ? String(d.getFullYear()) : `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getFullYear()).slice(2)}`; if (prev && key !== prev) ticks.push({ i, label: key }); prev = key; });
   }
   const every = Math.max(1, Math.ceil(ticks.length / 5)), shown = ticks.filter((_, k) => k % every === 0);
+  // Each payout or split sits on the first point on or after its day, so touching that point tells what happened.
+  const marks: { i: number; list: ChartEvent[] }[] = [];
+  if (data[0] && n > 1) {
+    const stamps = data[0].times.map(t => toDate(t).getTime()), first = stamps[0], last = stamps[n - 1];
+    for (const ev of events) {
+      const when = toDate(ev.date).getTime(); if (when < first - 864e5 || when > last + 864e5) continue;
+      const i = Math.min(n - 1, Math.max(0, stamps.findIndex(v => v >= when) === -1 ? n - 1 : stamps.findIndex(v => v >= when)));
+      const hit = marks.find(m => m.i === i); if (hit) hit.list.push(ev); else marks.push({ i, list: [ev] });
+    }
+  }
+  // Markers closer than a few percent of the width share one dot, the split's letter winning over a payout's.
+  const dots: { i: number; kind: ChartEvent["kind"]; count: number }[] = [];
+  for (const m of [...marks].sort((a, b) => a.i - b.i)) {
+    const kind = m.list.some(e => e.kind === "split") ? "split" : m.list.some(e => e.kind === "reverseSplit") ? "reverseSplit" : "dividend", prev = dots[dots.length - 1];
+    if (prev && x(m.i) - x(prev.i) < 4) { prev.count += m.list.length; if (kind !== "dividend") prev.kind = kind; } else dots.push({ i: m.i, kind, count: m.list.length });
+  }
+  const eventText = (ev: ChartEvent) => ev.kind === "dividend" ? `${en ? "Payout" : "Provento"} ${/\d$/.test(symbol) ? "R$" : "US$"} ${money(ev.amount ?? 0)} ${en ? "per share" : "por ação"}`
+    : ev.kind === "split" ? `${en ? "Split" : "Desdobramento"} ${ev.ratio?.[1]}:${ev.ratio?.[0]}` : `${en ? "Reverse split" : "Grupamento"} ${ev.ratio?.[1]}:${ev.ratio?.[0]}`;
+  const atEvents = at != null ? marks.find(m => m.i === at)?.list ?? [] : [];
+  const kinds = [...new Set(marks.flatMap(m => m.list.map(e => e.kind)))];
   const pick = (clientX: number) => { const r = box.current?.getBoundingClientRect(); if (!r || n < 2) return; setAt(Math.max(0, Math.min(n - 1, Math.round((clientX - r.left) / r.width * (n - 1))))); };
   // The strip: drag either handle to move that edge, or the shaded window to slide it.
   const stripAt = (clientX: number) => { const r = strip.current!.getBoundingClientRect(); return Math.min(1, Math.max(0, (clientX - r.left) / r.width)); };
@@ -155,6 +177,7 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
               {!pct || k === 0 ? <span>{money(then)}</span> : null}
               <span className={since != null && since < 0 ? "text-[#ff8f8f]" : "text-[#7ee2b0]"} title={en ? "Change from this day to the last one" : "Variação deste dia até o último"}>{percent(since)}</span>
             </span>; })}
+            {atEvents.map((ev, j) => <span key={j} className="mt-1 flex items-center gap-1.5 whitespace-nowrap"><span className="flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-white" style={{ background: EVENT_STYLE[ev.kind].color }}>{EVENT_STYLE[ev.kind].letter}</span>{eventText(ev)}</span>)}
             <span className="mt-1 block text-center text-[10px] text-[#b9b9c6]">{en ? "change to the last day" : "variação até o último dia"}</span>
           </div>}
         </div>
@@ -162,6 +185,10 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
           {[0, 0.5, 1].map(f => <span key={f} className="absolute right-0 -translate-y-1/2" style={{ top: 8 + f * (H - 16) }}>{axis(max - f * spanY)}</span>)}
         </div>
       </div>
+      {dots.length > 0 && <div className="relative mr-14 mt-1 h-5">{dots.map(d => <button key={d.i} type="button" onClick={() => setAt(d.i)}
+        aria-label={`${fmtDay(data[0].times[d.i])}: ${marks.filter(m => m.i >= d.i && x(m.i) - x(d.i) < 4).flatMap(m => m.list).map(eventText).join(", ")}`}
+        className="absolute top-0 flex h-5 min-w-5 -translate-x-1/2 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white focus-visible:outline-2 focus-visible:outline-[#5266eb]"
+        style={{ left: `${x(d.i)}%`, background: EVENT_STYLE[d.kind].color }}>{EVENT_STYLE[d.kind].letter}{d.count > 1 ? <span className="ml-0.5 font-medium">{d.count}</span> : null}</button>)}</div>}
       <div aria-hidden="true" className="relative mr-14 mt-1 h-4 text-[10px] tabular-nums text-[#9a9aa6]">{shown.map(t => x(t.i) > 4 && x(t.i) < 96 && <span key={t.i} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${x(t.i)}%` }}>{t.label}</span>)}</div>
       {full.length > 2 && <div ref={strip} className="relative mr-14 mt-3 h-12 touch-none select-none rounded-lg bg-[#f7f7f9]" onPointerMove={onStripMove} onPointerUp={() => { grab.current = null; }} onPointerCancel={() => { grab.current = null; }}>
         <svg viewBox="0 0 100 48" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden="true">
@@ -176,6 +203,7 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
           onPointerDown={e => { e.stopPropagation(); e.currentTarget.setPointerCapture?.(e.pointerId); grab.current = { edge, start: stripAt(e.clientX), zoom: [z[0], z[1]] }; }} onPointerMove={onStripMove} onPointerUp={() => { grab.current = null; }}
           onKeyDown={e => { const step = e.key === "ArrowLeft" ? -0.02 : e.key === "ArrowRight" ? 0.02 : 0; if (!step) return; e.preventDefault(); const nz: [number, number] = [z[0], z[1]]; nz[edge] = Math.min(1, Math.max(0, nz[edge] + step)); if (nz[1] - nz[0] >= 0.03) setZoom(nz); }} />)}
       </div>}
+      {kinds.length > 0 && <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[#70707d]">{kinds.map(k => <span key={k} className="inline-flex items-center gap-1"><span aria-hidden="true" className="flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-white" style={{ background: EVENT_STYLE[k].color }}>{EVENT_STYLE[k].letter}</span>{k === "dividend" ? (en ? "Dividends and interest on equity" : "Dividendos e JCP") : k === "split" ? (en ? "Split" : "Desdobramento") : (en ? "Reverse split" : "Grupamento")}</span>)}</p>}
       {zoom && <button type="button" onClick={() => setZoom(null)} className="mt-2 rounded-full bg-[#e8ebfc] px-3 py-1 text-xs text-[#3b4bc8] hover:bg-[#dde2fa]">{en ? "Show the whole period" : "Ver o período todo"}</button>}
       <div className="mt-4 grid grid-cols-2 gap-3">
         {([[en ? "Return in the period" : "Retorno no período", (d: typeof data[number]) => d.change], [en ? "Yearly return" : "Retorno anual", (d: typeof data[number]) => d.change != null && years >= 1 ? (Math.pow(1 + d.change / 100, 1 / years) - 1) * 100 : null]] as const).map(([title, value], j) => <div key={title} className="rounded-2xl bg-[#f7f7f9] p-4">
@@ -311,20 +339,56 @@ function EpsPriceChart({ symbol, authorized, en, currency }: { symbol: string; a
   }, [symbol]);
   const locale = en ? "en-US" : "pt-BR";
   const money = (v: number | null) => v == null || !Number.isFinite(v) ? "—" : new Intl.NumberFormat(locale, { style: "currency", currency: currency || "BRL", maximumFractionDigits: 2, minimumFractionDigits: 2 }).format(v);
-  const eps = en ? "EPS" : "LPA", price = en ? "Price" : "Cotação";
+  const eps = en ? "EPS" : "LPA", price = en ? "Price at year end" : "Cotação no fim do ano";
   return failed ? <p className="text-sm text-[#70707d]">{en ? "Could not load the chart." : "Não foi possível carregar o gráfico."}</p>
     : !points ? <p className="flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>
       : points.length < 2 ? <p className="text-sm text-[#70707d]">{en ? "Not enough history yet." : "Ainda não há histórico suficiente."}</p>
-        : <div>
-          <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#4a4a57]">
-            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3.5 rounded bg-[#5266eb]" />{en ? "EPS" : "LPA"}</span>
-            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3.5 rounded bg-[#e0457b]" />{en ? "Price at year end" : "Cotação no fim do ano"}</span>
-          </p>
-          <HistoryChart en={en} label={en ? "Earnings per share and price, yearly" : "LPA e cotação, por ano"} series={[
-            { points: points.map(p => ({ time: p.time, value: p.eps })), color: "#5266eb", name: eps, format: money, kind: "line" },
-            { points: points.map(p => ({ time: p.time, value: p.price })), color: "#e0457b", name: price, format: money, kind: "line" },
-          ]} />
-        </div>;
+        : <YearLines en={en} label={en ? "Earnings per share and price, yearly" : "LPA e cotação, por ano"} times={points.map(p => p.time)} format={money}
+          lines={[{ name: eps, color: "#5266eb", values: points.map(p => p.eps) }, { name: price, color: "#e0457b", values: points.map(p => p.price) }]} />;
+}
+
+// Two yearly lines drawn like the quote chart: each on its own scale, the first one's on the left and the second
+// one's on the right, in the line's color; touch or drag across to read both values of a year.
+function YearLines({ en, label, times, lines, format }: { en: boolean; label: string; times: string[]; lines: { name: string; color: string; values: (number | null)[] }[]; format: (v: number | null) => string }) {
+  const [at, setAt] = useState<number | null>(null), box = useRef<HTMLDivElement>(null);
+  const locale = en ? "en-US" : "pt-BR", n = times.length, H = 200;
+  const x = (i: number) => n > 1 ? 4 + i / (n - 1) * 92 : 50;
+  const scales = lines.map(l => { const v = l.values.filter((a): a is number => a != null && Number.isFinite(a)); const lo = Math.min(0, ...v), hi = Math.max(...v, lo + 1e-9); return v.length ? { lo, hi } : null; });
+  const y = (k: number, v: number) => { const sc = scales[k]!; return 8 + (sc.hi - v) / ((sc.hi - sc.lo) || 1) * (H - 16); };
+  // A line breaks where a year has no value; a year with no neighbor shows as a dot.
+  const runs = (vals: (number | null)[]) => { const out: number[][] = []; let cur: number[] = []; vals.forEach((v, i) => { if (v == null || !Number.isFinite(v)) { if (cur.length) out.push(cur); cur = []; } else cur.push(i); }); if (cur.length) out.push(cur); return out; };
+  const axis = (v: number) => new Intl.NumberFormat(locale, { notation: Math.abs(v) >= 1e4 ? "compact" : "standard", maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 2 }).format(v);
+  const year = (t: string) => String(toDate(t).getFullYear());
+  const every = n > 6 ? 2 : 1;
+  const pick = (clientX: number) => { const r = box.current?.getBoundingClientRect(); if (!r || n < 2) return; const f = ((clientX - r.left) / r.width * 100 - 4) / 92; setAt(Math.max(0, Math.min(n - 1, Math.round(f * (n - 1))))); };
+  const side = (k: number) => <div aria-hidden="true" className={`relative w-10 shrink-0 text-[10px] tabular-nums ${k ? "text-left" : "text-right"}`} style={{ height: H, color: lines[k]?.color }}>
+    {scales[k] && [0, 0.5, 1].map(f => <span key={f} className={`absolute -translate-y-1/2 ${k ? "left-0" : "right-0"}`} style={{ top: 8 + f * (H - 16) }}>{axis(scales[k]!.hi - f * (scales[k]!.hi - scales[k]!.lo))}</span>)}
+  </div>;
+  return <div className="mt-2">
+    <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#4a4a57]">{lines.map(l => <span key={l.name} className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3.5 rounded" style={{ background: l.color }} />{l.name}</span>)}</p>
+    <div className="mt-3 flex gap-1.5">
+      {side(0)}
+      <div ref={box} className="relative min-w-0 flex-1 cursor-crosshair touch-pan-y select-none" style={{ height: H }} role="img" aria-label={label}
+        onPointerDown={e => pick(e.clientX)} onPointerMove={e => { if (e.pointerType === "mouse" || e.buttons) pick(e.clientX); }} onPointerLeave={e => { if (e.pointerType === "mouse") setAt(null); }}>
+        <svg viewBox={`0 0 100 ${H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden="true">
+          {[0, 0.5, 1].map(f => <line key={f} x1="0" x2="100" y1={8 + f * (H - 16)} y2={8 + f * (H - 16)} stroke="#ededf0" strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
+          {times.map((t, i) => i % every === (n - 1) % every && <line key={t} x1={x(i)} x2={x(i)} y1="0" y2={H} stroke="#f1f1f4" strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
+          {lines.map((l, k) => scales[k] && runs(l.values).filter(r => r.length > 1).map(r => <polyline key={`${k}-${r[0]}`} points={r.map(i => `${x(i).toFixed(3)},${y(k, l.values[i]!).toFixed(2)}`).join(" ")} fill="none" stroke={l.color} strokeWidth="1.75" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />))}
+          {at != null && <line x1={x(at)} x2={x(at)} y1="0" y2={H} stroke="#9a9aa6" strokeWidth="1" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
+        </svg>
+        {lines.map((l, k) => scales[k] && runs(l.values).filter(r => r.length === 1).map(r => <span key={`${k}-dot-${r[0]}`} aria-hidden="true" className="pointer-events-none absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ left: `${x(r[0])}%`, top: y(k, l.values[r[0]]!), background: l.color }} />))}
+        {at != null && lines.map((l, k) => scales[k] && l.values[at] != null && <span key={l.name} aria-hidden="true" className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white" style={{ left: `${x(at)}%`, top: y(k, l.values[at]!), background: l.color }} />)}
+        {at != null && <div role="status" className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-xl bg-[#1e1e2a] px-3 py-2 text-xs text-white shadow-lg" style={{ left: `${Math.max(25, Math.min(75, x(at)))}%` }}>
+          <span className="block text-center font-medium tabular-nums">{year(times[at])}</span>
+          {lines.map(l => <span key={l.name} className="mt-1 flex items-center gap-2 whitespace-nowrap tabular-nums"><span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ background: l.color }} />{l.name}: {format(l.values[at])}</span>)}
+        </div>}
+      </div>
+      {side(1)}
+    </div>
+    <div aria-hidden="true" className="relative mx-[46px] mt-1 h-4 text-[10px] tabular-nums text-[#9a9aa6]">{times.map((t, i) => i % every === (n - 1) % every && <span key={t} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${x(i)}%` }}>{year(t)}</span>)}</div>
+    <table className="sr-only"><caption>{label}</caption><thead><tr><th scope="col">{en ? "Year" : "Ano"}</th>{lines.map(l => <th key={l.name} scope="col">{l.name}</th>)}</tr></thead>
+      <tbody>{times.map((t, i) => <tr key={t}><th scope="row">{year(t)}</th>{lines.map(l => <td key={l.name}>{format(l.values[i])}</td>)}</tr>)}</tbody></table>
+  </div>;
 }
 
 function MultipleSheet({ name, help, en, onClose, children }: { name: string; help: string; en: boolean; onClose: () => void; children: React.ReactNode }) {
@@ -599,7 +663,7 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
     return adjust && (id === "operatingCash" || id === "freeCash") ? (v != null && row.sbc != null ? v - row.sbc : null) : v;
   };
   const heading = (id: keyof StatementRow, name: string) => adjust && (id === "operatingCash" || id === "freeCash") ? `${name} ${en ? "ex-SBC" : "aj. SBC"}` : name;
-  // Months show the fiscal year's end, as companies like Microsoft close theirs in June.
+    // Months show the fiscal year's end, as companies like Microsoft close theirs in June.
   const label = (row: StatementRow) => row.ttm ? `${row.end.slice(5, 7)}/${row.end.slice(2, 4)} ${en ? "LTM" : "12m"}` : period === "annual" ? `${row.end.slice(5, 7)}/${row.end.slice(0, 4)}` : `${row.end.slice(5, 7)}/${row.end.slice(2, 4)}`;
   const cell = (v: number | null | undefined, kind: "m" | "pct" | "x") => v == null || !Number.isFinite(v) ? "—"
     : kind === "pct" ? `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(v)}%`

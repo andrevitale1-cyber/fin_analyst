@@ -18,6 +18,8 @@ def test_history_puts_comparisons_and_cdi_on_the_asset_dates(monkeypatch):
             return snapshot([('2026-11-19', 120), ('2026-12-10', 126)])
         return snapshot([])
     monkeypatch.setattr(asset_market.market_data, 'market_snapshot', fake_snapshot)
+    monkeypatch.setattr(asset_market, 'corporate_events', lambda symbol: [
+        {'date': '2026-10-01', 'kind': 'dividend', 'amount': 0.5}, {'date': '2026-12-01', 'kind': 'split', 'ratio': [2, 1]}])
     monkeypatch.setattr(asset_market, 'cdi_index', lambda start, end: [(datetime(2026, 11, 20, tzinfo=timezone.utc), 100.0),
                                                                      (datetime(2026, 12, 2, tzinfo=timezone.utc), 100.5)])
     body = asset_market.history('PETR4', '30d', 'ibov,CDI,petr4,<x>', today=date(2026, 12, 16))
@@ -27,6 +29,21 @@ def test_history_puts_comparisons_and_cdi_on_the_asset_dates(monkeypatch):
     assert ibov['label'] == 'IBOV' and ibov['tracker'] == 'BOVA11'
     assert [p['close'] for p in ibov['points']] == [120, 120, 126]
     assert [p['close'] for p in cdi['points']] == [100.0, 100.0, 100.5]
+    assert body['events'] == [{'date': '2026-12-01', 'kind': 'split', 'ratio': [2, 1]}]  # only the chart's window
+
+
+def test_corporate_events_from_the_quote_provider(monkeypatch):
+    asset_market._events.clear()
+    chart = {'chart': {'result': [{'events': {
+        'dividends': {'1': {'amount': 0.25, 'date': 1735776000}, '2': {'amount': 0, 'date': 1735776000}},
+        'splits': {'3': {'numerator': 2, 'denominator': 1, 'date': 1700000000}, '4': {'numerator': 1, 'denominator': 10, 'date': 1600000000}}}}]}}
+    asked = []
+    monkeypatch.setattr(asset_market.market_data, '_json', lambda url, params, headers: asked.append((url, params)) or chart)
+    assert asset_market.corporate_events('WEGE3') == [
+        {'date': '2020-09-13', 'kind': 'reverseSplit', 'ratio': [1, 10]},
+        {'date': '2023-11-14', 'kind': 'split', 'ratio': [2, 1]},
+        {'date': '2025-01-02', 'kind': 'dividend', 'amount': 0.25}]
+    assert asked[0][0].endswith('/WEGE3.SA') and asked[0][1]['range'] == 'max'
 
 
 def test_compare_names_are_capped_and_cleaned():
@@ -100,8 +117,10 @@ def test_a_comparison_the_providers_reject_leaves_the_chart(monkeypatch):
             raise ValueError('Invalid symbol or range')
         return snapshot([('2026-12-01', 10), ('2026-12-15', 11)])
     monkeypatch.setattr(asset_market.market_data, 'market_snapshot', fake_snapshot)
+    monkeypatch.setattr(asset_market, 'corporate_events', lambda symbol: (_ for _ in ()).throw(ValueError('down')))
     body = asset_market.history('PETR4', '1y', 'S&P', today=date(2026, 12, 16))
     assert len(body['series'][0]['points']) == 2 and body['series'][1] == {'label': 'S&P', 'points': []}
+    assert body['events'] == []  # the markers' provider down never takes the chart with it
 
 
 

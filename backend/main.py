@@ -47,6 +47,7 @@ from agents.auto_fetcher import AutoFetcher
 from agents.search_client import SearchError
 from release_pipeline import fetch_release, ReleaseError, create_tables as create_release_tables
 from release_prefetch import start as start_release_prefetch, stop as stop_release_prefetch
+from statements_refresh import start as start_statements_refresh, stop as stop_statements_refresh
 from agents.prompt_builder import PromptBuilder
 from agents.x_bot_router import router as x_bot_router
 from account_limits import analysis_access, complete_usage, access_snapshot, require_active_user, create_tables as create_usage_tables
@@ -98,6 +99,7 @@ async def lifespan(app):
     start_comparison_worker()
     start_detailed_worker()
     start_release_prefetch()
+    start_statements_refresh()
     try:
         yield
     finally:
@@ -105,6 +107,7 @@ async def lifespan(app):
         stop_comparison_worker.set()
         stop_detailed_worker.set()
         stop_release_prefetch.set()
+        stop_statements_refresh.set()
 
 
 app = FastAPI(title="API Analisador Financeiro", lifespan=lifespan)

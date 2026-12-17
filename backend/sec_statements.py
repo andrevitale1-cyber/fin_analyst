@@ -29,7 +29,8 @@ FLOW_TAGS = {
     'taxes': ('IncomeTaxExpenseBenefit',),
     'discontinued': ('IncomeLossFromDiscontinuedOperationsNetOfTax',),
     'operatingCash': ('NetCashProvidedByUsedInOperatingActivities',),
-    'capex': ('PaymentsToAcquirePropertyPlantAndEquipment',),
+    # Nvidia and Amazon tag their purchases of equipment and intangibles together as productive assets.
+    'capex': ('PaymentsToAcquirePropertyPlantAndEquipment', 'PaymentsToAcquireProductiveAssets'),
     'dividends': ('PaymentsOfDividends', 'PaymentsOfDividendsCommonStock'),
     'buyback': ('PaymentsForRepurchaseOfCommonStock', 'PaymentsForRepurchaseOfEquity'),
     'sbc': ('ShareBasedCompensation', 'AllocatedShareBasedCompensationExpense'),

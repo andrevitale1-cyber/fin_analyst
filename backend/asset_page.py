@@ -64,6 +64,10 @@ def create_tables(cur):
     cur.execute('''CREATE TABLE IF NOT EXISTS company_descriptions (
         symbol TEXT NOT NULL, lang TEXT NOT NULL, text TEXT NOT NULL, source_name TEXT NOT NULL, source_url TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(symbol,lang))''')
+    # Each B3 ticker's statements from CVM, refreshed every night for all listed companies so pages open at once.
+    cur.execute('''CREATE TABLE IF NOT EXISTS b3_statements (
+        symbol TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('annual','quarterly')), rows JSONB NOT NULL,
+        complete BOOLEAN NOT NULL, refreshed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(symbol,kind))''')
     cur.execute('''CREATE TABLE IF NOT EXISTS asset_favorites (
         user_id TEXT NOT NULL, symbol TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(user_id,symbol))''')

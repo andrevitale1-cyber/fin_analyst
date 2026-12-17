@@ -111,6 +111,35 @@ def compare_names(raw):
     return names[:MAX_COMPARE]
 
 
+_events = {}
+
+
+def corporate_events(symbol):
+    """Every cash payout per share (dividends and, at B3, interest on equity) and every split or reverse split the
+    quote providers list for the ticker, oldest first, cached for six hours."""
+    cached = _events.get(symbol)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    chart = market_data._json('https://query1.finance.yahoo.com/v8/finance/chart/' + (symbol + '.SA' if B3.fullmatch(symbol) else symbol),
+                              {'range': 'max', 'interval': '3mo', 'events': 'div,split'}, {'User-Agent': 'Mozilla/5.0'})
+    found = (((chart.get('chart') or {}).get('result') or [{}])[0].get('events') or {}) if isinstance(chart, dict) else {}
+    out = []
+    day = lambda event: datetime.fromtimestamp(event['date'], timezone.utc).date().isoformat()
+    for event in (found.get('dividends') or {}).values():
+        amount = market_data.number(event.get('amount')) if isinstance(event, dict) else None
+        if amount and amount > 0 and isinstance(event.get('date'), (int, float)):
+            out.append({'date': day(event), 'kind': 'dividend', 'amount': round(amount, 6)})
+    for event in (found.get('splits') or {}).values():
+        top, bottom = (market_data.number(event.get(k)) if isinstance(event, dict) else None for k in ('numerator', 'denominator'))
+        if top and bottom and top > 0 and bottom > 0 and top != bottom and isinstance(event.get('date'), (int, float)):
+            out.append({'date': day(event), 'kind': 'split' if top > bottom else 'reverseSplit', 'ratio': [top, bottom]})
+    out.sort(key=lambda e: e['date'])
+    if len(_events) > 1000:
+        _events.clear()
+    _events[symbol] = (time.monotonic() + (6 * 3600 if chart else 60), out)
+    return out
+
+
 def history(symbol, page_range, compare, today=None):
     today = today or date.today()
     main = price_points(symbol, page_range, today)
@@ -133,7 +162,14 @@ def history(symbol, page_range, compare, today=None):
             values = [(_stamp(p['time']), p['close']) for p in points]
         values.sort(key=lambda row: row[0])
         series.append({'label': name, **({'tracker': TRACKERS[name]} if name in TRACKERS else {}), 'points': _on_grid(grid, values)})
-    return {'range': page_range, 'series': series}
+    events = []
+    if grid:
+        first, last = _stamp(grid[0]).date().isoformat(), _stamp(grid[-1]).date().isoformat()
+        try:
+            events = [e for e in corporate_events(symbol) if first <= e['date'] <= last]
+        except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
+            events = []  # the chart still draws without its markers
+    return {'range': page_range, 'series': series, 'events': events}
 
 
 # Quarterly statements -------------------------------------------------------------------------------------------------
