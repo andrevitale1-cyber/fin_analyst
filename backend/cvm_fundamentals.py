@@ -4,7 +4,9 @@ callers see None until it is done."""
 import csv
 from datetime import date
 import io
+import json
 import logging
+import math
 import re
 import threading
 import time
@@ -18,6 +20,8 @@ _lock = threading.Lock()
 _work = threading.Semaphore(1)  # one issuer at a time: each read walks several large CSVs
 _cache, _running, _partial = {}, set(), set()
 READY_SECONDS, MISS_SECONDS, UNKNOWN_SECONDS = 12 * 3600, 1800, 120
+# Rows kept in the database by the nightly refresh are read again within the hour, so a new night's rows show.
+STORED_SECONDS, STORED_DAYS = 3600, 7
 
 
 def _plain(text):
@@ -97,7 +101,12 @@ def _field(statement, code, desc):
         if level == 2 and code.startswith('6.03.') and re.search(r'RECOMPRA|(AQUISICAO|COMPRA)[A-Z ]*(ACOES|TESOURARIA)', desc) \
                 and not re.search(r'ALIENACAO|VENDA|LIQUID', desc):
             return 'buyback'
-        if level == 3 and code.startswith('6.01.01.') and re.search(r'BASEAD[OA]S? EM ACOES|OPCO(ES|OES) DE (COMPRA DE )?ACOES|PLANO DE (OPCOES|ACOES)|STOCK OPTION', desc):
+        # Companies name the line in many ways: share-based pay, stock options, restricted or granted shares, incentive
+        # plans paid in shares. An incentive line that doesn't say it is paid in shares may be a cash bonus, so it stays out.
+        if level == 3 and code.startswith('6.01.01.') and re.search(
+                r'BASEAD[OA]S? EM ACOES|(REMUNERACAO|PAGAMENTOS?|PREMIO) EM ACOES|OPCO(ES|OES) DE (COMPRA DE )?ACOES|'
+                r'PLANOS? DE (OPCOES|ACOES)|STOCK OPTION|ACOES RESTRITAS|ACOES OUTORGADAS|OUTORGA DE (OPCOES|ACOES)|'
+                r'INCENTIVO[A-Z ]* EM ACOES|INCENTIVO[A-Z ]* ACOES|MATCHING', desc):
             return 'sbc'
     return None
 
@@ -127,28 +136,40 @@ def _read(zipped, kind, year, digits, code, ytd, stocks, shares, earlier=None):
 
     With earlier (a pair of dicts), an annual filing's comparative year, the year before it, is kept there too, so
     one archive gives two years."""
+    _scan(zipped, kind, year, lambda row: 0 if _ours(row, digits, code) else None, lambda key: (ytd, stocks, shares, earlier))
+
+
+def _scan(zipped, kind, year, pick, bags):
+    """Read one archive's filings of every issuer that pick(row) names (a key, or None for others) into the dicts
+    bags(key) gives as (ytd, stocks, shares, earlier). One pass serves one issuer or all of them."""
     prefix = f'{kind}_cia_aberta'
     filings = {}
     for row in _rows(zipped, f'{prefix}_{year}.csv'):
-        if _ours(row, digits, code):
-            version = int(row.get('VERSAO') or 0)
-            filings[row.get('DT_REFER', '')] = max(version, filings.get(row.get('DT_REFER', ''), 0))
+        key = pick(row)
+        if key is not None:
+            mine, ref = filings.setdefault(key, {}), row.get('DT_REFER', '')
+            mine[ref] = max(int(row.get('VERSAO') or 0), mine.get(ref, 0))
     if not filings:
         return
     for statement in ('DRE', 'BPA', 'BPP', 'DFC_MI'):
-        for scope in ('con', 'ind'):  # holdings may file only individual statements
-            seen = False
+        consolidated = set()  # issuers whose consolidated statement was read; holdings may file only individual ones
+        for scope in ('con', 'ind'):
             for row in _rows(zipped, f'{prefix}_{statement}_{scope}_{year}.csv'):
-                ref, end = row.get('DT_REFER', ''), row.get('DT_FIM_EXERC', '')
-                if not _ours(row, digits, code) or filings.get(ref) != int(row.get('VERSAO') or 0):
+                key = pick(row)
+                if key is None or key in consolidated and scope == 'ind':
                     continue
+                ref, end = row.get('DT_REFER', ''), row.get('DT_FIM_EXERC', '')
+                if filings.get(key, {}).get(ref) != int(row.get('VERSAO') or 0):
+                    continue
+                ytd, stocks, shares, earlier = bags(key)
                 if end == ref:
                     flows_to, stocks_to = ytd, stocks
                 elif earlier is not None and ref[4:] == '-12-31' and end == f'{int(ref[:4]) - 1}-12-31':
                     flows_to, stocks_to = earlier
                 else:
                     continue  # comparatives from other periods come from those periods' own filings
-                seen = True
+                if scope == 'con':
+                    consolidated.add(key)
                 if statement in ('DRE', 'DFC_MI') and row.get('DT_INI_EXERC', '') != end[:4] + '-01-01':
                     continue  # flows are read year to date and turned into quarters below
                 account, desc = row.get('CD_CONTA', ''), _plain(row.get('DS_CONTA'))
@@ -168,15 +189,13 @@ def _read(zipped, kind, year, digits, code, ytd, stocks, shares, earlier=None):
                     bucket.setdefault('eps', value)  # the first class listed (ON) when both are
                 else:
                     bucket[field] = value
-            if seen:
-                break
     for row in _rows(zipped, f'{prefix}_composicao_capital_{year}.csv'):
-        ref = row.get('DT_REFER', '')
-        if not _ours(row, digits, code) or filings.get(ref) != int(row.get('VERSAO') or 0):
+        key = pick(row)
+        if key is None or filings.get(key, {}).get(row.get('DT_REFER', '')) != int(row.get('VERSAO') or 0):
             continue
         count = _shares(row)
         if count:
-            shares[ref] = count
+            bags(key)[2][row.get('DT_REFER', '')] = count
 
 
 def _eps(row):
@@ -343,6 +362,11 @@ def years(cvm_code, cnpj, today=None):
             year -= 1  # read the year before on its own, so the gap is one year at most
             continue
         year -= 2
+    return _full_years(ytd, stocks, shares, earlier_flows, earlier_stocks, oldest), complete
+
+
+def _full_years(ytd, stocks, shares, earlier_flows, earlier_stocks, oldest):
+    """December rows from oldest on: a year's own filing wins over the comparative in the next year's."""
     for end, values in earlier_flows.items():
         ytd.setdefault(end, values)
     for end, values in earlier_stocks.items():
@@ -352,12 +376,122 @@ def years(cvm_code, cnpj, today=None):
     for v in flows.values():
         if 'eps' in v:
             v['_ytdEps'], v['_ytdNet'], v['_eps'] = v['eps'], v.get('netParent', v.get('netTotal')), v['eps']
-    return _build(flows, december(stocks), shares), complete
+    return _build(flows, december(stocks), shares)
+
+
+def _status(exc):
+    return getattr(getattr(exc, 'response', None), 'status_code', None)
+
+
+def read_all(cnpjs, today=None):
+    """Every given company's quarters and full years in one pass over CVM's archives, which hold all companies:
+    {'quarterly': {cnpj: rows}, 'annual': {cnpj: rows}} and, for each kind, whether every archive was read.
+
+    Reading the archives once costs about what reading them for one company does, so the nightly refresh reads
+    them for all the listed companies together. cnpjs are the 14 digits."""
+    from agents import cvm_itr
+    import cvm_financials
+    today = today or date.today()
+    wanted, memo = set(cnpjs), {}
+
+    def pick(row):
+        raw = row.get('CNPJ_CIA') or ''
+        if raw not in memo:
+            digits = re.sub(r'\D', '', raw)
+            memo[raw] = digits if digits in wanted else None
+        return memo[raw]
+
+    out, complete = {}, {}
+    for kind in ('quarterly', 'annual'):
+        bags, complete[kind] = {}, True
+        if kind == 'quarterly':
+            archives = [(k, y) for y in (today.year - 1, today.year) for k in ('dfp', 'itr')]
+            opener = {'dfp': cvm_financials.archive, 'itr': cvm_itr._archive}
+            bag = lambda key: bags.setdefault(key, ({}, {}, {}, None))
+        else:
+            # Every year's own filing, newest first; the oldest year comes from its successor's comparative.
+            archives = [('dfp', y) for y in range(today.year, today.year - YEARS, -1)]
+            opener = {'dfp': cvm_financials.archive}
+            bag = lambda key: bags.setdefault(key, ({}, {}, {}, ({}, {})))
+        for archive_kind, year in archives:
+            try:
+                with opener[archive_kind](year) as zipped:
+                    _scan(zipped, archive_kind, year, pick, bag)
+            except (requests.RequestException, ValueError, OSError, zipfile.BadZipFile, csv.Error) as exc:
+                # Only this year's archive may not be out yet; a past year missing leaves a gap.
+                complete[kind] = complete[kind] and _status(exc) == 404 and year == today.year
+                logger.info('cvm_fundamentals bulk kind=%s year=%s outcome=unavailable reason=%s', archive_kind, year,
+                            _status(exc) or type(exc).__name__)
+        found = {}
+        for key, (ytd, stocks, shares, earlier) in bags.items():
+            rows = _build(_quarterly(ytd), stocks, shares) if kind == 'quarterly' else \
+                _full_years(ytd, stocks, shares, *earlier, today.year - YEARS)[-YEARS:]
+            if rows:
+                found[key] = rows
+        out[kind] = found
+        bags.clear()
+    return out, complete
+
+
+def _encode(rows):
+    clean = lambda v: None if isinstance(v, float) and not math.isfinite(v) else v
+    return json.dumps([{k: (v.isoformat() if k == 'end' else clean(v)) for k, v in row.items()} for row in rows])
+
+
+def _decode(rows):
+    return [{**row, 'end': date.fromisoformat(row['end'])} for row in rows]
+
+
+def stored(symbol, kind):
+    """(rows, complete) kept in the database for the ticker in the last week, or None."""
+    from database import get_db_connection
+    conn = None
+    try:
+        conn = get_db_connection()
+        with conn.cursor() as cur:
+            cur.execute('''SELECT rows,complete FROM b3_statements WHERE symbol=%s AND kind=%s
+                AND refreshed_at > NOW() - make_interval(days => %s)''', (symbol, kind, STORED_DAYS))
+            row = cur.fetchone()
+        return (_decode(row[0] if isinstance(row[0], list) else json.loads(row[0])), bool(row[1])) if row else None
+    except Exception:  # noqa: BLE001 - without the database the page reads CVM as before
+        logger.info('cvm_fundamentals issuer=%s kind=%s outcome=store_unavailable', symbol, kind)
+        return None
+    finally:
+        if conn:
+            conn.close()
+
+
+def save(entries, conn=None):
+    """Keep (symbol, kind, rows, complete) in the database. A read that missed an archive never replaces a complete one."""
+    from database import get_db_connection
+    own = conn is None
+    try:
+        conn = conn or get_db_connection()
+        with conn.cursor() as cur:
+            for symbol, kind, rows, complete in entries:
+                cur.execute('''INSERT INTO b3_statements(symbol,kind,rows,complete) VALUES(%s,%s,%s::jsonb,%s)
+                    ON CONFLICT(symbol,kind) DO UPDATE SET rows=EXCLUDED.rows, complete=EXCLUDED.complete, refreshed_at=NOW()
+                    WHERE EXCLUDED.complete OR NOT b3_statements.complete''', (symbol, kind, _encode(rows), complete))
+        conn.commit()
+        return True
+    except Exception:  # noqa: BLE001
+        logger.info('cvm_fundamentals outcome=save_failed entries=%s', len(entries))
+        return False
+    finally:
+        if own and conn:
+            conn.close()
+
+
+def forget(symbol=None):
+    """Drop what this server holds in memory, so the next visit reads the database's newer rows."""
+    with _lock:
+        for key in [k for k in _cache if symbol is None or k[0] == symbol]:
+            del _cache[key]
 
 
 def _load(key):
     symbol, kind = key
-    rows, complete, known = [], False, True
+    rows, complete, known, saved = [], False, True, False
     try:
         with _work:
             import release_pipeline
@@ -366,6 +500,9 @@ def _load(key):
             if known:
                 rows, complete = (years if kind == 'annual' else quarters)(identity.get('cvm'), identity.get('cnpj'))
         logger.info('cvm_fundamentals issuer=%s kind=%s outcome=%s periods=%s', symbol, kind, 'found' if rows else 'not_found', len(rows))
+        # The next visit, on any server and after a deploy, starts from these; kept in the database, this server
+        # reads them again within the hour, so a night's refresh shows here too.
+        saved = bool(rows) and save([(symbol, kind, rows, complete)])
     except Exception:  # a background read must never take the page down
         logger.exception('cvm_fundamentals issuer=%s outcome=error', symbol)
     finally:
@@ -374,7 +511,8 @@ def _load(key):
                 _cache.clear()
             # A read that missed an archive is kept briefly, so the next visit tries the archives again.
             # When the company itself couldn't be identified, the next visit tries again within a couple of minutes.
-            _cache[key] = (time.monotonic() + (READY_SECONDS if rows and complete else MISS_SECONDS if known else UNKNOWN_SECONDS), rows)
+            _cache[key] = (time.monotonic() + (STORED_SECONDS if saved and complete else READY_SECONDS if rows and complete
+                                               else MISS_SECONDS if known else UNKNOWN_SECONDS), rows)
             (_partial.add if rows and not complete else _partial.discard)(key)
             _running.discard(key)
 
@@ -386,6 +524,14 @@ def rows_for(symbol, kind='quarterly'):
         cached = _cache.get(key)
         if cached and cached[0] > time.monotonic():
             return cached[1]
+        if key in _running:
+            return None
+    kept = stored(symbol, kind)  # the nightly refresh's rows, so a first visit doesn't wait for CVM
+    with _lock:
+        if kept and kept[0]:
+            _cache[key] = (time.monotonic() + STORED_SECONDS, kept[0])
+            (_partial.discard if kept[1] else _partial.add)(key)
+            return kept[0]
         if key in _running:
             return None
         _running.add(key)

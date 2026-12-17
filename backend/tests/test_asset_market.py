@@ -1,3 +1,4 @@
+import pytest
 from datetime import date, datetime, timezone
 
 import asset_market
@@ -18,6 +19,9 @@ def test_history_puts_comparisons_and_cdi_on_the_asset_dates(monkeypatch):
             return snapshot([('2026-11-19', 120), ('2026-12-10', 126)])
         return snapshot([])
     monkeypatch.setattr(asset_market.market_data, 'market_snapshot', fake_snapshot)
+    monkeypatch.setattr(asset_market, 'corporate_events', lambda symbol: [
+        {'date': '2026-10-01', 'kind': 'dividend', 'amount': 9.0}, {'date': '2026-12-01', 'kind': 'dividend', 'amount': 0.5},
+        {'date': '2026-12-01', 'kind': 'split', 'ratio': [2, 1]}])
     monkeypatch.setattr(asset_market, 'cdi_index', lambda start, end: [(datetime(2026, 11, 20, tzinfo=timezone.utc), 100.0),
                                                                      (datetime(2026, 12, 2, tzinfo=timezone.utc), 100.5)])
     body = asset_market.history('PETR4', '30d', 'ibov,CDI,petr4,<x>', today=date(2026, 12, 16))
@@ -27,6 +31,22 @@ def test_history_puts_comparisons_and_cdi_on_the_asset_dates(monkeypatch):
     assert ibov['label'] == 'IBOV' and ibov['tracker'] == 'BOVA11'
     assert [p['close'] for p in ibov['points']] == [120, 120, 126]
     assert [p['close'] for p in cdi['points']] == [100.0, 100.0, 100.5]
+    # The payout of 0.5 on 2026-12-01, after a close of 32, is reinvested from that day on; a split is no payout.
+    assert [p.get('total') for p in main['points']] == pytest.approx([32, 33 * (1 + 0.5 / 32), 36 * (1 + 0.5 / 32)], abs=1e-3)
+
+
+def test_corporate_events_from_the_quote_provider(monkeypatch):
+    asset_market._events.clear()
+    chart = {'chart': {'result': [{'events': {
+        'dividends': {'1': {'amount': 0.25, 'date': 1735776000}, '2': {'amount': 0, 'date': 1735776000}},
+        'splits': {'3': {'numerator': 2, 'denominator': 1, 'date': 1700000000}, '4': {'numerator': 1, 'denominator': 10, 'date': 1600000000}}}}]}}
+    asked = []
+    monkeypatch.setattr(asset_market.market_data, '_json', lambda url, params, headers: asked.append((url, params)) or chart)
+    assert asset_market.corporate_events('WEGE3') == [
+        {'date': '2020-09-13', 'kind': 'reverseSplit', 'ratio': [1, 10]},
+        {'date': '2023-11-14', 'kind': 'split', 'ratio': [2, 1]},
+        {'date': '2025-01-02', 'kind': 'dividend', 'amount': 0.25}]
+    assert asked[0][0].endswith('/WEGE3.SA') and asked[0][1]['range'] == 'max'
 
 
 def test_compare_names_are_capped_and_cleaned():
@@ -100,8 +120,10 @@ def test_a_comparison_the_providers_reject_leaves_the_chart(monkeypatch):
             raise ValueError('Invalid symbol or range')
         return snapshot([('2026-12-01', 10), ('2026-12-15', 11)])
     monkeypatch.setattr(asset_market.market_data, 'market_snapshot', fake_snapshot)
+    monkeypatch.setattr(asset_market, 'corporate_events', lambda symbol: (_ for _ in ()).throw(ValueError('down')))
     body = asset_market.history('PETR4', '1y', 'S&P', today=date(2026, 12, 16))
     assert len(body['series'][0]['points']) == 2 and body['series'][1] == {'label': 'S&P', 'points': []}
+    assert 'total' not in body['series'][0]['points'][-1]  # without the payouts the returns show the price change alone
 
 
 
@@ -147,3 +169,10 @@ def test_long_periods_window_the_full_history():
     points = [{'time': f'{y}-06-01', 'close': 1.0} for y in range(2000, 2027)]
     assert len(asset_market._window(points, 'max', date(2026, 12, 17))) == 27
     assert [p['time'][:4] for p in asset_market._window(points, '10y', date(2026, 12, 17))][0] == '2017'
+
+
+def test_brapis_adjusted_close_already_carries_the_payouts(monkeypatch):
+    monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda symbol, period, quote_only=False: {
+        'source': 'brapi', 'points': [{'time': '2026-12-01', 'close': 10, 'nominal': 11}, {'time': '2026-12-15', 'close': 12}]})
+    monkeypatch.setattr(asset_market, 'corporate_events', lambda symbol: (_ for _ in ()).throw(AssertionError('not needed')))
+    assert asset_market.price_points('PETR4', '30d', date(2026, 12, 16)) == [{'time': '2026-12-01', 'close': 10}, {'time': '2026-12-15', 'close': 12}]

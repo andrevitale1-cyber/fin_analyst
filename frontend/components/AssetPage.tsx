@@ -18,7 +18,7 @@ type Saved<T> = { analysisId: number; createdAt: string; highlights: T } | null;
 type ResultsHighlights = { score: number | null; points: string[]; verdict: string | null };
 type CallHighlights = { tone: string | null; points: string[] };
 type Quarter = { year: number; quarter: number; released: boolean; releaseUrl: string | null; results: Saved<ResultsHighlights>; call: Saved<CallHighlights> };
-type Point = { time: string; close: number };
+type Point = { time: string; close: number; total?: number };
 type Metric = "marketCap" | "pe" | "pb" | "psr" | "pEbitda" | "pEbit" | "pFco" | "pFcl" | "pAssets" | "evRevenue" | "evEbitda" | "evEbit" | "eps" | "bvps" | "dps" | "dividendYield" | "buybackYield" | "totalYield" | "dividendYield5y" | "payout" | "retainedEarnings" | "grossMargin" | "ebitdaMargin" | "ebitMargin" | "netMargin" | "daEbitda" | "rndRevenue" | "capexRevenue" | "capexDa" | "capexFco" | "sbcFco" | "ppeAssets" | "goodwillAssets" | "roe" | "roic" | "roa" | "cagrRevenue5y" | "cagrEbit5y" | "cagrProfit5y" | "cagrEps5y" | "cagrFco5y" | "netDebtEbitda" | "netDebtEquity" | "debtEquity" | "currentRatio" | "quickRatio" | "interestCoverage";
 type Asset = {
   symbol: string;
@@ -29,7 +29,7 @@ type Asset = {
 };
 type Profile = { name: string | null; sector: string | null; industry: string | null; website: string | null; about: string | null; source: { name: string; url: string | null } | null;
   founded?: number | null; headquarters?: string | null; employees?: number | null; ceo?: string | null; segment?: string | null; registrar?: string | null; country?: string | null; aboutPending?: boolean };
-type StatementRow = { end: string; ttm?: boolean } & Partial<Record<"revenue" | "ebitda" | "ebitdaMargin" | "da" | "ebit" | "financialResult" | "taxes" | "discontinued" | "netIncome" | "netMargin" | "equity" | "roe" | "cash" | "debt" | "debtWithLeases" | "netDebtEbitda" | "operatingCash" | "freeCash" | "sbc" | "dividends" | "payout" | "dy", number | null>>;
+type StatementRow = { end: string; ttm?: boolean } & Partial<Record<"revenue" | "ebitda" | "ebitdaMargin" | "da" | "ebit" | "financialResult" | "taxes" | "discontinued" | "netIncome" | "netMargin" | "equity" | "roe" | "cash" | "debt" | "debtWithLeases" | "netDebtEbitda" | "operatingCash" | "freeCash" | "sbc" | "operatingCashLessSbc" | "freeCashLessSbc" | "capex" | "buyback" | "netDebt" | "eps" | "dividends" | "payout" | "dy", number | null>>;
 type NewAnalysis = (company: { name: string; ticker: string; market: string }) => void;
 type Job = { key: string; kind: "results" | "call" | "transcript" | "release" };
 type Authorized = (path: string, init?: RequestInit) => Promise<Response>;
@@ -78,8 +78,9 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
   // Any window keeps at least two points, so a short series never collapses to one and blanks the chart.
   const cut = (n: number) => { const b = Math.min(n - 1, Math.max(Math.round(z[0] * (n - 1)) + 1, Math.round(z[1] * (n - 1)))), a = Math.max(0, Math.min(Math.round(z[0] * (n - 1)), b - 1)); return [a, b] as const; };
   const data = lines.map(l => {
-    const [a, b] = cut(l.points.length), pts = l.points.slice(a, b + 1), closes = pts.map(p => p.close), first = closes[0], last = closes[closes.length - 1];
-    return { label: l.label, closes, values: pct ? closes.map(v => (v / first - 1) * 100) : closes, change: closes.length > 1 ? (last / first - 1) * 100 : null, times: pts.map(p => p.time) };
+    // Returns count the payouts reinvested (total), the price line stays the traded price.
+    const [a, b] = cut(l.points.length), pts = l.points.slice(a, b + 1), closes = pts.map(p => p.close), totals = pts.map(p => p.total ?? p.close), first = totals[0], last = totals[totals.length - 1];
+    return { label: l.label, closes, totals, values: pct ? totals.map(v => (v / first - 1) * 100) : closes, change: totals.length > 1 ? (last / first - 1) * 100 : null, times: pts.map(p => p.time) };
   });
   const all = data.flatMap(d => d.values).filter(Number.isFinite), min = pct ? Math.min(0, ...all) : Math.min(...all), max = pct ? Math.max(0, ...all) : Math.max(...all), spanY = max - min || 1;
   const t0 = data[0]?.times[0], t1 = data[0]?.times[data[0].times.length - 1], mainChange = data[0]?.change ?? null;
@@ -150,7 +151,7 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
           {at != null && data.map((d, k) => Number.isFinite(d.values[at]) && <span key={d.label} aria-hidden="true" className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white" style={{ left: `${x(at)}%`, top: y(d.values[at]), background: lineColor(k) }} />)}
           {at != null && main && <div role="status" className="pointer-events-none absolute z-10 -translate-x-1/2 rounded-xl bg-[#1e1e2a] px-3 py-2 text-xs text-white shadow-lg" style={{ left: `${Math.max(22, Math.min(78, x(at)))}%`, top: Math.min(H - 70, Math.max(0, y(main.values[at]) - 80)) }}>
             <span className="block text-center font-medium tabular-nums">{fmtDay(main.times[at])}</span>
-            {data.map((d, k) => { const then = d.closes[at], now = d.closes[d.closes.length - 1], since = then ? (now / then - 1) * 100 : null; return <span key={d.label} className="mt-1 flex items-center gap-2 whitespace-nowrap tabular-nums">
+            {data.map((d, k) => { const then = d.closes[at], since = d.totals[at] ? (d.totals[d.totals.length - 1] / d.totals[at] - 1) * 100 : null; return <span key={d.label} className="mt-1 flex items-center gap-2 whitespace-nowrap tabular-nums">
               <span className="rounded px-1.5 py-0.5 text-[11px] font-semibold" style={{ background: `${lineColor(k)}33`, color: pct ? COLORS[k % COLORS.length] : "#7ee2b0" }}>{d.label}</span>
               {!pct || k === 0 ? <span>{money(then)}</span> : null}
               <span className={since != null && since < 0 ? "text-[#ff8f8f]" : "text-[#7ee2b0]"} title={en ? "Change from this day to the last one" : "Variação deste dia até o último"}>{percent(since)}</span>
@@ -177,10 +178,11 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
           onKeyDown={e => { const step = e.key === "ArrowLeft" ? -0.02 : e.key === "ArrowRight" ? 0.02 : 0; if (!step) return; e.preventDefault(); const nz: [number, number] = [z[0], z[1]]; nz[edge] = Math.min(1, Math.max(0, nz[edge] + step)); if (nz[1] - nz[0] >= 0.03) setZoom(nz); }} />)}
       </div>}
       {zoom && <button type="button" onClick={() => setZoom(null)} className="mt-2 rounded-full bg-[#e8ebfc] px-3 py-1 text-xs text-[#3b4bc8] hover:bg-[#dde2fa]">{en ? "Show the whole period" : "Ver o período todo"}</button>}
-      <div className="mt-4 grid grid-cols-2 gap-3">
+      <p className="mt-4 text-xs text-[#70707d]">{en ? "Returns include dividends reinvested." : "Os retornos incluem os dividendos reinvestidos."}</p>
+      <div className="mt-2 grid grid-cols-2 gap-3">
         {([[en ? "Return in the period" : "Retorno no período", (d: typeof data[number]) => d.change], [en ? "Yearly return" : "Retorno anual", (d: typeof data[number]) => d.change != null && years >= 1 ? (Math.pow(1 + d.change / 100, 1 / years) - 1) * 100 : null]] as const).map(([title, value], j) => <div key={title} className="rounded-2xl bg-[#f7f7f9] p-4">
           <p className={`text-2xl font-semibold tabular-nums ${(value(data[0]) ?? 0) < 0 ? "text-[#b83535]" : j ? "text-[#1e1e2a]" : "text-[#188a5a]"}`}>{percent(value(data[0]))}</p>
-          <p className="mt-1 text-xs text-[#70707d]">{years >= 1 ? (en ? `${years.toFixed(years < 2 ? 1 : 0)} years` : `${new Intl.NumberFormat(locale, { maximumFractionDigits: years < 2 ? 1 : 0 }).format(years)} ${years < 2 ? "ano" : "anos"}`) : `${fmtDay(t0!)} – ${fmtDay(t1!)}`}</p>
+          {years >= 1 && <p className="mt-1 text-xs text-[#70707d]">{en ? `${years.toFixed(years < 2 ? 1 : 0)} years` : `${new Intl.NumberFormat(locale, { maximumFractionDigits: years < 2 ? 1 : 0 }).format(years)} ${years < 2 ? "ano" : "anos"}`}</p>}
           <p className="text-sm font-medium text-[#1e1e2a]">{title}</p>
           <div className="mt-2 flex flex-wrap gap-1.5">{data.map((d, k) => <span key={d.label} className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold tabular-nums text-[#4a4a57]">{pct && dot(k)}{d.label}{k > 0 && <span className="font-normal">{percent(value(d))}</span>}</span>)}</div>
         </div>)}
@@ -311,20 +313,64 @@ function EpsPriceChart({ symbol, authorized, en, currency }: { symbol: string; a
   }, [symbol]);
   const locale = en ? "en-US" : "pt-BR";
   const money = (v: number | null) => v == null || !Number.isFinite(v) ? "—" : new Intl.NumberFormat(locale, { style: "currency", currency: currency || "BRL", maximumFractionDigits: 2, minimumFractionDigits: 2 }).format(v);
-  const eps = en ? "EPS" : "LPA", price = en ? "Price" : "Cotação";
+  const eps = en ? "EPS" : "LPA", price = en ? "Price at year end" : "Cotação no fim do ano";
   return failed ? <p className="text-sm text-[#70707d]">{en ? "Could not load the chart." : "Não foi possível carregar o gráfico."}</p>
     : !points ? <p className="flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>
       : points.length < 2 ? <p className="text-sm text-[#70707d]">{en ? "Not enough history yet." : "Ainda não há histórico suficiente."}</p>
-        : <div>
-          <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#4a4a57]">
-            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3.5 rounded bg-[#5266eb]" />{en ? "EPS" : "LPA"}</span>
-            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3.5 rounded bg-[#e0457b]" />{en ? "Price at year end" : "Cotação no fim do ano"}</span>
-          </p>
-          <HistoryChart en={en} label={en ? "Earnings per share and price, yearly" : "LPA e cotação, por ano"} series={[
-            { points: points.map(p => ({ time: p.time, value: p.eps })), color: "#5266eb", name: eps, format: money, kind: "line" },
-            { points: points.map(p => ({ time: p.time, value: p.price })), color: "#e0457b", name: price, format: money, kind: "line" },
-          ]} />
-        </div>;
+        : <YearLines en={en} label={en ? "Earnings per share and price, yearly" : "LPA e cotação, por ano"} times={points.map(p => p.time)} format={money}
+          lines={[{ name: eps, color: "#5266eb", values: points.map(p => p.eps) }, { name: price, color: "#e0457b", values: points.map(p => p.price) }]} />;
+}
+
+// Two yearly lines drawn like the quote chart: each on its own scale, the first one's on the left and the second
+// one's on the right, in the line's color; touch or drag across to read both values of a year.
+function YearLines({ en, label, times, lines, format }: { en: boolean; label: string; times: string[]; lines: { name: string; color: string; values: (number | null)[] }[]; format: (v: number | null) => string }) {
+  const [at, setAt] = useState<number | null>(null), box = useRef<HTMLDivElement>(null);
+  // A touch or click anywhere outside the plot clears the year being read.
+  useEffect(() => {
+    if (at == null) return;
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setAt(null); };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [at]);
+  // Tall enough to see the two lines part or meet over the years.
+  const locale = en ? "en-US" : "pt-BR", n = times.length, H = 320;
+  const x = (i: number) => n > 1 ? 4 + i / (n - 1) * 92 : 50;
+  const scales = lines.map(l => { const v = l.values.filter((a): a is number => a != null && Number.isFinite(a)); const lo = Math.min(0, ...v), hi = Math.max(...v, lo + 1e-9); return v.length ? { lo, hi } : null; });
+  const y = (k: number, v: number) => { const sc = scales[k]!; return 8 + (sc.hi - v) / ((sc.hi - sc.lo) || 1) * (H - 16); };
+  // A line breaks where a year has no value; a year with no neighbor shows as a dot.
+  const runs = (vals: (number | null)[]) => { const out: number[][] = []; let cur: number[] = []; vals.forEach((v, i) => { if (v == null || !Number.isFinite(v)) { if (cur.length) out.push(cur); cur = []; } else cur.push(i); }); if (cur.length) out.push(cur); return out; };
+  const axis = (v: number) => new Intl.NumberFormat(locale, { notation: Math.abs(v) >= 1e4 ? "compact" : "standard", maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 2 }).format(v);
+  const year = (t: string) => String(toDate(t).getFullYear());
+  const every = n > 6 ? 2 : 1;
+  const pick = (clientX: number) => { const r = box.current?.getBoundingClientRect(); if (!r || n < 2) return; const f = ((clientX - r.left) / r.width * 100 - 4) / 92; setAt(Math.max(0, Math.min(n - 1, Math.round(f * (n - 1))))); };
+  const side = (k: number) => <div aria-hidden="true" className={`relative w-10 shrink-0 text-[10px] tabular-nums ${k ? "text-left" : "text-right"}`} style={{ height: H, color: lines[k]?.color }}>
+    {scales[k] && [0, 0.5, 1].map(f => <span key={f} className={`absolute -translate-y-1/2 ${k ? "left-0" : "right-0"}`} style={{ top: 8 + f * (H - 16) }}>{axis(scales[k]!.hi - f * (scales[k]!.hi - scales[k]!.lo))}</span>)}
+  </div>;
+  return <div className="mt-2">
+    <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#4a4a57]">{lines.map(l => <span key={l.name} className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3.5 rounded" style={{ background: l.color }} />{l.name}</span>)}</p>
+    <div className="mt-3 flex gap-1.5">
+      {side(0)}
+      <div ref={box} className="relative min-w-0 flex-1 cursor-crosshair touch-pan-y select-none" style={{ height: H }} role="img" aria-label={label}
+        onPointerDown={e => pick(e.clientX)} onPointerMove={e => { if (e.pointerType === "mouse" || e.buttons) pick(e.clientX); }} onPointerLeave={e => { if (e.pointerType === "mouse") setAt(null); }}>
+        <svg viewBox={`0 0 100 ${H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden="true">
+          {[0, 0.5, 1].map(f => <line key={f} x1="0" x2="100" y1={8 + f * (H - 16)} y2={8 + f * (H - 16)} stroke="#ededf0" strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
+          {times.map((t, i) => i % every === (n - 1) % every && <line key={t} x1={x(i)} x2={x(i)} y1="0" y2={H} stroke="#f1f1f4" strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
+          {lines.map((l, k) => scales[k] && runs(l.values).filter(r => r.length > 1).map(r => <polyline key={`${k}-${r[0]}`} points={r.map(i => `${x(i).toFixed(3)},${y(k, l.values[i]!).toFixed(2)}`).join(" ")} fill="none" stroke={l.color} strokeWidth="1.75" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />))}
+          {at != null && <line x1={x(at)} x2={x(at)} y1="0" y2={H} stroke="#9a9aa6" strokeWidth="1" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
+        </svg>
+        {lines.map((l, k) => scales[k] && runs(l.values).filter(r => r.length === 1).map(r => <span key={`${k}-dot-${r[0]}`} aria-hidden="true" className="pointer-events-none absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ left: `${x(r[0])}%`, top: y(k, l.values[r[0]]!), background: l.color }} />))}
+        {at != null && lines.map((l, k) => scales[k] && l.values[at] != null && <span key={l.name} aria-hidden="true" className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white" style={{ left: `${x(at)}%`, top: y(k, l.values[at]!), background: l.color }} />)}
+        {at != null && <div role="status" className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-xl bg-[#1e1e2a] px-3 py-2 text-xs text-white shadow-lg" style={{ left: `${Math.max(25, Math.min(75, x(at)))}%` }}>
+          <span className="block text-center font-medium tabular-nums">{year(times[at])}</span>
+          {lines.map(l => <span key={l.name} className="mt-1 flex items-center gap-2 whitespace-nowrap tabular-nums"><span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ background: l.color }} />{l.name}: {format(l.values[at])}</span>)}
+        </div>}
+      </div>
+      {side(1)}
+    </div>
+    <div aria-hidden="true" className="relative mx-[46px] mt-1 h-4 text-[10px] tabular-nums text-[#9a9aa6]">{times.map((t, i) => i % every === (n - 1) % every && <span key={t} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${x(i)}%` }}>{year(t)}</span>)}</div>
+    <table className="sr-only"><caption>{label}</caption><thead><tr><th scope="col">{en ? "Year" : "Ano"}</th>{lines.map(l => <th key={l.name} scope="col">{l.name}</th>)}</tr></thead>
+      <tbody>{times.map((t, i) => <tr key={t}><th scope="row">{year(t)}</th>{lines.map(l => <td key={l.name}>{format(l.values[i])}</td>)}</tr>)}</tbody></table>
+  </div>;
 }
 
 function MultipleSheet({ name, help, en, onClose, children }: { name: string; help: string; en: boolean; onClose: () => void; children: React.ReactNode }) {
@@ -567,14 +613,16 @@ const COLUMNS: [keyof StatementRow, string, string, "m" | "pct" | "x", keyof typ
   ["revenue", "Receita líq.", "Net revenue", "m", "result"], ["ebitda", "EBITDA", "EBITDA", "m", "result"], ["ebitdaMargin", "Mrg. EBITDA", "EBITDA mrg.", "pct", "result"],
   ["da", "D&A", "D&A", "m", "cash"], ["ebit", "EBIT", "EBIT", "m", "result"], ["financialResult", "Res. fin.", "Fin. result", "m", "result"],
   ["taxes", "Impostos", "Taxes", "m", "result"], ["discontinued", "Op. desc.", "Discont. ops", "m", "result"], ["netIncome", "Lucro líq.", "Net income", "m", "result"],
-  ["netMargin", "Mrg. líq.", "Net mrg.", "pct", "result"], ["equity", "Patrimônio", "Equity", "m", "balance"], ["roe", "ROE", "ROE", "pct", "balance"],
+  ["netMargin", "Mrg. líq.", "Net mrg.", "pct", "result"], ["eps", "LPA", "EPS", "x", "result"], ["equity", "Patrimônio", "Equity", "m", "balance"], ["roe", "ROE", "ROE", "pct", "balance"],
   ["cash", "Caixa & inv.", "Cash & inv.", "m", "balance"], ["debt", "Dívida", "Debt", "m", "balance"], ["debtWithLeases", "Dívida c/ leasing", "Debt incl. leases", "m", "balance"],
-  ["netDebtEbitda", "DL/EBITDA", "ND/EBITDA", "x", "balance"], ["operatingCash", "FCO", "OCF", "m", "cash"], ["freeCash", "FCL", "FCF", "m", "cash"],
-  ["dividends", "Proventos", "Dividends", "m", "payout"], ["payout", "Payout", "Payout", "pct", "payout"], ["dy", "DY", "DY", "pct", "payout"],
+  ["netDebt", "Dív. líq.", "Net debt", "m", "balance"], ["netDebtEbitda", "DL/EBITDA", "ND/EBITDA", "x", "balance"],
+  ["operatingCash", "FCO", "OCF", "m", "cash"], ["operatingCashLessSbc", "FCO aj.", "OCF ex-SBC", "m", "cash"], ["capex", "Capex", "Capex", "m", "cash"],
+  ["freeCash", "FCL", "FCF", "m", "cash"], ["freeCashLessSbc", "FCL aj.", "FCF ex-SBC", "m", "cash"],
+  ["buyback", "Recompra", "Buybacks", "m", "payout"], ["dividends", "Proventos", "Dividends", "m", "payout"], ["payout", "Payout", "Payout", "pct", "payout"], ["dy", "DY", "DY", "pct", "payout"],
 ];
 
 function StatementsTable({ symbol, authorized, en }: { symbol: string; authorized: Authorized; en: boolean }) {
-  const [period, setPeriod] = useState<"annual" | "quarterly">("annual"), [leases, setLeases] = useState(false), [lessSbc, setLessSbc] = useState(false);
+  const [period, setPeriod] = useState<"annual" | "quarterly">("annual"), [leases, setLeases] = useState(false);
   const [got, setGot] = useState<{ key: string; rows: StatementRow[]; currency: string; pending: boolean; failed?: boolean; stalled?: boolean; partial?: boolean } | null>(null);
   const key = `${symbol}:${period}`;
   useEffect(() => {
@@ -590,16 +638,18 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
     return () => { live = false; window.clearTimeout(timer); };
   }, [authorized, symbol, period, key]);
   const data = got?.key === key ? got : null, locale = en ? "en-US" : "pt-BR";
-  const columns = COLUMNS.filter(([id]) => id !== "debtWithLeases" || leases);
-  // Stock-based compensation is paid in shares, not cash: taking it out of the cash flows shows what owners keep after dilution.
-  const hasSbc = !!data?.rows.some(r => r.sbc != null), adjust = lessSbc && hasSbc;
+  // Share-based compensation (RBA) is paid in shares, not cash: the adjusted columns take it out of the cash flows,
+  // showing what owners keep after dilution. They show for every company whose statements carry the line.
+  const hasSbc = !!data?.rows.some(r => r.sbc != null);
+  const columns = COLUMNS.filter(([id]) => (id !== "debtWithLeases" || leases) && (hasSbc || (id !== "operatingCashLessSbc" && id !== "freeCashLessSbc")));
   const value = (row: StatementRow, id: keyof StatementRow) => {
-    const v = row[id] as number | null | undefined;
-    // A period without the compensation line shows a dash, never the flow as if it had none.
-    return adjust && (id === "operatingCash" || id === "freeCash") ? (v != null && row.sbc != null ? v - row.sbc : null) : v;
+    if (id === "operatingCashLessSbc" || id === "freeCashLessSbc") {
+      const v = row[id === "operatingCashLessSbc" ? "operatingCash" : "freeCash"];
+      return v != null && row.sbc != null ? v - row.sbc : null;  // a period without the line shows a dash, never the flow as if it had none
+    }
+    return row[id] as number | null | undefined;
   };
-  const heading = (id: keyof StatementRow, name: string) => adjust && (id === "operatingCash" || id === "freeCash") ? `${name} ${en ? "ex-SBC" : "aj. SBC"}` : name;
-  // Months show the fiscal year's end, as companies like Microsoft close theirs in June.
+    // Months show the fiscal year's end, as companies like Microsoft close theirs in June.
   const label = (row: StatementRow) => row.ttm ? `${row.end.slice(5, 7)}/${row.end.slice(2, 4)} ${en ? "LTM" : "12m"}` : period === "annual" ? `${row.end.slice(5, 7)}/${row.end.slice(0, 4)}` : `${row.end.slice(5, 7)}/${row.end.slice(2, 4)}`;
   const cell = (v: number | null | undefined, kind: "m" | "pct" | "x") => v == null || !Number.isFinite(v) ? "—"
     : kind === "pct" ? `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(v)}%`
@@ -614,7 +664,6 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
         {(["annual", "quarterly"] as const).map(p => <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)} className={`${seg} ${period === p ? "bg-white text-[#1e1e2a] shadow-sm" : "text-[#70707d]"}`}>{p === "annual" ? (en ? "Annual" : "Anual") : (en ? "Quarterly" : "Trimestral")}</button>)}
       </div>
       <label className="inline-flex min-h-9 items-center gap-2 text-sm text-[#4a4a57]"><input type="checkbox" checked={leases} onChange={e => setLeases(e.target.checked)} className="h-4 w-4 accent-[#5266eb]" />{en ? "Show debt with leases" : "Mostrar dívida com leasing"}</label>
-      {hasSbc && <label className="inline-flex min-h-9 items-center gap-2 text-sm text-[#4a4a57]"><input type="checkbox" checked={lessSbc} onChange={e => setLessSbc(e.target.checked)} className="h-4 w-4 accent-[#5266eb]" />{en ? "Cash flows less stock-based compensation" : "Fluxos de caixa ajustados pela remuneração em ações"}</label>}
     </div>
     {!data || (data.pending && data.rows.length === 0) ? <p className="mt-4 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{data?.pending ? (en ? "Reading the statements filed with CVM. The table fills in on its own." : "Lendo os balanços entregues à CVM. A tabela aparece sozinha.") : (en ? "Loading…" : "Carregando…")}</p>
       : data.rows.length === 0 ? <p className="mt-4 text-sm text-[#70707d]">{data.stalled ? (en ? "Reading CVM's statements is taking longer than usual. Open the page again in a few minutes." : "A leitura dos balanços na CVM está demorando mais que o normal. Abra a página de novo em alguns minutos.") : data.failed ? (en ? "Could not load the results table right now." : "Não foi possível carregar a tabela agora.") : (en ? "No statements available for this company yet." : "Ainda não há demonstrativos disponíveis desta empresa.")}</p>
@@ -623,7 +672,7 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
           <table className="w-full border-separate border-spacing-0 text-right text-sm tabular-nums">
             <thead><tr>
               <th scope="col" className="sticky left-0 z-10 border-b border-r border-[#ededf0] bg-white px-3 py-2 text-left text-xs font-medium text-[#70707d]">{period === "annual" ? (en ? "Year" : "Ano") : (en ? "Quarter" : "Trimestre")}</th>
-              {columns.map(([id, pt, enName, , group]) => <th key={id} scope="col" className={`whitespace-nowrap border-b border-[#ededf0] px-3 py-2 text-xs font-semibold ${GROUP_COLOR[group]}`}>{heading(id, en ? enName : pt)}</th>)}
+              {columns.map(([id, pt, enName, , group]) => <th key={id} scope="col" className={`whitespace-nowrap border-b border-[#ededf0] px-3 py-2 text-xs font-semibold ${GROUP_COLOR[group]}`}>{en ? enName : pt}</th>)}
             </tr></thead>
             <tbody>{data.rows.map(row => <tr key={`${row.end}-${row.ttm ? "ttm" : ""}`} className="group">
               <th scope="row" className="sticky left-0 z-10 whitespace-nowrap border-b border-r border-[#f4f4f7] border-r-[#ededf0] bg-white px-3 py-2 text-left font-medium group-hover:bg-[#fafafb]">{label(row)}</th>
@@ -631,7 +680,7 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
             </tr>)}</tbody>
           </table>
         </div>
-        <p className="mt-3 text-xs text-[#70707d]">{en ? `In millions of ${data.currency}. Debt excludes leases unless you show the column with them.` : `Em milhões de ${data.currency === "BRL" ? "reais" : "dólares"}. A dívida não inclui leasing, a não ser na coluna com leasing.`}{adjust ? (en ? " Operating and free cash flow are shown less stock-based compensation, which is paid in shares." : " FCO e FCL aparecem descontada a remuneração em ações, que é paga em ações e dilui os acionistas.") : ""}{data.partial ? (en ? " Some periods could not be read from CVM yet; open the page again later to fill them in." : " Alguns períodos ainda não foram lidos na CVM; abra a página mais tarde para completá-los.") : ""}</p>
+        <p className="mt-3 text-xs text-[#70707d]">{en ? `In millions of ${data.currency}. Debt excludes leases unless you show the column with them.` : `Em milhões de ${data.currency === "BRL" ? "reais" : "dólares"}. A dívida não inclui leasing, a não ser na coluna com leasing.`}{en ? ` EPS in ${data.currency} per share.` : ` LPA em ${data.currency === "BRL" ? "reais" : "dólares"} por ação.`}{hasSbc ? (en ? " OCF and FCF ex-SBC take out stock-based compensation, which is paid in shares." : " FCO aj. e FCL aj. descontam a remuneração baseada em ações (RBA), que é paga em ações e dilui os acionistas.") : ""}{data.partial ? (en ? " Some periods could not be read from CVM yet; open the page again later to fill them in." : " Alguns períodos ainda não foram lidos na CVM; abra a página mais tarde para completá-los.") : ""}</p>
       </>}
   </div>;
 }
@@ -807,7 +856,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
       {!asset && !error && <p className="mt-10 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>}
 
       {asset && <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6">
-        <div id="sec-about" className="grid scroll-mt-24 gap-3"><Card title={en ? "About" : "Sobre"}><About symbol={symbol} profile={profile} en={en} rating={<UserRating key={symbol} symbol={symbol} authorized={authorized} en={en} />} favorite={<FavoriteButton key={symbol} symbol={symbol} name={displayName(profile?.name) || symbol} authorized={authorized} en={en} />} /></Card>
+        <div id="sec-about" className="grid scroll-mt-24 grid-cols-1 gap-3"><Card title={en ? "About" : "Sobre"}><About symbol={symbol} profile={profile} en={en} rating={<UserRating key={symbol} symbol={symbol} authorized={authorized} en={en} />} favorite={<FavoriteButton key={symbol} symbol={symbol} name={displayName(profile?.name) || symbol} authorized={authorized} en={en} />} /></Card>
           <AboutFacts profile={profile} en={en} marketCap={asset.multiples.marketCap} currency={asset.quote.currency} /></div>
 
         <div id="sec-quote" className="scroll-mt-24"><Card title={en ? "Quote" : "Cotação"}>
@@ -816,7 +865,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
           <PriceChart symbol={symbol} authorized={authorized} en={en} fallback={asset.quote.points} onWindow={setView} />
         </Card></div>
 
-        <div id="sec-multiples" className="grid scroll-mt-24 gap-6"><Card title={en ? "Multiples" : "Múltiplos"}><MultiplesCard asset={asset} symbol={symbol} authorized={authorized} en={en} /></Card>
+        <div id="sec-multiples" className="grid scroll-mt-24 grid-cols-1 gap-6"><Card title={en ? "Multiples" : "Múltiplos"}><MultiplesCard asset={asset} symbol={symbol} authorized={authorized} en={en} /></Card>
           <Card title={en ? "EPS and price" : "LPA e cotação"}><EpsPriceChart symbol={symbol} authorized={authorized} en={en} currency={asset.quote.currency} /></Card></div>
 
         <div id="sec-table" className="scroll-mt-24"><Card title={en ? "Statements" : "Demonstrativos"}><StatementsTable symbol={symbol} authorized={authorized} en={en} /></Card></div>

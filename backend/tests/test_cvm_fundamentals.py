@@ -210,6 +210,10 @@ def test_new_cvm_lines_feed_the_indicators():
     assert f('DRE', '3.06.02', 'DESPESAS FINANCEIRAS') == 'interestExpense'
     assert f('DFC_MI', '6.03.05', 'AQUISICAO DE ACOES EM TESOURARIA') == 'buyback'
     assert f('DFC_MI', '6.01.01.07', 'PLANO DE OPCOES DE ACOES') == 'sbc'
+    for name in ('REMUNERACAO EM ACOES', 'PAGAMENTO BASEADO EM ACOES', 'PLANO DE ACOES RESTRITAS', 'PROGRAMA DE INCENTIVO DE LONGO PRAZO EM ACOES',
+                 'OUTORGA DE OPCOES', 'PLANO MATCHING'):
+        assert f('DFC_MI', '6.01.01.08', name) == 'sbc', name
+    assert f('DFC_MI', '6.01.01.08', 'PROVISAO PARA INCENTIVO DE LONGO PRAZO') is None  # may be a cash bonus
 
 
 def test_indicators_from_the_last_four_quarters():
@@ -234,6 +238,9 @@ def test_table_shows_da_as_a_cost_and_net_debt_over_ebitda():
     # a quarter without four quarters behind it gets no yearly ratio
     assert asset_market._table_row(row, flows, None, None, None, None, quarterly=True)['netDebtEbitda'] is None
     assert asset_market._table_row(row, flows | {'sbc': 7.0}, None)['sbc'] == 7.0  # for the cash flows less SBC
+    line = asset_market._table_row({**row, 'shares': 50.0}, flows | {'capex': 30.0, 'buyback': 4.0}, None)
+    assert line['capex'] == -30.0 and line['buyback'] == 4.0  # capex shown as the outflow it is
+    assert line['netDebt'] == 200.0 and line['eps'] == 1.0
 
 
 def test_five_year_dividend_yield_from_the_fiscal_years():
@@ -278,3 +285,86 @@ def test_annual_growth_finds_the_year_five_years_back_by_date():
     m = asset_market.metrics_at(rows, len(rows) - 1, None, None, None, annual=True)
     assert round(m['cagrRevenue5y'], 6) == round((2 ** (1 / 5) - 1) * 100, 6)
     assert asset_market.metrics_at(rows[1:], 3, None, None, None, annual=True)['cagrRevenue5y'] is None
+
+
+OTHER = '11.111.111/0001-11'
+
+
+def two_company_archive(kind, year, refs, value):
+    """One archive with two companies' filings, as CVM publishes them."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as z:
+        z.writestr(f'{kind}_cia_aberta_{year}.csv', 'CNPJ_CIA;DT_REFER;VERSAO;DENOM_CIA;CD_CVM\n'
+                   + '\n'.join(f'{c};{r};1;X;1' for c in (CNPJ, OTHER) for r in refs))
+        dre = [line(r, r[:4] + '-01-01', r, '3.11', 'Lucro ou Prejuízo Líquido Consolidado do Período', (value + i) * k, cnpj=c)
+               for i, r in enumerate(refs) for k, c in ((1, CNPJ), (2, OTHER))]
+        bpa = [line(r, '', r, '1', 'Ativo Total', 9000 * k, cnpj=c) for r in refs for k, c in ((1, CNPJ), (2, OTHER))]
+        z.writestr(f'{kind}_cia_aberta_DRE_con_{year}.csv', HEAD + '\n' + '\n'.join(dre))
+        z.writestr(f'{kind}_cia_aberta_BPA_con_{year}.csv', HEAD + '\n' + '\n'.join(bpa))
+    buffer.seek(0)
+    return zipfile.ZipFile(buffer)
+
+
+class Fresh:
+    """An archive that opens anew on each read, as the files on disk do."""
+    def __init__(self, build):
+        self.build = build
+    def __enter__(self):
+        self.zipped = self.build()
+        return self.zipped
+    def __exit__(self, *exc):
+        self.zipped.close()
+
+
+def test_one_pass_reads_every_company_like_one_at_a_time(archives):
+    def fill():
+        archives['dfp'] = {y: Fresh(lambda y=y: two_company_archive('dfp', y, [f'{y}-12-31'], 100 * (y - 2015))) for y in range(2017, 2026)}
+        archives['itr'] = {y: Fresh(lambda y=y: two_company_archive('itr', y, [f'{y}-03-31', f'{y}-06-30', f'{y}-09-30'], 10)) for y in (2025, 2026)}
+    today = date(2026, 12, 16)
+    fill()
+    found, complete = cvm_fundamentals.read_all({'62144175000120', '11111111000111'}, today)
+    assert complete == {'quarterly': False, 'annual': False}  # the 2026 DFP is missing for another reason than a 404
+    fill()
+    alone_quarters, _ = cvm_fundamentals.quarters(None, CNPJ, today)
+    assert found['quarterly']['62144175000120'] == alone_quarters
+    # Every year's own filing is read, so each year has its own numbers.
+    annual = found['annual']['62144175000120']
+    assert [(r['end'].year, r['netIncome']) for r in annual] == [(y, 100 * (y - 2015) * 1000) for y in range(2017, 2026)]
+    # The other company's own numbers, twice as large, never mix with the first one's.
+    assert [r['netIncome'] for r in found['annual']['11111111000111']] == [2 * r['netIncome'] for r in annual]
+    assert [r['assets'] for r in found['quarterly']['11111111000111']] == [2 * r['assets'] for r in alone_quarters]
+
+
+def test_rows_round_trip_through_the_database_format():
+    rows = [{'end': date(2025, 12, 31), 'revenue': 1.5, 'eps': float('nan'), 'shares': None}]
+    assert cvm_fundamentals._decode(__import__('json').loads(cvm_fundamentals._encode(rows))) == \
+        [{'end': date(2025, 12, 31), 'revenue': 1.5, 'eps': None, 'shares': None}]
+
+
+def test_a_first_visit_reads_the_nightly_rows_without_waiting(monkeypatch):
+    import importlib
+    module = importlib.reload(cvm_fundamentals)  # the conftest stubs rows_for; this test needs the real one
+    rows = [{'end': date(2025, 12, 31), 'revenue': 1.0}]
+    started = []
+    monkeypatch.setattr(module, 'stored', lambda symbol, kind: (rows, False))
+    monkeypatch.setattr(module.threading, 'Thread', lambda *a, **k: started.append(k) or None)
+    assert module.rows_for('WEGE3', 'annual') == rows
+    assert module.partial('WEGE3', 'annual') is True and not started
+    module.forget('WEGE3')
+    monkeypatch.setattr(module, 'stored', lambda symbol, kind: None)
+    monkeypatch.setattr(module.threading, 'Thread', lambda *a, **k: type('T', (), {'start': lambda self: started.append(k)})())
+    assert module.rows_for('WEGE3', 'annual') is None and started  # nothing kept yet: CVM is read in the background
+
+
+def test_only_this_years_archive_may_be_missing(monkeypatch):
+    import cvm_financials
+    from agents import cvm_itr
+    class Missing(OSError):
+        response = type('R', (), {'status_code': 404})()
+    def absent(year):
+        raise Missing()
+    monkeypatch.setattr(cvm_itr, '_archive', absent)
+    monkeypatch.setattr(cvm_financials, 'archive', absent)
+    found, complete = cvm_fundamentals.read_all({'62144175000120'}, date(2026, 12, 16))
+    # Last year's archives answering 404 leave a gap, so neither kind reads as complete.
+    assert found == {'quarterly': {}, 'annual': {}} and complete == {'quarterly': False, 'annual': False}

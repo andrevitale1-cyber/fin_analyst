@@ -62,3 +62,15 @@ def test_depreciation_and_amortization_notes_give_ebitda_when_the_cash_flow_line
     row = sec_statements.rows('MSFT', 'annual')[0]
     assert row['da'] == 39 and row['ebitda'] == 189 and row['sbc'] == 12
     assert 'depreciation' not in row and 'amortization' not in row
+
+
+def test_nvidias_productive_assets_line_gives_free_cash_flow(monkeypatch):
+    # Nvidia stopped using the PP&E purchases tag in 2020; its later capex sits under productive assets.
+    facts = {'Revenues': {'units': {'USD': [entry('2025-01-27', '2026-01-25', 500, '10-K')]}},
+             'NetCashProvidedByUsedInOperatingActivities': {'units': {'USD': [entry('2025-01-27', '2026-01-25', 100, '10-K')]}},
+             'PaymentsToAcquirePropertyPlantAndEquipment': {'units': {'USD': [entry('2011-01-31', '2012-01-29', 1, '10-K')]}},
+             'PaymentsToAcquireProductiveAssets': {'units': {'USD': [entry('2025-01-27', '2026-01-25', 6, '10-K')]}}}
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts, 'dei': {}})
+    monkeypatch.setattr(sec_statements.company_financials, '_ticker_index', lambda: {'NVDA': 1})
+    years = sec_statements.rows('NVDA', 'annual')
+    assert years[-1]['capex'] == 6 and years[-1]['freeCash'] == 94

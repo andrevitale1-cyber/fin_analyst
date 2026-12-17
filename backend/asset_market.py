@@ -47,8 +47,34 @@ def _window(points, page_range, today):
 
 def price_points(symbol, page_range, today=None):
     snapshot = market_data.market_snapshot(symbol, RANGES[page_range][0])
-    points = [{'time': p['time'], 'close': p['close']} for p in snapshot.get('points', [])]
-    return _window(points, page_range, today or date.today())
+    raw = snapshot.get('points', [])
+    points = _window([{'time': p['time'], 'close': p['close']} for p in raw], page_range, today or date.today())
+    # brapi's adjusted close already carries the payouts (its points keep the traded price beside it); the other
+    # providers' closes don't, so each payout is reinvested at the close before it.
+    if not (snapshot.get('source') == 'brapi' and any('nominal' in p for p in raw)):
+        _with_payouts(symbol, points)
+    return points
+
+
+def _with_payouts(symbol, points):
+    """Add 'total' to each point: the close with every cash payout since the first point reinvested."""
+    if len(points) < 2:
+        return
+    try:
+        payouts = [(e['date'], e['amount']) for e in corporate_events(symbol) if e['kind'] == 'dividend']
+    except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
+        return  # the returns then show the price change alone
+    days = [_stamp(p['time']).date().isoformat() for p in points]
+    payouts = [(d, a) for d, a in payouts if days[0] < d <= days[-1]]
+    if not payouts:
+        return
+    factor, k = 1.0, 0
+    for i, point in enumerate(points):
+        while k < len(payouts) and payouts[k][0] <= days[i]:
+            before = points[i - 1]['close'] if i else point['close']
+            factor *= 1 + payouts[k][1] / before if before else 1
+            k += 1
+        point['total'] = round(point['close'] * factor, 4)
 
 
 def cdi_index(start, end):
@@ -90,15 +116,16 @@ def cdi_index(start, end):
 
 
 def _on_grid(grid, series):
-    """The last known value at each time of the grid, so every line has one point per point of the asset."""
+    """The last known value at each time of the grid, so every line has one point per point of the asset.
+    series holds (time, close) or (time, close, total with payouts reinvested)."""
     if not series:
         return []
-    times = [t for t, _ in series]
+    times = [row[0] for row in series]
     out = []
     for stamp in grid:
         i = bisect_right(times, _stamp(stamp))
-        value = series[i - 1][1] if i else series[0][1]
-        out.append({'time': stamp, 'close': round(value, 4)})
+        row = series[i - 1] if i else series[0]
+        out.append({'time': stamp, 'close': round(row[1], 4), **({'total': round(row[2], 4)} if len(row) > 2 and row[2] is not None else {})})
     return out
 
 
@@ -109,6 +136,35 @@ def compare_names(raw):
         if name and COMPARE_NAME.fullmatch(name) and name not in names:
             names.append(name)
     return names[:MAX_COMPARE]
+
+
+_events = {}
+
+
+def corporate_events(symbol):
+    """Every cash payout per share (dividends and, at B3, interest on equity) and every split or reverse split the
+    quote providers list for the ticker, oldest first, cached for six hours. The returns reinvest the payouts."""
+    cached = _events.get(symbol)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    chart = market_data._json('https://query1.finance.yahoo.com/v8/finance/chart/' + (symbol + '.SA' if B3.fullmatch(symbol) else symbol),
+                              {'range': 'max', 'interval': '3mo', 'events': 'div,split'}, {'User-Agent': 'Mozilla/5.0'})
+    found = (((chart.get('chart') or {}).get('result') or [{}])[0].get('events') or {}) if isinstance(chart, dict) else {}
+    out = []
+    day = lambda event: datetime.fromtimestamp(event['date'], timezone.utc).date().isoformat()
+    for event in (found.get('dividends') or {}).values():
+        amount = market_data.number(event.get('amount')) if isinstance(event, dict) else None
+        if amount and amount > 0 and isinstance(event.get('date'), (int, float)):
+            out.append({'date': day(event), 'kind': 'dividend', 'amount': round(amount, 6)})
+    for event in (found.get('splits') or {}).values():
+        top, bottom = (market_data.number(event.get(k)) if isinstance(event, dict) else None for k in ('numerator', 'denominator'))
+        if top and bottom and top > 0 and bottom > 0 and top != bottom and isinstance(event.get('date'), (int, float)):
+            out.append({'date': day(event), 'kind': 'split' if top > bottom else 'reverseSplit', 'ratio': [top, bottom]})
+    out.sort(key=lambda e: e['date'])
+    if len(_events) > 1000:
+        _events.clear()
+    _events[symbol] = (time.monotonic() + (6 * 3600 if chart else 60), out)
+    return out
 
 
 def history(symbol, page_range, compare, today=None):
@@ -130,7 +186,7 @@ def history(symbol, page_range, compare, today=None):
                 points = price_points(TRACKERS.get(name, name), page_range, today)
             except ValueError:  # a name the quote providers can't read draws no line and leaves the others as they are
                 points = []
-            values = [(_stamp(p['time']), p['close']) for p in points]
+            values = [(_stamp(p['time']), p['close'], p.get('total')) for p in points]
         values.sort(key=lambda row: row[0])
         series.append({'label': name, **({'tracker': TRACKERS[name]} if name in TRACKERS else {}), 'points': _on_grid(grid, values)})
     return {'range': page_range, 'series': series}
@@ -454,7 +510,7 @@ def eps_and_price(symbol, shares, ratio=None):
 
 # Results table ---------------------------------------------------------------------------------------------------------
 
-TABLE_FLOWS = ('revenue', 'ebitda', 'da', 'ebit', 'financialResult', 'taxes', 'discontinued', 'netIncome', 'operatingCash', 'freeCash', 'sbc', 'dividends')
+TABLE_FLOWS = ('revenue', 'ebitda', 'da', 'ebit', 'financialResult', 'taxes', 'discontinued', 'netIncome', 'operatingCash', 'capex', 'freeCash', 'sbc', 'buyback', 'dividends')
 TABLE_STOCKS = ('equity', 'cash', 'debt', 'debtWithLeases')
 QUARTER_ROWS = 12
 
@@ -464,6 +520,8 @@ def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=Non
     out = {'end': row['end'].isoformat(), **{k: flows.get(k) for k in TABLE_FLOWS}, **{k: row.get(k) for k in TABLE_STOCKS}}
     if out['da'] is not None:
         out['da'] = -abs(out['da'])  # a cost, shown as it reduces EBITDA down to EBIT
+    if out['capex'] is not None:
+        out['capex'] = -abs(out['capex'])  # an outflow, shown as it takes the operating cash flow down to the free one
     # A quarter's ratios on a year's basis need four quarters; one quarter alone would overstate debt against EBITDA.
     year_ebitda = ttm_ebitda if quarterly else flows.get('ebitda')
     debt, cash = row.get('debt'), row.get('cash')
@@ -475,6 +533,8 @@ def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=Non
     out['netMargin'] = _ratio(net, revenue if revenue and revenue > 0 else None, 100)
     out['roe'] = _ratio(year_net, row.get('equity') if row.get('equity') and row['equity'] > 0 else None, 100)
     out['payout'] = _ratio(flows.get('dividends'), net if net and net > 0 else None, 100)
+    out['netDebt'] = debt - (cash or 0) if debt is not None else None
+    out['eps'] = _ratio(net, row.get('shares') if row.get('shares') and row['shares'] > 0 else None)  # the period's own
     out['dy'] = _ratio(year_dividends, cap, 100) if cap else None
     return out
 
