@@ -41,7 +41,7 @@ const toDate = (t: string) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(t) ? `${t}T00:
 const RANGE_NAMES = (en: boolean): Record<Range, string> => ({ "1d": en ? "Today" : "Hoje", "5d": en ? "Last 5 days" : "Últimos 5 dias", "30d": en ? "Last 30 days" : "Últimos 30 dias", "90d": en ? "Last 90 days" : "Últimos 90 dias", ytd: en ? "Year to date" : "No ano", "1y": en ? "Last 12 months" : "Últimos 12 meses", "5y": en ? "Last 5 years" : "Últimos 5 anos", "180d": en ? "Last 6 months" : "Últimos 6 meses", "10y": en ? "Last 10 years" : "Últimos 10 anos", max: en ? "Whole history" : "Todo o histórico" });
 const COLORS = ["#5266eb", "#f2b441", "#2bb3a3", "#e0628a", "#8b5cf6"];
 const SECTION_IDS = ["sec-about", "sec-quote", "sec-multiples", "sec-table", "sec-results", "sec-highlights", "sec-reports"];
-const SUGGEST = ["IBOV", "CDI", "IFIX", "S&P 500", "BOVA11", "IVVB11"];
+const SUGGEST = ["IBOV", "CDI", "IFIX", "S&P 500", "IVVB11", "BOVA11", "SPY", "QQQ"];
 
 // Price over the chosen period, like the brokers' charts: touch a point to see its date, price and the change from it
 // to today; the strip below picks the window shown. With comparisons every line shows its change from the first day.
@@ -56,6 +56,7 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
   useEffect(() => { auth.current = authorized; }, [authorized]);
   useEffect(() => {
     let live = true;
+    setSeries(null);  // the last period's line never stands in for the new one while it loads
     auth.current(`/api/assets/${encodeURIComponent(symbol)}/history?range=${range}&compare=${encodeURIComponent(cmp.join(","))}`)
       .then(r => { if (!r.ok) throw new Error("history"); return r.json(); })
       .then(b => { if (live) { setSeries(b.series); setFailed(false); setZoom(null); setAt(null); } })
@@ -63,10 +64,12 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
     return () => { live = false; };
   }, [range, cmp, symbol]);
   const add = (name: string) => { const n = name.trim().toUpperCase(); if (!n || n === symbol || cmp.includes(n) || cmp.length >= 4) return; setCmp([...cmp, n]); };
-  const lines = series && !failed ? series : (cmp.length === 0 && fallback.length > 1 ? [{ label: symbol, points: fallback }] : []);
+  // The page's own quote covers the last twelve months, so it stands in only for that period while the history loads.
+  const lines = series && !failed ? series : (cmp.length === 0 && range === "1y" && fallback.length > 1 ? [{ label: symbol, points: fallback }] : []);
   const pct = cmp.length > 0 && lines.length > 1;
   const z = zoom ?? [0, 1];
-  const cut = (n: number) => { const a = Math.round(z[0] * (n - 1)), b = Math.max(a + 1, Math.round(z[1] * (n - 1))); return [a, Math.min(n - 1, b)] as const; };
+  // Any window keeps at least two points, so a short series never collapses to one and blanks the chart.
+  const cut = (n: number) => { const b = Math.min(n - 1, Math.max(Math.round(z[0] * (n - 1)) + 1, Math.round(z[1] * (n - 1)))), a = Math.max(0, Math.min(Math.round(z[0] * (n - 1)), b - 1)); return [a, b] as const; };
   const data = lines.map(l => {
     const [a, b] = cut(l.points.length), pts = l.points.slice(a, b + 1), closes = pts.map(p => p.close), first = closes[0], last = closes[closes.length - 1];
     return { label: l.label, closes, values: pct ? closes.map(v => (v / first - 1) * 100) : closes, change: closes.length > 1 ? (last / first - 1) * 100 : null, times: pts.map(p => p.time) };
@@ -112,7 +115,7 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
       <Plus size={15} aria-hidden="true" />{en ? "Compare" : "Comparar"}{cmp.length ? ` · ${cmp.length}` : ""}
     </button>
     {comparing && <div className="mt-3 rounded-xl border border-[#ededf0] p-3">
-      {cmp.length < 4 ? <TickerPicker id={`compare-${symbol}`} value="" onChange={add} authorized={authorized} en={en} /> : <p className="text-xs text-[#70707d]">{en ? "Up to four comparisons." : "Até quatro comparações."}</p>}
+      {cmp.length < 4 ? <TickerPicker id={`compare-${symbol}`} value="" onChange={add} authorized={authorized} en={en} anyTicker /> : <p className="text-xs text-[#70707d]">{en ? "Up to four comparisons." : "Até quatro comparações."}</p>}
       <p className="mt-3 text-xs font-medium text-[#70707d]">{en ? "Indexes" : "Índices"}</p>
       <div className="mt-1.5 flex flex-wrap gap-2">{SUGGEST.filter(s => s !== symbol && !cmp.includes(s)).map(s => <button key={s} type="button" disabled={cmp.length >= 4} onClick={() => add(s)} className={`${chip} text-[#4a4a57] hover:bg-[#f7f7f9] disabled:opacity-50`}>+ {s}</button>)}</div>
       {cmp.some(c => c === "IBOV" || c === "IFIX" || c === "S&P 500") && <p className="mt-2 text-xs text-[#70707d]">{en ? "Indexes follow the ETF that tracks them: IBOV by BOVA11, IFIX by XFIX11, S&P 500 by SPY." : "Os índices seguem o ETF que os replica: IBOV pelo BOVA11, IFIX pelo XFIX11 e S&P 500 pelo SPY."}</p>}

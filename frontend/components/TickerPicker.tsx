@@ -21,7 +21,7 @@ export const norm = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g
 export const FULL_B3 = /^[A-Z]{4}\d{1,2}$/;
 
 /** The ticker of a trade, picked from the same company search as New analysis, with the company's logo. */
-export default function TickerPicker({ value, onChange, authorized, en, id }: { value: string; onChange: (ticker: string) => void; authorized: Authorized; en: boolean; id: string }) {
+export default function TickerPicker({ value, onChange, authorized, en, id, anyTicker = false }: { value: string; onChange: (ticker: string) => void; authorized: Authorized; en: boolean; id: string; anyTicker?: boolean }) {
   // Results and the request in flight keep the term they belong to, so an older search never shows for a newer one.
   const [text, setText] = useState(""), [got, setGot] = useState<{ term: string; rows: Company[] } | null>(null);
   const [open, setOpen] = useState(false), [index, setIndex] = useState(-1);
@@ -42,7 +42,9 @@ export default function TickerPicker({ value, onChange, authorized, en, id }: { 
 
   const quick = term ? QUICK.filter(c => norm(`${c.name} ${c.ticker}`).includes(norm(term))) : [];
   const options = [...quick, ...found.filter(c => !quick.some(q => q.ticker === c.ticker))].slice(0, 8);
-  const typedOption = FULL_B3.test(typed) && !options.some(c => c.ticker.toUpperCase() === typed) ? [{ name: en ? "Use this B3 ticker" : "Usar este ticker da B3", ticker: typed, market: "B3" }] : [];
+  // Where any ticker will do (comparisons take ETFs and US tickers the catalogue may not list), a typed one can be used as is.
+  const typedOption = !options.some(c => c.ticker.toUpperCase() === typed) ? (FULL_B3.test(typed) ? [{ name: en ? "Use this B3 ticker" : "Usar este ticker da B3", ticker: typed, market: "B3" }]
+    : anyTicker && /^[A-Z][A-Z0-9.-]{0,9}$/.test(typed) ? [{ name: en ? "Use this ticker" : "Usar este ticker", ticker: typed, market: "" }] : []) : [];
   const all = [...options, ...typedOption];
   const choose = (c: Company) => { onChange(c.ticker.toUpperCase()); setText(""); setOpen(false); setIndex(-1); };
 
