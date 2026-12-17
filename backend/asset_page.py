@@ -332,7 +332,7 @@ def multiples(symbol, price):
     found['dps'] = paid or None
     # The rest come from the latest quarterly statements at today's price; the provider's own figures win where both exist.
     from_provider = any(found.get(k) is not None for k in ('pe', 'pb', 'evEbitda', 'marketCap'))
-    statements = asset_market.latest_multiples(symbol, price, shares)
+    statements = asset_market.latest_multiples(symbol, price, shares, asset_market.share_ratio(symbol, price))
     for key, value in statements.items():
         if found.get(key) is None:
             found[key] = value
@@ -431,7 +431,8 @@ async def price_history(symbol: str, range: str = '1y', compare: str = '', user:
 def metric_history(symbol, metric):
     found = provider_multiples(symbol)
     price = market_data.number(market_data.market_snapshot(symbol, '1d', quote_only=True).get('price'))
-    points = asset_market.multiples_history(symbol, metric, shares_of(found, price) or cvm_shares(symbol, price))
+    points = asset_market.multiples_history(symbol, metric, shares_of(found, price) or cvm_shares(symbol, price),
+                                            asset_market.share_ratio(symbol, price))
     return {'metric': metric, 'points': points or [], 'pending': points is None}
 
 
@@ -450,7 +451,8 @@ async def current(symbol: str, user: str = Depends(require_active_user)):
 def statements(symbol, period):
     found = provider_multiples(symbol)
     price = market_data.number(market_data.market_snapshot(symbol, '1d', quote_only=True).get('price'))
-    return asset_market.statement_table(symbol, period, shares_of(found, price) or cvm_shares(symbol, price))
+    return asset_market.statement_table(symbol, period, shares_of(found, price) or cvm_shares(symbol, price),
+                                        asset_market.share_ratio(symbol, price))
 
 
 @router.get('/{symbol}/statements')

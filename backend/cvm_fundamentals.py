@@ -295,7 +295,8 @@ def _build(flows, stocks, shares):
                      'debtWithLeases': debt_with_leases, 'inventories': s.get('inventories'), 'ppe': s.get('ppe'),
                      'goodwill': s.get('goodwill'), 'retained': s.get('retained'),
                      'interestExpense': abs(f['interestExpense']) if f.get('interestExpense') is not None else None,
-                     'buyback': max(-f['buyback'], 0) if f.get('buyback') is not None else None,  # an outflow 'sbc': f.get('sbc'), 'rnd': None,
+                     'buyback': max(-f['buyback'], 0) if f.get('buyback') is not None else None,  # an outflow
+                     'sbc': f.get('sbc'), 'rnd': None,
                      'shares': count, 'sharesOn': classes.get('on'), 'sharesPn': classes.get('pn')})
     return rows
 

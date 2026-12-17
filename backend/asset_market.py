@@ -273,10 +273,31 @@ def _long_series(symbol):
     return series, snapshot.get('source') == 'brapi'
 
 
-def _cap_at(rows, shares, series, traded_basis):
-    """Market value at each row's end: that day's close times the share count on the same basis as the price."""
+def _scale(rows, shares, ratio):
+    """Ticker units per company share, to put CVM's counts on this ticker's basis.
+
+    The ratio from the latest filing's own classes holds across a split, since the counts and the traded prices
+    of each year are on that year's basis; today's count over the last filed one would carry a later split back."""
+    if ratio:
+        return ratio
     latest = next((r['shares'] for r in reversed(rows) if r.get('shares')), None)
-    scale = shares / latest if shares and latest else 1  # CVM counts go on this ticker's basis
+    return shares / latest if shares and latest else 1
+
+
+def share_ratio(symbol, price):
+    """Ticker units per company share in the latest quarterly filing, from its per-class counts; None outside B3."""
+    if not B3.fullmatch(symbol):
+        return None
+    rows = quarters(symbol)
+    if not rows or not rows[-1].get('shares') or 'sharesOn' not in rows[-1]:
+        return None
+    basis = class_basis(symbol, price, rows[-1])
+    return basis / rows[-1]['shares'] if basis else None
+
+
+def _cap_at(rows, shares, series, traded_basis, ratio=None):
+    """Market value at each row's end: that day's close times the share count on the same basis as the price."""
+    scale = _scale(rows, shares, ratio)
 
     def cap(row):
         price = _on_day(series, row['end'])
@@ -285,10 +306,17 @@ def _cap_at(rows, shares, series, traded_basis):
     return cap
 
 
-def dividend_yield_5y(full, shares, series, traded_basis):
-    """The average dividend yield of the last five fiscal years: dividends paid in each over the market value at its end."""
-    cap = _cap_at(full, shares, series, traded_basis)
-    yields = [row['dividends'] / value * 100 for row in full[-5:] if row.get('dividends') is not None and (value := cap(row))]
+def dividend_yield_5y(full, shares, series, traded_basis, ratio=None):
+    """The average dividend yield of the last five fiscal years: dividends paid in each over the market value at its end.
+
+    A year whose cash flow came in without a dividend line paid nothing and counts as zero; a year without a cash
+    flow statement is unknown and stays out. With no payout in any year the yield is unknown, not zero."""
+    cap = _cap_at(full, shares, series, traded_basis, ratio)
+    last = full[-5:]
+    if not any(row.get('dividends') for row in last):
+        return None
+    yields = [(row.get('dividends') or 0) / value * 100 for row in last
+              if (row.get('dividends') is not None or row.get('operatingCash') is not None) and (value := cap(row))]
     return sum(yields) / len(yields) if len(yields) >= 3 else None
 
 
@@ -296,7 +324,7 @@ def _paid_before(payouts, day):
     return sum(amount for paid, amount in payouts if day - timedelta(days=365) < paid <= day) or None
 
 
-def latest_multiples(symbol, price, shares):
+def latest_multiples(symbol, price, shares, ratio=None):
     """Every multiple at today's price: the last four quarters where they give it, else the last full year.
 
     Five-year growth needs twenty quarters, which the quarterly filings read here don't reach, so it comes from the
@@ -309,7 +337,7 @@ def latest_multiples(symbol, price, shares):
     if not recent and not yearly:
         return {}
     out = {k: recent.get(k) if recent.get(k) is not None else yearly.get(k) for k in set(recent) | set(yearly)}
-    out['dividendYield5y'] = dividend_yield_5y(full, shares, *_long_series(symbol)) if full else None
+    out['dividendYield5y'] = dividend_yield_5y(full, shares, *_long_series(symbol), ratio) if full else None
     return out
 
 
@@ -364,7 +392,7 @@ NO_HISTORY = frozenset(('dividendYield', 'payout', 'dps', 'totalYield', 'dividen
 HISTORY_YEARS = 10
 
 
-def multiples_history(symbol, metric, shares):
+def multiples_history(symbol, metric, shares, ratio=None):
     """The metric at each fiscal year end of the last ten years, at that day's closing price, from the results table's rows.
 
     brapi's history carries the traded price, which goes with that year's own share count (net income over EPS when the
@@ -379,8 +407,7 @@ def multiples_history(symbol, metric, shares):
         return []
     first = max(0, len(rows) - HISTORY_YEARS)  # earlier years stay in, for the five-year growth of the first ones shown
     series, traded_basis = _long_series(symbol)
-    latest = next((r['shares'] for r in reversed(rows) if r.get('shares')), None)
-    scale = shares / latest if shares and latest else 1  # CVM counts go on this ticker's basis
+    scale = _scale(rows, shares, ratio)
     points = []
     for i, row in enumerate(rows):
         if i < first:
@@ -421,7 +448,7 @@ def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=Non
     return out
 
 
-def statement_table(symbol, period, shares):
+def statement_table(symbol, period, shares, ratio=None):
     """{'rows', 'pending', 'currency'}: full years (with the last twelve months) or quarters, newest last."""
     import sec_statements
     annual = period == 'annual'
@@ -438,7 +465,7 @@ def statement_table(symbol, period, shares):
         recent = sec_statements.cached_rows(symbol, 'quarterly') if annual else found
         currency, partial = 'USD', False
     series, traded_basis = _long_series(symbol)
-    cap_at = _cap_at(recent or found or [], shares, series, traded_basis)
+    cap_at = _cap_at(recent or found or [], shares, series, traded_basis, ratio)
 
     def ttm(rows, i, field):
         return _ttm(rows, i, field)

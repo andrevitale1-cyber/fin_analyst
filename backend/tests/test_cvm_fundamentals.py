@@ -242,6 +242,28 @@ def test_five_year_dividend_yield_from_the_fiscal_years():
     assert asset_market.dividend_yield_5y(full[-2:], 100, series, False) is None
 
 
+def test_five_year_dividend_yield_counts_years_without_a_payout_as_zero():
+    full = [{'end': date(y, 12, 31), 'dividends': 50.0 if y % 2 else None, 'operatingCash': 10.0, 'shares': 100}
+            for y in range(2021, 2026)]
+    series = [(date(y, 12, 1), 10.0) for y in range(2021, 2026)]
+    assert asset_market.dividend_yield_5y(full, 100, series, False) == 3.0  # 5% in three of five years
+    unpaid = [dict(r, dividends=None) for r in full]
+    assert asset_market.dividend_yield_5y(unpaid, 100, series, False) is None
+
+
+def test_market_value_keeps_each_year_on_its_own_basis_after_a_split():
+    # Two filings at 100 shares, traded at 10; a 2-for-1 split since then makes today's count 200.
+    rows = [{'end': date(y, 12, 31), 'shares': 100} for y in (2024, 2025)]
+    series = [(date(2024, 12, 31), 10.0), (date(2025, 12, 31), 10.0)]
+    assert asset_market._cap_at(rows, 200, series, True, ratio=1.0)(rows[0]) == 1000.0
+    assert asset_market._cap_at(rows, 50, series, True)(rows[0]) == 500.0  # without a ratio, today's basis
+
+
+def test_cvm_rows_keep_stock_compensation():
+    row = cvm_fundamentals._build({'2025-12-31': {'sbc': 7.0, 'buyback': -3.0}}, {}, {})[0]
+    assert row['sbc'] == 7.0 and row['buyback'] == 3.0
+
+
 def test_buybacks_count_purchases_only():
     f = cvm_fundamentals._field
     assert f('DFC_MI', '6.03.04', 'AQUISICAO DE ACOES EM TESOURARIA') == 'buyback'
