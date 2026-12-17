@@ -1,3 +1,4 @@
+import pytest
 from datetime import date
 
 import sec_statements
@@ -74,3 +75,21 @@ def test_nvidias_productive_assets_line_gives_free_cash_flow(monkeypatch):
     monkeypatch.setattr(sec_statements.company_financials, '_ticker_index', lambda: {'NVDA': 1})
     years = sec_statements.rows('NVDA', 'annual')
     assert years[-1]['capex'] == 6 and years[-1]['freeCash'] == 94
+
+
+def test_the_fiscal_year_under_way_keeps_its_quarters(monkeypatch):
+    # Nvidia's year to January 2027 has no 10-K yet: its quarters still make the last twelve months.
+    facts = {
+        'NetIncomeLoss': {'units': {'USD': [
+            entry('2025-01-27', '2025-04-27', 18), entry('2025-01-27', '2025-07-27', 45), entry('2025-01-27', '2025-10-26', 77),
+            entry('2025-01-27', '2026-01-25', 120, '10-K'),
+            entry('2026-01-26', '2026-04-26', 58), entry('2026-04-27', '2026-07-26', 60), entry('2026-07-27', '2026-10-25', 66)]}},
+        'EarningsPerShareBasic': {'units': {'USD/shares': [entry('2026-07-27', '2026-10-25', 2.72)]}},
+        'EarningsPerShareDiluted': {'units': {'USD/shares': [entry('2026-07-27', '2026-10-25', 2.70)]}},
+    }
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts, 'dei': {}})
+    monkeypatch.setattr(sec_statements.company_financials, '_ticker_index', lambda: {'NVDA': 1})
+    quarters = sec_statements.rows('NVDA', 'quarterly')
+    assert [(r['end'].isoformat(), r['netIncome']) for r in quarters][-4:] == [
+        ('2026-01-25', 43), ('2026-04-26', 58), ('2026-07-26', 60), ('2026-10-25', 66)]
+    assert quarters[-1]['dilution'] == pytest.approx(2.70 / 2.72) and quarters[-2]['dilution'] == 1.0

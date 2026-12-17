@@ -393,3 +393,11 @@ def test_capex_counts_outflows_only():
     cvm_fundamentals._read(zipfile.ZipFile(buffer), 'dfp', 2025, '62144175000120', None, ytd, stocks, shares)
     row = cvm_fundamentals._build(ytd, stocks, shares)[0]
     assert row['capex'] == 2000 * 1000 and row['freeCash'] == (6451 - 2000) * 1000
+
+
+def test_diluted_earnings_lower_eps_and_raise_pe():
+    rows = [{'end': date(2025, 12, 31), 'netIncome': 100.0, 'dilution': 0.98, 'equity': 500.0}]
+    m = asset_market.metrics_at(rows, 0, 10.0, 50.0, None, annual=True)
+    assert m['eps'] == pytest.approx(100 * 0.98 / 50) and m['pe'] == pytest.approx(500 / 98)
+    assert cvm_fundamentals._field('DRE', '3.99.02.01', 'ON') == 'epsDiluted'
+    assert cvm_fundamentals._dilution(2.0, 1.96) == pytest.approx(0.98) and cvm_fundamentals._dilution(2.0, None) == 1.0

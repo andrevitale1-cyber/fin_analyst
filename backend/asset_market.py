@@ -277,6 +277,8 @@ def metrics_at(rows, i, price, shares, paid_per_share, annual=False):
     revenue, ebit, ebitda, net, gross = (ttm(f) for f in ('revenue', 'ebit', 'ebitda', 'netIncome', 'grossProfit'))
     da, fco, fcl, capex, rnd, sbc, interest, buyback = (ttm(f) for f in ('da', 'operatingCash', 'freeCash', 'capex', 'rnd', 'sbc', 'interestExpense', 'buyback'))
     cap = price * shares if price and shares else None
+    # Earnings per share and P/E are diluted: options, convertibles and other dilutive securities count as shares.
+    diluted = net * (r.get('dilution') or 1) if net is not None else None
     net_debt = r['debt'] - (r.get('cash') or 0) if r.get('debt') is not None else None
     ev = cap + net_debt if cap is not None and net_debt is not None else None
     invested = r['equity'] + net_debt if r.get('equity') is not None and net_debt is not None else None
@@ -294,11 +296,11 @@ def metrics_at(rows, i, price, shares, paid_per_share, annual=False):
     current, inventories = r.get('currentAssets'), r.get('inventories')
     return {
         # Valuation
-        'marketCap': cap, 'pe': _ratio(cap, positive(net)), 'pb': _ratio(cap, positive(r.get('equity'))),
+        'marketCap': cap, 'pe': _ratio(cap, positive(diluted)), 'pb': _ratio(cap, positive(r.get('equity'))),
         'psr': _ratio(cap, positive(revenue)), 'pEbitda': _ratio(cap, positive(ebitda)), 'pEbit': _ratio(cap, positive(ebit)),
         'pFco': _ratio(cap, positive(fco)), 'pFcl': _ratio(cap, positive(fcl)), 'pAssets': _ratio(cap, r.get('assets')),
         'evRevenue': _ratio(ev, positive(revenue)), 'evEbitda': _ratio(ev, positive(ebitda)), 'evEbit': _ratio(ev, positive(ebit)),
-        'eps': _ratio(net, shares), 'bvps': _ratio(r.get('equity'), shares),
+        'eps': _ratio(diluted, shares), 'bvps': _ratio(r.get('equity'), shares),
         # Dividends and buybacks
         'dps': paid_per_share or None, 'dividendYield': dy, 'buybackYield': buyback_yield,
         'totalYield': (dy or 0) + (buyback_yield or 0) if dy is not None or buyback_yield is not None else None,
@@ -500,7 +502,7 @@ def eps_and_price(symbol, shares, ratio=None):
     points = []
     for row in rows:
         count = (row['shares'] * scale if row.get('shares') else _shares_then(row)) if traded_basis else shares
-        eps = row['netIncome'] / count if row.get('netIncome') is not None and count else None
+        eps = row['netIncome'] * (row.get('dilution') or 1) / count if row.get('netIncome') is not None and count else None
         price = _on_day(series, row['end'])
         if eps is not None or price is not None:
             points.append({'time': row['end'].isoformat(), 'eps': round(eps, 4) if eps is not None else None,
@@ -534,7 +536,8 @@ def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=Non
     out['roe'] = _ratio(year_net, row.get('equity') if row.get('equity') and row['equity'] > 0 else None, 100)
     out['payout'] = _ratio(flows.get('dividends'), net if net and net > 0 else None, 100)
     out['netDebt'] = debt - (cash or 0) if debt is not None else None
-    out['eps'] = _ratio(net, row.get('shares') if row.get('shares') and row['shares'] > 0 else None)  # the period's own
+    # The period's own, diluted.
+    out['eps'] = _ratio(net * (row.get('dilution') or 1) if net is not None else None, row.get('shares') if row.get('shares') and row['shares'] > 0 else None)
     out['dy'] = _ratio(year_dividends, cap, 100) if cap else None
     return out
 

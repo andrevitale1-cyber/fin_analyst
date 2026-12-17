@@ -24,7 +24,7 @@ READY_SECONDS, MISS_SECONDS, UNKNOWN_SECONDS = 12 * 3600, 1800, 120
 STORED_SECONDS, STORED_DAYS = 3600, 7
 # When the reading rules last changed: rows kept before it are read again (the nightly refresh runs at once after the
 # deploy), so a fix to how a line is read reaches every company without waiting for the night.
-RULES_CHANGED_AT = '2026-12-17T13:30:00+00:00'
+RULES_CHANGED_AT = '2026-12-17T13:38:00+00:00'
 
 
 def _plain(text):
@@ -59,6 +59,8 @@ def _field(statement, code, desc):
             return 'netParent'
         if code.startswith('3.99.01.') and level == 3:
             return 'eps'
+        if code.startswith('3.99.02.') and level == 3:
+            return 'epsDiluted'
         if level == 1 and desc.startswith('RESULTADO FINANCEIRO'):
             return 'financialResult'
         if level == 1 and desc.startswith('IMPOSTO DE RENDA'):
@@ -184,7 +186,7 @@ def _scan(zipped, kind, year, pick, bags):
                     # Lease liabilities, kept by account so the debt can be shown with and without them.
                     stocks_to.setdefault(end, {}).setdefault('_leases', {})[account] = _number(row)
                 field = _field(statement, account, desc)
-                value = _number(row) if field != 'eps' else _eps(row)
+                value = _number(row) if field not in ('eps', 'epsDiluted') else _eps(row)
                 if not field or value is None or (field == 'capex' and value > 0):
                     continue  # a capex line with money coming in is a sale, not an investment
                 bucket = (flows_to if statement in ('DRE', 'DFC_MI') else stocks_to).setdefault(end, {})
@@ -192,8 +194,8 @@ def _scan(zipped, kind, year, pick, bags):
                     bucket.setdefault('_debtLines', {})[account] = value
                 if field in SUMMED:
                     bucket[field] = bucket.get(field, 0) + value
-                elif field == 'eps':
-                    bucket.setdefault('eps', value)  # the first class listed (ON) when both are
+                elif field in ('eps', 'epsDiluted'):
+                    bucket.setdefault(field, value)  # the first class listed (ON) when both are
                 else:
                     bucket[field] = value
     for row in _rows(zipped, f'{prefix}_composicao_capital_{year}.csv'):
@@ -231,6 +233,12 @@ def _shares(row):
     return {'on': None, 'pn': None, 'total': issued - (treasury or 0)} if issued and issued > (treasury or 0) else None
 
 
+def _dilution(basic, diluted):
+    """Diluted over basic earnings per share of the same filing, 1 when either is missing or they don't fit."""
+    import sec_statements
+    return sec_statements.dilution(basic, diluted)
+
+
 def _quarterly(ytd):
     """Quarter values from year-to-date ones: each quarter is its total less the quarter before it in the same year."""
     out = {}
@@ -246,6 +254,7 @@ def _quarterly(ytd):
                     for f in FLOWS if f in values and (previous is None or f in previous or f in OPTIONAL)}
         if 'eps' in values:
             out[end]['_ytdEps'] = values['eps']
+            out[end]['_ytdDiluted'] = values.get('epsDiluted')
             out[end]['_ytdNet'] = values.get('netParent', values.get('netTotal'))
     return out
 
@@ -322,7 +331,7 @@ def _build(flows, stocks, shares):
                      'goodwill': s.get('goodwill'), 'retained': s.get('retained'),
                      'interestExpense': abs(f['interestExpense']) if f.get('interestExpense') is not None else None,
                      'buyback': max(-f['buyback'], 0) if f.get('buyback') is not None else None,  # an outflow
-                     'sbc': f.get('sbc'), 'rnd': None,
+                     'sbc': f.get('sbc'), 'rnd': None, 'dilution': _dilution(f.get('_ytdEps'), f.get('_ytdDiluted')),
                      'shares': count, 'sharesOn': classes.get('on'), 'sharesPn': classes.get('pn')})
     return rows
 
@@ -382,7 +391,7 @@ def _full_years(ytd, stocks, shares, earlier_flows, earlier_stocks, oldest):
     flows = {end: dict(v) for end, v in december(ytd).items()}
     for v in flows.values():
         if 'eps' in v:
-            v['_ytdEps'], v['_ytdNet'], v['_eps'] = v['eps'], v.get('netParent', v.get('netTotal')), v['eps']
+            v['_ytdEps'], v['_ytdNet'], v['_eps'], v['_ytdDiluted'] = v['eps'], v.get('netParent', v.get('netTotal')), v['eps'], v.get('epsDiluted')
     return _build(flows, december(stocks), shares)
 
 
