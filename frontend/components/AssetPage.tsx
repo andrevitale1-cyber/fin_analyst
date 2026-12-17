@@ -182,7 +182,7 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
       <div className="mt-2 grid grid-cols-2 gap-3">
         {([[en ? "Return in the period" : "Retorno no período", (d: typeof data[number]) => d.change], [en ? "Yearly return" : "Retorno anual", (d: typeof data[number]) => d.change != null && years >= 1 ? (Math.pow(1 + d.change / 100, 1 / years) - 1) * 100 : null]] as const).map(([title, value], j) => <div key={title} className="rounded-2xl bg-[#f7f7f9] p-4">
           <p className={`text-2xl font-semibold tabular-nums ${(value(data[0]) ?? 0) < 0 ? "text-[#b83535]" : j ? "text-[#1e1e2a]" : "text-[#188a5a]"}`}>{percent(value(data[0]))}</p>
-          <p className="mt-1 text-xs text-[#70707d]">{years >= 1 ? (en ? `${years.toFixed(years < 2 ? 1 : 0)} years` : `${new Intl.NumberFormat(locale, { maximumFractionDigits: years < 2 ? 1 : 0 }).format(years)} ${years < 2 ? "ano" : "anos"}`) : `${fmtDay(t0!)} – ${fmtDay(t1!)}`}</p>
+          {years >= 1 && <p className="mt-1 text-xs text-[#70707d]">{en ? `${years.toFixed(years < 2 ? 1 : 0)} years` : `${new Intl.NumberFormat(locale, { maximumFractionDigits: years < 2 ? 1 : 0 }).format(years)} ${years < 2 ? "ano" : "anos"}`}</p>}
           <p className="text-sm font-medium text-[#1e1e2a]">{title}</p>
           <div className="mt-2 flex flex-wrap gap-1.5">{data.map((d, k) => <span key={d.label} className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold tabular-nums text-[#4a4a57]">{pct && dot(k)}{d.label}{k > 0 && <span className="font-normal">{percent(value(d))}</span>}</span>)}</div>
         </div>)}
