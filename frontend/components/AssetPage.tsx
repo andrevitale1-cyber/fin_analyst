@@ -18,9 +18,7 @@ type Saved<T> = { analysisId: number; createdAt: string; highlights: T } | null;
 type ResultsHighlights = { score: number | null; points: string[]; verdict: string | null };
 type CallHighlights = { tone: string | null; points: string[] };
 type Quarter = { year: number; quarter: number; released: boolean; releaseUrl: string | null; results: Saved<ResultsHighlights>; call: Saved<CallHighlights> };
-type Point = { time: string; close: number };
-type ChartEvent = { date: string; kind: "dividend" | "split" | "reverseSplit"; amount?: number; ratio?: [number, number] };
-const EVENT_STYLE: Record<ChartEvent["kind"], { letter: string; color: string }> = { dividend: { letter: "D", color: "#188a5a" }, split: { letter: "S", color: "#7c4ddb" }, reverseSplit: { letter: "G", color: "#c46a12" } };
+type Point = { time: string; close: number; total?: number };
 type Metric = "marketCap" | "pe" | "pb" | "psr" | "pEbitda" | "pEbit" | "pFco" | "pFcl" | "pAssets" | "evRevenue" | "evEbitda" | "evEbit" | "eps" | "bvps" | "dps" | "dividendYield" | "buybackYield" | "totalYield" | "dividendYield5y" | "payout" | "retainedEarnings" | "grossMargin" | "ebitdaMargin" | "ebitMargin" | "netMargin" | "daEbitda" | "rndRevenue" | "capexRevenue" | "capexDa" | "capexFco" | "sbcFco" | "ppeAssets" | "goodwillAssets" | "roe" | "roic" | "roa" | "cagrRevenue5y" | "cagrEbit5y" | "cagrProfit5y" | "cagrEps5y" | "cagrFco5y" | "netDebtEbitda" | "netDebtEquity" | "debtEquity" | "currentRatio" | "quickRatio" | "interestCoverage";
 type Asset = {
   symbol: string;
@@ -52,8 +50,8 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
   const [range, setRange] = useState<Range>("5y"), [cmp, setCmp] = useState<string[]>([]), [comparing, setComparing] = useState(false);
   // Each answer keeps the request it came from, so the last period's line never stands in for the new one while it loads.
   const key = `${symbol}|${range}|${cmp.join(",")}`;
-  const [loaded, setLoaded] = useState<{ key: string; series: { label: string; points: Point[] }[] | null; events?: ChartEvent[]; failed: boolean } | null>(null);
-  const series = loaded?.key === key ? loaded.series : null, failed = loaded?.key === key && loaded.failed, events = (loaded?.key === key && loaded.events) || [];
+  const [loaded, setLoaded] = useState<{ key: string; series: { label: string; points: Point[] }[] | null; failed: boolean } | null>(null);
+  const series = loaded?.key === key ? loaded.series : null, failed = loaded?.key === key && loaded.failed;
   // zoom = [from, to] as fractions of the loaded series, set with the strip under the chart; at = the point being read.
   // Both belong to the request they were set on, so a new period or comparison always opens whole.
   const [zoomed, setZoomed] = useState<{ key: string; z: [number, number] } | null>(null), [reading, setReading] = useState<{ key: string; i: number } | null>(null);
@@ -68,7 +66,7 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
     let live = true;
     auth.current(`/api/assets/${encodeURIComponent(symbol)}/history?range=${range}&compare=${encodeURIComponent(cmp.join(","))}`)
       .then(r => { if (!r.ok) throw new Error("history"); return r.json(); })
-      .then(b => { if (live) { setLoaded({ key, series: b.series, events: Array.isArray(b.events) ? b.events : [], failed: false }); } })
+      .then(b => { if (live) { setLoaded({ key, series: b.series, failed: false }); } })
       .catch(() => { if (live) setLoaded({ key, series: null, failed: true }); });
     return () => { live = false; };
   }, [range, cmp, symbol, key]);
@@ -80,8 +78,9 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
   // Any window keeps at least two points, so a short series never collapses to one and blanks the chart.
   const cut = (n: number) => { const b = Math.min(n - 1, Math.max(Math.round(z[0] * (n - 1)) + 1, Math.round(z[1] * (n - 1)))), a = Math.max(0, Math.min(Math.round(z[0] * (n - 1)), b - 1)); return [a, b] as const; };
   const data = lines.map(l => {
-    const [a, b] = cut(l.points.length), pts = l.points.slice(a, b + 1), closes = pts.map(p => p.close), first = closes[0], last = closes[closes.length - 1];
-    return { label: l.label, closes, values: pct ? closes.map(v => (v / first - 1) * 100) : closes, change: closes.length > 1 ? (last / first - 1) * 100 : null, times: pts.map(p => p.time) };
+    // Returns count the payouts reinvested (total), the price line stays the traded price.
+    const [a, b] = cut(l.points.length), pts = l.points.slice(a, b + 1), closes = pts.map(p => p.close), totals = pts.map(p => p.total ?? p.close), first = totals[0], last = totals[totals.length - 1];
+    return { label: l.label, closes, totals, values: pct ? totals.map(v => (v / first - 1) * 100) : closes, change: totals.length > 1 ? (last / first - 1) * 100 : null, times: pts.map(p => p.time) };
   });
   const all = data.flatMap(d => d.values).filter(Number.isFinite), min = pct ? Math.min(0, ...all) : Math.min(...all), max = pct ? Math.max(0, ...all) : Math.max(...all), spanY = max - min || 1;
   const t0 = data[0]?.times[0], t1 = data[0]?.times[data[0].times.length - 1], mainChange = data[0]?.change ?? null;
@@ -102,26 +101,6 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
     data[0].times.forEach((t, i) => { const d = toDate(t), key = long ? String(d.getFullYear()) : `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getFullYear()).slice(2)}`; if (prev && key !== prev) ticks.push({ i, label: key }); prev = key; });
   }
   const every = Math.max(1, Math.ceil(ticks.length / 5)), shown = ticks.filter((_, k) => k % every === 0);
-  // Each payout or split sits on the first point on or after its day, so touching that point tells what happened.
-  const marks: { i: number; list: ChartEvent[] }[] = [];
-  if (data[0] && n > 1) {
-    const stamps = data[0].times.map(t => toDate(t).getTime()), first = stamps[0], last = stamps[n - 1];
-    for (const ev of events) {
-      const when = toDate(ev.date).getTime(); if (when < first - 864e5 || when > last + 864e5) continue;
-      const i = Math.min(n - 1, Math.max(0, stamps.findIndex(v => v >= when) === -1 ? n - 1 : stamps.findIndex(v => v >= when)));
-      const hit = marks.find(m => m.i === i); if (hit) hit.list.push(ev); else marks.push({ i, list: [ev] });
-    }
-  }
-  // Markers closer than a few percent of the width share one dot, the split's letter winning over a payout's.
-  const dots: { i: number; kind: ChartEvent["kind"]; count: number }[] = [];
-  for (const m of [...marks].sort((a, b) => a.i - b.i)) {
-    const kind = m.list.some(e => e.kind === "split") ? "split" : m.list.some(e => e.kind === "reverseSplit") ? "reverseSplit" : "dividend", prev = dots[dots.length - 1];
-    if (prev && x(m.i) - x(prev.i) < 4) { prev.count += m.list.length; if (kind !== "dividend") prev.kind = kind; } else dots.push({ i: m.i, kind, count: m.list.length });
-  }
-  const eventText = (ev: ChartEvent) => ev.kind === "dividend" ? `${en ? "Payout" : "Provento"} ${/\d$/.test(symbol) ? "R$" : "US$"} ${money(ev.amount ?? 0)} ${en ? "per share" : "por ação"}`
-    : ev.kind === "split" ? `${en ? "Split" : "Desdobramento"} ${ev.ratio?.[1]}:${ev.ratio?.[0]}` : `${en ? "Reverse split" : "Grupamento"} ${ev.ratio?.[1]}:${ev.ratio?.[0]}`;
-  const atEvents = at != null ? marks.find(m => m.i === at)?.list ?? [] : [];
-  const kinds = [...new Set(marks.flatMap(m => m.list.map(e => e.kind)))];
   const pick = (clientX: number) => { const r = box.current?.getBoundingClientRect(); if (!r || n < 2) return; setAt(Math.max(0, Math.min(n - 1, Math.round((clientX - r.left) / r.width * (n - 1))))); };
   // The strip: drag either handle to move that edge, or the shaded window to slide it.
   const stripAt = (clientX: number) => { const r = strip.current!.getBoundingClientRect(); return Math.min(1, Math.max(0, (clientX - r.left) / r.width)); };
@@ -172,12 +151,11 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
           {at != null && data.map((d, k) => Number.isFinite(d.values[at]) && <span key={d.label} aria-hidden="true" className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white" style={{ left: `${x(at)}%`, top: y(d.values[at]), background: lineColor(k) }} />)}
           {at != null && main && <div role="status" className="pointer-events-none absolute z-10 -translate-x-1/2 rounded-xl bg-[#1e1e2a] px-3 py-2 text-xs text-white shadow-lg" style={{ left: `${Math.max(22, Math.min(78, x(at)))}%`, top: Math.min(H - 70, Math.max(0, y(main.values[at]) - 80)) }}>
             <span className="block text-center font-medium tabular-nums">{fmtDay(main.times[at])}</span>
-            {data.map((d, k) => { const then = d.closes[at], now = d.closes[d.closes.length - 1], since = then ? (now / then - 1) * 100 : null; return <span key={d.label} className="mt-1 flex items-center gap-2 whitespace-nowrap tabular-nums">
+            {data.map((d, k) => { const then = d.closes[at], since = d.totals[at] ? (d.totals[d.totals.length - 1] / d.totals[at] - 1) * 100 : null; return <span key={d.label} className="mt-1 flex items-center gap-2 whitespace-nowrap tabular-nums">
               <span className="rounded px-1.5 py-0.5 text-[11px] font-semibold" style={{ background: `${lineColor(k)}33`, color: pct ? COLORS[k % COLORS.length] : "#7ee2b0" }}>{d.label}</span>
               {!pct || k === 0 ? <span>{money(then)}</span> : null}
               <span className={since != null && since < 0 ? "text-[#ff8f8f]" : "text-[#7ee2b0]"} title={en ? "Change from this day to the last one" : "Variação deste dia até o último"}>{percent(since)}</span>
             </span>; })}
-            {atEvents.map((ev, j) => <span key={j} className="mt-1 flex items-center gap-1.5 whitespace-nowrap"><span className="flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-white" style={{ background: EVENT_STYLE[ev.kind].color }}>{EVENT_STYLE[ev.kind].letter}</span>{eventText(ev)}</span>)}
             <span className="mt-1 block text-center text-[10px] text-[#b9b9c6]">{en ? "change to the last day" : "variação até o último dia"}</span>
           </div>}
         </div>
@@ -185,10 +163,6 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
           {[0, 0.5, 1].map(f => <span key={f} className="absolute right-0 -translate-y-1/2" style={{ top: 8 + f * (H - 16) }}>{axis(max - f * spanY)}</span>)}
         </div>
       </div>
-      {dots.length > 0 && <div className="relative mr-14 mt-1 h-5">{dots.map(d => <button key={d.i} type="button" onClick={() => setAt(d.i)}
-        aria-label={`${fmtDay(data[0].times[d.i])}: ${marks.filter(m => m.i >= d.i && x(m.i) - x(d.i) < 4).flatMap(m => m.list).map(eventText).join(", ")}`}
-        className="absolute top-0 flex h-5 min-w-5 -translate-x-1/2 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white focus-visible:outline-2 focus-visible:outline-[#5266eb]"
-        style={{ left: `${x(d.i)}%`, background: EVENT_STYLE[d.kind].color }}>{EVENT_STYLE[d.kind].letter}{d.count > 1 ? <span className="ml-0.5 font-medium">{d.count}</span> : null}</button>)}</div>}
       <div aria-hidden="true" className="relative mr-14 mt-1 h-4 text-[10px] tabular-nums text-[#9a9aa6]">{shown.map(t => x(t.i) > 4 && x(t.i) < 96 && <span key={t.i} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${x(t.i)}%` }}>{t.label}</span>)}</div>
       {full.length > 2 && <div ref={strip} className="relative mr-14 mt-3 h-12 touch-none select-none rounded-lg bg-[#f7f7f9]" onPointerMove={onStripMove} onPointerUp={() => { grab.current = null; }} onPointerCancel={() => { grab.current = null; }}>
         <svg viewBox="0 0 100 48" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden="true">
@@ -203,9 +177,9 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
           onPointerDown={e => { e.stopPropagation(); e.currentTarget.setPointerCapture?.(e.pointerId); grab.current = { edge, start: stripAt(e.clientX), zoom: [z[0], z[1]] }; }} onPointerMove={onStripMove} onPointerUp={() => { grab.current = null; }}
           onKeyDown={e => { const step = e.key === "ArrowLeft" ? -0.02 : e.key === "ArrowRight" ? 0.02 : 0; if (!step) return; e.preventDefault(); const nz: [number, number] = [z[0], z[1]]; nz[edge] = Math.min(1, Math.max(0, nz[edge] + step)); if (nz[1] - nz[0] >= 0.03) setZoom(nz); }} />)}
       </div>}
-      {kinds.length > 0 && <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[#70707d]">{kinds.map(k => <span key={k} className="inline-flex items-center gap-1"><span aria-hidden="true" className="flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-white" style={{ background: EVENT_STYLE[k].color }}>{EVENT_STYLE[k].letter}</span>{k === "dividend" ? (en ? "Dividends and interest on equity" : "Dividendos e JCP") : k === "split" ? (en ? "Split" : "Desdobramento") : (en ? "Reverse split" : "Grupamento")}</span>)}</p>}
       {zoom && <button type="button" onClick={() => setZoom(null)} className="mt-2 rounded-full bg-[#e8ebfc] px-3 py-1 text-xs text-[#3b4bc8] hover:bg-[#dde2fa]">{en ? "Show the whole period" : "Ver o período todo"}</button>}
-      <div className="mt-4 grid grid-cols-2 gap-3">
+      <p className="mt-4 text-xs text-[#70707d]">{en ? "Returns include dividends reinvested." : "Os retornos incluem os dividendos reinvestidos."}</p>
+      <div className="mt-2 grid grid-cols-2 gap-3">
         {([[en ? "Return in the period" : "Retorno no período", (d: typeof data[number]) => d.change], [en ? "Yearly return" : "Retorno anual", (d: typeof data[number]) => d.change != null && years >= 1 ? (Math.pow(1 + d.change / 100, 1 / years) - 1) * 100 : null]] as const).map(([title, value], j) => <div key={title} className="rounded-2xl bg-[#f7f7f9] p-4">
           <p className={`text-2xl font-semibold tabular-nums ${(value(data[0]) ?? 0) < 0 ? "text-[#b83535]" : j ? "text-[#1e1e2a]" : "text-[#188a5a]"}`}>{percent(value(data[0]))}</p>
           <p className="mt-1 text-xs text-[#70707d]">{years >= 1 ? (en ? `${years.toFixed(years < 2 ? 1 : 0)} years` : `${new Intl.NumberFormat(locale, { maximumFractionDigits: years < 2 ? 1 : 0 }).format(years)} ${years < 2 ? "ano" : "anos"}`) : `${fmtDay(t0!)} – ${fmtDay(t1!)}`}</p>

@@ -47,8 +47,34 @@ def _window(points, page_range, today):
 
 def price_points(symbol, page_range, today=None):
     snapshot = market_data.market_snapshot(symbol, RANGES[page_range][0])
-    points = [{'time': p['time'], 'close': p['close']} for p in snapshot.get('points', [])]
-    return _window(points, page_range, today or date.today())
+    raw = snapshot.get('points', [])
+    points = _window([{'time': p['time'], 'close': p['close']} for p in raw], page_range, today or date.today())
+    # brapi's adjusted close already carries the payouts (its points keep the traded price beside it); the other
+    # providers' closes don't, so each payout is reinvested at the close before it.
+    if not (snapshot.get('source') == 'brapi' and any('nominal' in p for p in raw)):
+        _with_payouts(symbol, points)
+    return points
+
+
+def _with_payouts(symbol, points):
+    """Add 'total' to each point: the close with every cash payout since the first point reinvested."""
+    if len(points) < 2:
+        return
+    try:
+        payouts = [(e['date'], e['amount']) for e in corporate_events(symbol) if e['kind'] == 'dividend']
+    except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
+        return  # the returns then show the price change alone
+    days = [_stamp(p['time']).date().isoformat() for p in points]
+    payouts = [(d, a) for d, a in payouts if days[0] < d <= days[-1]]
+    if not payouts:
+        return
+    factor, k = 1.0, 0
+    for i, point in enumerate(points):
+        while k < len(payouts) and payouts[k][0] <= days[i]:
+            before = points[i - 1]['close'] if i else point['close']
+            factor *= 1 + payouts[k][1] / before if before else 1
+            k += 1
+        point['total'] = round(point['close'] * factor, 4)
 
 
 def cdi_index(start, end):
@@ -90,15 +116,16 @@ def cdi_index(start, end):
 
 
 def _on_grid(grid, series):
-    """The last known value at each time of the grid, so every line has one point per point of the asset."""
+    """The last known value at each time of the grid, so every line has one point per point of the asset.
+    series holds (time, close) or (time, close, total with payouts reinvested)."""
     if not series:
         return []
-    times = [t for t, _ in series]
+    times = [row[0] for row in series]
     out = []
     for stamp in grid:
         i = bisect_right(times, _stamp(stamp))
-        value = series[i - 1][1] if i else series[0][1]
-        out.append({'time': stamp, 'close': round(value, 4)})
+        row = series[i - 1] if i else series[0]
+        out.append({'time': stamp, 'close': round(row[1], 4), **({'total': round(row[2], 4)} if len(row) > 2 and row[2] is not None else {})})
     return out
 
 
@@ -116,7 +143,7 @@ _events = {}
 
 def corporate_events(symbol):
     """Every cash payout per share (dividends and, at B3, interest on equity) and every split or reverse split the
-    quote providers list for the ticker, oldest first, cached for six hours."""
+    quote providers list for the ticker, oldest first, cached for six hours. The returns reinvest the payouts."""
     cached = _events.get(symbol)
     if cached and cached[0] > time.monotonic():
         return cached[1]
@@ -159,17 +186,10 @@ def history(symbol, page_range, compare, today=None):
                 points = price_points(TRACKERS.get(name, name), page_range, today)
             except ValueError:  # a name the quote providers can't read draws no line and leaves the others as they are
                 points = []
-            values = [(_stamp(p['time']), p['close']) for p in points]
+            values = [(_stamp(p['time']), p['close'], p.get('total')) for p in points]
         values.sort(key=lambda row: row[0])
         series.append({'label': name, **({'tracker': TRACKERS[name]} if name in TRACKERS else {}), 'points': _on_grid(grid, values)})
-    events = []
-    if grid:
-        first, last = _stamp(grid[0]).date().isoformat(), _stamp(grid[-1]).date().isoformat()
-        try:
-            events = [e for e in corporate_events(symbol) if first <= e['date'] <= last]
-        except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
-            events = []  # the chart still draws without its markers
-    return {'range': page_range, 'series': series, 'events': events}
+    return {'range': page_range, 'series': series}
 
 
 # Quarterly statements -------------------------------------------------------------------------------------------------
