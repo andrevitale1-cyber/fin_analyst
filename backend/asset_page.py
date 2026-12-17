@@ -431,8 +431,11 @@ async def price_history(symbol: str, range: str = '1y', compare: str = '', user:
 def metric_history(symbol, metric):
     found = provider_multiples(symbol)
     price = market_data.number(market_data.market_snapshot(symbol, '1d', quote_only=True).get('price'))
-    points = asset_market.multiples_history(symbol, metric, shares_of(found, price) or cvm_shares(symbol, price),
-                                            asset_market.share_ratio(symbol, price))
+    ratio = asset_market.share_ratio(symbol, price)
+    # The share basis of past years comes from the latest quarterly filing, so the history waits for it too.
+    if asset_market.pending(symbol):
+        return {'metric': metric, 'points': [], 'pending': True}
+    points = asset_market.multiples_history(symbol, metric, shares_of(found, price) or cvm_shares(symbol, price), ratio)
     return {'metric': metric, 'points': points or [], 'pending': points is None}
 
 
