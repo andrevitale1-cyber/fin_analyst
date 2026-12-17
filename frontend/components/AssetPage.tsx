@@ -325,7 +325,15 @@ function EpsPriceChart({ symbol, authorized, en, currency }: { symbol: string; a
 // one's on the right, in the line's color; touch or drag across to read both values of a year.
 function YearLines({ en, label, times, lines, format }: { en: boolean; label: string; times: string[]; lines: { name: string; color: string; values: (number | null)[] }[]; format: (v: number | null) => string }) {
   const [at, setAt] = useState<number | null>(null), box = useRef<HTMLDivElement>(null);
-  const locale = en ? "en-US" : "pt-BR", n = times.length, H = 200;
+  // A touch or click anywhere outside the plot clears the year being read.
+  useEffect(() => {
+    if (at == null) return;
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setAt(null); };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [at]);
+  // Tall enough to see the two lines part or meet over the years.
+  const locale = en ? "en-US" : "pt-BR", n = times.length, H = 320;
   const x = (i: number) => n > 1 ? 4 + i / (n - 1) * 92 : 50;
   const scales = lines.map(l => { const v = l.values.filter((a): a is number => a != null && Number.isFinite(a)); const lo = Math.min(0, ...v), hi = Math.max(...v, lo + 1e-9); return v.length ? { lo, hi } : null; });
   const y = (k: number, v: number) => { const sc = scales[k]!; return 8 + (sc.hi - v) / ((sc.hi - sc.lo) || 1) * (H - 16); };
