@@ -72,9 +72,14 @@ def _b3_detail(symbol):
     if not identity.get('cvm'):
         return {}
     query = base64.b64encode(json.dumps({'codeCVM': str(identity['cvm']), 'language': 'pt-br'}, separators=(',', ':')).encode()).decode()
-    response = requests.get('https://sistemaswebb3-listados.b3.com.br/listedCompaniesProxy/CompanyCall/GetDetail/' + query, timeout=6)
-    response.raise_for_status()
-    body = response.json()
+    try:
+        response = requests.get('https://sistemaswebb3-listados.b3.com.br/listedCompaniesProxy/CompanyCall/GetDetail/' + query, timeout=6)
+        response.raise_for_status()
+        body = response.json()
+    except (requests.RequestException, ValueError):
+        # B3's detail service fails at times: the company is still known by name, without its sector line.
+        logger.info('company_profile issuer=%s outcome=b3_detail_unavailable', symbol)
+        return {'name': identity.get('name'), 'legal': identity.get('name')}
     body = body[0] if isinstance(body, list) and body else body
     if not isinstance(body, dict):
         return {'name': identity.get('name')}
@@ -274,7 +279,9 @@ def profile(symbol, lang='pt'):
         about, source = detail['activity'][:1400], {'name': 'B3', 'url': None}
     # The AI's fuller summary of the business and its segments replaces the encyclopedia's once it is written.
     import company_business
-    written, writing = company_business.description(symbol, lang, detail.get('name') or detail.get('legal') or symbol, forget)
+    # Only for a company that B3, CVM or the SEC identified, so a made-up ticker never starts a summary.
+    written, writing = company_business.description(symbol, lang, detail.get('name') or detail.get('legal') or symbol, forget,
+                                                    known=bool(detail.get('name') or detail.get('legal')))
     if written:
         about, source = written['text'], written['source']
     sector = detail.get('sector')

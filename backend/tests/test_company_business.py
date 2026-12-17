@@ -23,6 +23,7 @@ def test_description_writes_once_in_the_background(monkeypatch):
     started = []
     monkeypatch.setattr(company_business, '_memory', {})
     monkeypatch.setattr(company_business, '_running', set())
+    monkeypatch.setattr(company_business, '_today', {'day': None, 'count': 0})
     monkeypatch.setattr(company_business, '_stored', lambda symbol, lang: None)
     monkeypatch.setattr(company_business.threading, 'Thread', lambda target, args, **k: type('T', (), {'start': lambda self: started.append(args)})())
     assert company_business.description('WEGE3', 'pt', 'WEG') == (None, True)
@@ -34,3 +35,20 @@ def test_description_writes_once_in_the_background(monkeypatch):
     company_business._work('WEGE3', 'pt', 'WEG', ready.append)
     assert saved == ['WEGE3'] and ready == ['WEGE3']
     assert company_business.description('WEGE3', 'pt', 'WEG')[0]['text'] == 'x' * 130
+
+
+def test_unknown_companies_and_the_limits_start_nothing(monkeypatch):
+    started = []
+    monkeypatch.setattr(company_business, '_memory', {})
+    monkeypatch.setattr(company_business, '_running', set())
+    monkeypatch.setattr(company_business, '_stored', lambda symbol, lang: None)
+    monkeypatch.setattr(company_business.threading, 'Thread', lambda target, args, **k: type('T', (), {'start': lambda self: started.append(args)})())
+    assert company_business.description('ZZZZ3', 'pt', 'ZZZZ3', known=False) == (None, False)
+    monkeypatch.setattr(company_business, '_today', {'day': None, 'count': 0})
+    monkeypatch.setattr(company_business, 'MAX_RUNNING', 1)
+    assert company_business.description('WEGE3', 'pt', 'WEG') == (None, True)
+    assert company_business.description('PETR4', 'pt', 'Petrobras') == (None, False)  # one at a time
+    company_business._running.clear()
+    monkeypatch.setattr(company_business, 'DAILY_LIMIT', 1)
+    assert company_business.description('VALE3', 'pt', 'Vale') == (None, False)  # the day's limit is used up
+    assert len(started) == 1

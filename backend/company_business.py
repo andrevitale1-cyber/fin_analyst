@@ -15,8 +15,12 @@ import requests
 logger = logging.getLogger('uvicorn.error')
 B3 = re.compile(r'[A-Z]{4}\d{1,2}')
 KEEP_DAYS = 90
+# Writing a summary calls the AI (with a web search for B3 companies), so it is bounded for the whole server:
+# a few at a time and a daily total, and only for companies a registry has identified.
+MAX_RUNNING, DAILY_LIMIT = 2, 200
 _lock = threading.Lock()
 _memory, _running = {}, set()
+_today = {'day': None, 'count': 0}
 LIMIT = 1400
 
 
@@ -170,8 +174,20 @@ def _work(symbol, lang, name, on_ready):
             on_ready(symbol)
 
 
-def description(symbol, lang, name, on_ready=None):
-    """(summary or None, still being written). The first call for a company starts writing it in the background."""
+def _claim():
+    """True when another summary may start now: under the concurrency and the daily limits. Call with _lock held."""
+    day = time.strftime('%Y-%m-%d', time.gmtime())
+    if _today['day'] != day:
+        _today.update(day=day, count=0)
+    if len(_running) >= MAX_RUNNING or _today['count'] >= DAILY_LIMIT:
+        return False
+    _today['count'] += 1
+    return True
+
+
+def description(symbol, lang, name, on_ready=None, known=True):
+    """(summary or None, still being written). The first call for a company starts writing it in the background,
+    when the company was identified (known) and the server's limits allow; otherwise a later visit tries again."""
     key = (symbol, lang)
     with _lock:
         hit = _memory.get(key)
@@ -184,9 +200,13 @@ def description(symbol, lang, name, on_ready=None):
         with _lock:
             _memory[key] = (time.monotonic() + 86400 * 7, found)
         return found, False
+    if not known:
+        return None, False
     with _lock:
         if key in _running:
             return None, True
+        if not _claim():
+            return None, False
         _running.add(key)
     threading.Thread(target=_work, args=(symbol, lang, name or symbol, on_ready), daemon=True, name=f'about-{symbol}-{lang}').start()
     return None, True

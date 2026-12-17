@@ -68,7 +68,7 @@ def test_profile_falls_back_to_b3_activity_and_caches(monkeypatch):
     monkeypatch.setattr(company_profile, '_detail', detail)
     monkeypatch.setattr(company_profile, 'wikipedia', lambda names, lang: (None, None, None))
     import company_business
-    monkeypatch.setattr(company_business, 'description', lambda symbol, lang, name, on_ready=None: (None, False))
+    monkeypatch.setattr(company_business, 'description', lambda symbol, lang, name, on_ready=None, known=True: (None, False))
     found = company_profile.profile('PINE4', 'pt')
     assert found['about'] == 'Banco múltiplo.' and found['source'] == {'name': 'B3', 'url': None}
     assert found['sector'] == 'Financeiro' and found['website'] == 'https://www.pine.com'
@@ -160,7 +160,7 @@ def test_the_ai_summary_replaces_wikipedia_once_written(monkeypatch):
     monkeypatch.setattr(company_profile, 'sector_of', lambda symbol: {'name': 'Microsoft', 'sector': 'tecnologia'})
     monkeypatch.setattr(company_profile, 'wikipedia', lambda names, lang: ('Texto da Wikipedia.', 'https://pt.wikipedia.org/wiki/Microsoft', None))
     state = {'written': None, 'writing': True}
-    monkeypatch.setattr(company_business, 'description', lambda symbol, lang, name, on_ready=None: (state['written'], state['writing']))
+    monkeypatch.setattr(company_business, 'description', lambda symbol, lang, name, on_ready=None, known=True: (state['written'], state['writing']))
     first = company_profile.profile('MSFT', 'pt')
     assert first['about'] == 'Texto da Wikipedia.' and first['aboutPending'] is True
     state.update(written={'text': 'A Microsoft desenvolve software.', 'source': {'name': 'SEC', 'url': None}}, writing=False)
