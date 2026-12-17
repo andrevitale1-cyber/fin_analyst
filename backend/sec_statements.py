@@ -196,6 +196,7 @@ def rows(symbol, period):
     years = sorted({(s, e) for (s, e) in flows['revenue'] or flows['netIncome'] if 300 <= _days(s, e) <= 380})
     if period == 'annual':
         values = {k: {e: v for (s, e), v in f.items() if (s, e) in years} for k, f in flows.items()}
+        yearly = {}
         ends = sorted({e for _, e in years})[-10:]
     else:
         # The fiscal year under way has no annual total yet; its quarters still count, from its own start, the day
@@ -204,13 +205,21 @@ def rows(symbol, period):
         if years:
             last = date.fromisoformat(years[-1][1])
             under_way = [((last + timedelta(days=1)).isoformat(), (last + timedelta(days=371)).isoformat())]
-        values = {k: _quarters(f, years + under_way) for k, f in flows.items()}
+        values = {k: _quarters(f, years + under_way) for k, f in flows.items() if k not in EPS_TAGS}
+        # Earnings per share don't add up across quarters, so only a quarter's own figure counts; a fourth quarter,
+        # filed only inside the annual report, takes its full year's ratio of diluted to basic.
+        for k in EPS_TAGS:
+            values[k] = {e: v for (s, e), v in flows[k].items() if 80 <= _days(s, e) <= 100}
+        yearly = {e: dilution(flows['epsBasic'].get((s, e)), flows['epsDiluted'].get((s, e))) for s, e in years}
         # Seven years of quarters: the multiples' history and five-year growth need them; the table shows the last twelve.
-        ends = sorted(set().union(*(set(v) for v in values.values())))[-QUARTERS:]
+        ends = sorted(set().union(*(set(v) for k, v in values.items() if k not in EPS_TAGS)))[-QUARTERS:]
     out = []
     for end in ends:
         row = {'end': date.fromisoformat(end), **{k: values[k].get(end) for k in FLOW_TAGS}}
-        row['dilution'] = dilution(values['epsBasic'].get(end), values['epsDiluted'].get(end))
+        if period != 'annual' and end not in values['epsDiluted'] and end in yearly:
+            row['dilution'] = yearly[end]
+        else:
+            row['dilution'] = dilution(values['epsBasic'].get(end), values['epsDiluted'].get(end))
         for k in STOCK_TAGS:
             row[k] = stocks[k].get(end)
         parts = [row.pop(k) for k in PARTS]

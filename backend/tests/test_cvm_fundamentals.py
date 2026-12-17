@@ -1,3 +1,4 @@
+import json
 import io
 import zipfile
 from datetime import date
@@ -401,3 +402,15 @@ def test_diluted_earnings_lower_eps_and_raise_pe():
     assert m['eps'] == pytest.approx(100 * 0.98 / 50) and m['pe'] == pytest.approx(500 / 98)
     assert cvm_fundamentals._field('DRE', '3.99.02.01', 'ON') == 'epsDiluted'
     assert cvm_fundamentals._dilution(2.0, 1.96) == pytest.approx(0.98) and cvm_fundamentals._dilution(2.0, None) == 1.0
+
+
+def test_a_loss_is_not_diluted():
+    rows = [{'end': date(2025, 12, 31), 'netIncome': -100.0, 'dilution': 0.98, 'equity': 500.0}]
+    assert asset_market.metrics_at(rows, 0, 10.0, 50.0, None, annual=True)['eps'] == pytest.approx(-2.0)
+    assert asset_market.diluted_net(-5.0, 0.9) == -5.0 and asset_market.diluted_net(5.0, 0.9) == pytest.approx(4.5)
+
+
+def test_kept_rows_carry_the_rules_they_were_read_under():
+    kept = json.loads(cvm_fundamentals._encode([{'end': date(2025, 12, 31), 'revenue': 1.0}]))
+    assert kept[0]['rules'] == cvm_fundamentals.RULES_CHANGED_AT
+    assert cvm_fundamentals._decode(kept) == [{'end': date(2025, 12, 31), 'revenue': 1.0}]

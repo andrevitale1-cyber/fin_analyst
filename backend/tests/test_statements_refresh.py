@@ -12,14 +12,14 @@ class Cursor:
         return False
     def execute(self, sql, args=None):
         self.db.sql.append(sql)
-        self.result = (self.db.locked,) if 'advisory' in sql else (self.db.last,)
+        self.result = (self.db.locked,) if 'advisory' in sql else (self.db.outdated,) if 'EXISTS' in sql else (self.db.last,)
     def fetchone(self):
         return self.result
 
 
 class Db:
-    def __init__(self, locked=True, last=None):
-        self.locked, self.last, self.sql, self.closed = locked, last, [], False
+    def __init__(self, locked=True, last=None, outdated=False):
+        self.locked, self.last, self.outdated, self.sql, self.closed = locked, last, outdated, [], False
     def cursor(self):
         return Cursor(self)
     def commit(self):
@@ -97,3 +97,14 @@ def test_a_change_in_the_reading_rules_reads_again_at_once(monkeypatch):
     afternoon = datetime(2026, 12, 17, 14, 0, tzinfo=timezone.utc)
     assert job.due(datetime(2026, 12, 17, 13, 26, tzinfo=timezone.utc), afternoon)
     assert not job.due(datetime(2026, 12, 17, 13, 50, tzinfo=timezone.utc), afternoon)
+
+
+def test_rows_kept_under_older_rules_read_again_at_once(monkeypatch):
+    import cvm_fundamentals
+    monkeypatch.setattr(cvm_fundamentals, 'RULES_CHANGED_AT', '2026-01-01T00:00:00+00:00')
+    now = datetime.now(timezone.utc)
+    assert job.due(now, now, outdated=True)
+    db = Db(last=now, outdated=True)  # a server running older code saved rows after tonight's run
+    monkeypatch.setattr(job, 'listed', lambda: {})
+    job.refresh_once(lambda: db, now=now)
+    assert any('EXISTS' in sql and "'rules'" in sql for sql in db.sql)

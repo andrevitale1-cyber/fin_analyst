@@ -22,8 +22,8 @@ _cache, _running, _partial = {}, set(), set()
 READY_SECONDS, MISS_SECONDS, UNKNOWN_SECONDS = 12 * 3600, 1800, 120
 # Rows kept in the database by the nightly refresh are read again within the hour, so a new night's rows show.
 STORED_SECONDS, STORED_DAYS = 3600, 7
-# When the reading rules last changed: rows kept before it are read again (the nightly refresh runs at once after the
-# deploy), so a fix to how a line is read reaches every company without waiting for the night.
+# When the reading rules last changed, also the mark each kept row carries: rows with another mark are read again (the
+# nightly refresh runs at once after the deploy), so a fix to how a line is read reaches every company that night.
 RULES_CHANGED_AT = '2026-12-17T13:38:00+00:00'
 
 
@@ -451,11 +451,24 @@ def read_all(cnpjs, today=None):
 
 def _encode(rows):
     clean = lambda v: None if isinstance(v, float) and not math.isfinite(v) else v
-    return json.dumps([{k: (v.isoformat() if k == 'end' else clean(v)) for k, v in row.items()} for row in rows])
+    # Each row carries the rules it was read under, so rows a server still running older code saves during a deploy
+    # are never taken for current ones.
+    return json.dumps([{**{k: (v.isoformat() if k == 'end' else clean(v)) for k, v in row.items()}, 'rules': RULES_CHANGED_AT}
+                       for row in rows])
 
 
 def _decode(rows):
-    return [{**row, 'end': date.fromisoformat(row['end'])} for row in rows]
+    return [{**{k: v for k, v in row.items() if k != 'rules'}, 'end': date.fromisoformat(row['end'])} for row in rows]
+
+
+# Rows read under the current rules; an empty list (no statements) holds nothing that could be out of date.
+CURRENT = "(jsonb_array_length(rows) = 0 OR rows->0->>'rules' = %s)"
+
+
+def outdated(cur):
+    """Whether any kept rows were read under older rules, so the nightly refresh should run again at once."""
+    cur.execute(f'SELECT EXISTS(SELECT 1 FROM b3_statements WHERE NOT {CURRENT})', (RULES_CHANGED_AT,))
+    return bool(cur.fetchone()[0])
 
 
 def stored(symbol, kind):
@@ -466,7 +479,7 @@ def stored(symbol, kind):
         conn = get_db_connection()
         with conn.cursor() as cur:
             cur.execute('''SELECT rows,complete FROM b3_statements WHERE symbol=%s AND kind=%s
-                AND refreshed_at > GREATEST(NOW() - make_interval(days => %s), %s::timestamptz)''', (symbol, kind, STORED_DAYS, RULES_CHANGED_AT))
+                AND refreshed_at > NOW() - make_interval(days => %s) AND ''' + CURRENT, (symbol, kind, STORED_DAYS, RULES_CHANGED_AT))
             row = cur.fetchone()
         return (_decode(row[0] if isinstance(row[0], list) else json.loads(row[0])), bool(row[1])) if row else None
     except Exception:  # noqa: BLE001 - without the database the page reads CVM as before

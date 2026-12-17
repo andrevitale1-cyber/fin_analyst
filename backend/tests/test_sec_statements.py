@@ -93,3 +93,22 @@ def test_the_fiscal_year_under_way_keeps_its_quarters(monkeypatch):
     assert [(r['end'].isoformat(), r['netIncome']) for r in quarters][-4:] == [
         ('2026-01-25', 43), ('2026-04-26', 58), ('2026-07-26', 60), ('2026-10-25', 66)]
     assert quarters[-1]['dilution'] == pytest.approx(2.70 / 2.72) and quarters[-2]['dilution'] == 1.0
+
+
+def test_a_fourth_quarter_takes_its_years_dilution(monkeypatch):
+    # Earnings per share don't add up, so the fourth quarter is never the year's figure less the first three.
+    facts = {
+        'NetIncomeLoss': {'units': {'USD': [
+            entry('2025-01-27', '2025-04-27', 18), entry('2025-04-28', '2025-07-27', 27), entry('2025-07-28', '2025-10-26', 32),
+            entry('2025-01-27', '2026-01-25', 120, '10-K')]}},
+        'EarningsPerShareBasic': {'units': {'USD/shares': [
+            entry('2025-07-28', '2025-10-26', 1.31), entry('2025-01-27', '2026-01-25', 4.93, '10-K')]}},
+        'EarningsPerShareDiluted': {'units': {'USD/shares': [
+            entry('2025-07-28', '2025-10-26', 1.30), entry('2025-01-27', '2026-01-25', 4.90, '10-K')]}},
+    }
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts, 'dei': {}})
+    monkeypatch.setattr(sec_statements.company_financials, '_ticker_index', lambda: {'NVDA': 1})
+    quarters = sec_statements.rows('NVDA', 'quarterly')
+    assert quarters[-1]['end'].isoformat() == '2026-01-25' and quarters[-1]['netIncome'] == 43
+    assert quarters[-1]['dilution'] == pytest.approx(4.90 / 4.93)
+    assert quarters[-2]['dilution'] == pytest.approx(1.30 / 1.31) and quarters[0]['dilution'] == 1.0
