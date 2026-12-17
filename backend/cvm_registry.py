@@ -81,9 +81,14 @@ def parse(zipped, year):
         if not code or not cnpj:
             continue
         version = (_field(row, 'Data_Referencia'), int(_field(row, 'Versao') or 0))
-        if version >= latest.get(code, ('', -1)):
-            # The latest form decides, so a code it marks as no longer traded drops out even if an older one listed it.
-            latest[code], tickers[code] = version, None if _field(row, 'Data_Fim_Negociacao') else cnpj
+        seen = latest.get(code, ('', -1))
+        # The latest form decides, so a code it marks as no longer traded drops out even if an older one listed it.
+        # One form can list a code twice (an ended segment beside the open one): any open row keeps it.
+        open_row = None if _field(row, 'Data_Fim_Negociacao') else cnpj
+        if version > seen:
+            latest[code], tickers[code] = version, open_row
+        elif version == seen and open_row:
+            tickers[code] = open_row
     tickers = {code: cnpj for code, cnpj in tickers.items() if cnpj}
     companies, seen = {}, {}
     for row in _rows(zipped, f'fca_cia_aberta_geral_{year}.csv'):
