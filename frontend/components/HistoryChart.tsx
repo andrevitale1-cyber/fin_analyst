@@ -19,8 +19,9 @@ export default function HistoryChart({ series, mean, label, en }: { series: Char
     let lo = vs.length ? Math.min(...vs) : 0, hi = vs.length ? Math.max(...vs) : 1;
     if (s.kind === "bar") { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
     if (hi === lo) { hi += 1; lo -= s.kind === "bar" ? 0 : 1; }
-    return Object.assign((v: number) => top + (hi - v) / (hi - lo) * inner, { lo, hi });
+    return Object.assign((v: number) => top + (hi - v) / (hi - lo) * inner, { lo, hi, empty: vs.length === 0 });
   });
+  const dual = series.length > 1;
   // A line breaks where a year has no value, so a missing year is never drawn as if it had one.
   const runs = (points: ChartPoint[], k: number) => points.reduce<string[][]>((acc, p, i) => {
     if (p.value == null || !Number.isFinite(p.value)) { if (acc[acc.length - 1].length) acc.push([]); return acc; }
@@ -35,8 +36,17 @@ export default function HistoryChart({ series, mean, label, en }: { series: Char
   };
   const ticks = (n <= 6 ? times.map((_, i) => i) : [0, 0.25, 0.5, 0.75, 1].map(f => Math.round(f * (n - 1)))).filter((v, i, a) => a.indexOf(v) === i);
   const lineMean = mean != null && series.length === 1 && series[0].kind === "line" ? scales[0](mean) : null;
+  // The reading box sits at the bottom when the points it reads are in the upper half, so it never hides them.
+  const highest = at == null ? H : Math.min(...series.map((s, k) => s.points[at]?.value != null && Number.isFinite(s.points[at].value) ? scales[k](s.points[at].value as number) : H));
+  // Two series keep their own scales, written outside the plot: the first one's on the left, the second's on the right.
+  const gutter = (k: number) => dual ? <div aria-hidden="true" className={`relative w-11 shrink-0 text-[10px] font-medium tabular-nums leading-none ${k ? "text-left" : "text-right"}`} style={{ height: H }}>
+    {!scales[k].empty && [scales[k].hi, scales[k].lo].map((v, j) => <span key={j} className={`absolute ${k ? "left-1" : "right-1"}`} style={{ top: j ? H - bottom - 10 : top - 4, color: series[k].color }}>{series[k].format(v)}</span>)}
+  </div> : null;
   return <div>
-    <div ref={box} className="relative mt-3 touch-pan-y select-none" style={{ height: H }}
+    <div className="mt-3 flex">
+    {gutter(0)}
+    <div className="min-w-0 flex-1">
+    <div ref={box} className="relative touch-pan-y select-none" style={{ height: H }}
       onPointerDown={e => pick(e.clientX)} onPointerMove={e => pick(e.clientX)} onPointerLeave={e => { if (e.pointerType === "mouse") setAt(null); }}
       role="img" aria-label={label}>
       <svg viewBox={`0 0 100 ${H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden="true">
@@ -54,17 +64,21 @@ export default function HistoryChart({ series, mean, label, en }: { series: Char
       {series.map((s, k) => s.kind === "bar" && s.points.map((p, i) => p.value == null ? null : <span key={`lbl-${k}-${i}`} aria-hidden="true"
         className="pointer-events-none absolute -translate-x-1/2 whitespace-nowrap text-[10px] font-medium tabular-nums leading-none text-[#4a4a57]"
         style={{ left: `${x(i)}%`, top: p.value >= 0 ? scales[k](p.value) - 12 : scales[k](p.value) + 2 }}>{s.format(p.value)}</span>))}
-      {/* Two series keep their own scales: the first one's runs down the left edge, the second's down the right. */}
-      {series.length > 1 && series.slice(0, 2).map((s, k) => [scales[k].hi, scales[k].lo].map((v, j) => <span key={`axis-${k}-${j}`} aria-hidden="true"
-        className={`pointer-events-none absolute text-[10px] font-medium tabular-nums leading-none ${k ? "right-0" : "left-0"}`}
-        style={{ top: j ? H - bottom - 10 : 0, color: s.color }}>{s.format(v)}</span>))}
-      {at != null && <div className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-lg bg-[#1e1e2a] px-2 py-1 text-[11px] leading-4 text-white shadow"
+      {/* A year with no neighbor on either side gets a dot, since a line needs two points to show. */}
+      {series.map((s, k) => s.kind === "line" && s.points.map((p, i) => {
+        const has = (j: number) => s.points[j]?.value != null && Number.isFinite(s.points[j].value);
+        return has(i) && !has(i - 1) && !has(i + 1) ? <span key={`solo-${k}-${i}`} aria-hidden="true" className="pointer-events-none absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ left: `${x(i)}%`, top: scales[k](p.value as number), background: s.color }} /> : null;
+      }))}
+      {at != null && <div className={`pointer-events-none absolute z-10 -translate-x-1/2 rounded-lg bg-[#1e1e2a] px-2 py-1 text-[11px] leading-4 text-white shadow ${highest < H / 2 ? "bottom-0" : "top-0"}`}
         style={{ left: `${Math.max(14, Math.min(86, x(at)))}%` }}>
         <span className="block font-medium">{date(times[at])}</span>
         {series.map(s => <span key={s.name} className="block tabular-nums">{series.length > 1 ? `${s.name}: ` : ""}{s.format(s.points[at]?.value ?? null)}</span>)}
       </div>}
     </div>
     <p aria-hidden="true" className="mt-1 flex justify-between text-xs tabular-nums text-[#70707d]">{ticks.map(i => <span key={i}>{date(times[i])}</span>)}</p>
+    </div>
+    {gutter(1)}
+    </div>
     <table className="sr-only"><caption>{label}</caption><thead><tr><th>{en ? "Year" : "Ano"}</th>{series.map(s => <th key={s.name}>{s.name}</th>)}</tr></thead>
       <tbody>{times.map((t, i) => <tr key={t}><td>{date(t)}</td>{series.map(s => <td key={s.name}>{s.format(s.points[i]?.value ?? null)}</td>)}</tr>)}</tbody></table>
   </div>;
