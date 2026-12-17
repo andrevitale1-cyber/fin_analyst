@@ -239,7 +239,7 @@ function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbo
   </div>;
 }
 
-// Earnings per share in columns and the year-end price as a line, each on its own scale, so you can see whether the
+// Earnings per share and the year-end price as two lines, each on its own scale, so you can see whether the
 // price followed the earnings. Both come on the same share basis as the P/E history.
 function EpsPriceChart({ symbol, authorized, en, currency }: { symbol: string; authorized: Authorized; en: boolean; currency: string }) {
   const [points, setPoints] = useState<{ time: string; eps: number | null; price: number | null }[] | null>(null), [failed, setFailed] = useState(false);
@@ -262,11 +262,11 @@ function EpsPriceChart({ symbol, authorized, en, currency }: { symbol: string; a
       : points.length < 2 ? <p className="text-sm text-[#70707d]">{en ? "Not enough history yet." : "Ainda não há histórico suficiente."}</p>
         : <div>
           <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#4a4a57]">
-            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-2.5 rounded-sm bg-[#5266eb]" />{en ? "EPS (columns)" : "LPA (colunas)"}</span>
-            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3.5 rounded bg-[#e0457b]" />{en ? "Price at year end (line)" : "Cotação no fim do ano (linha)"}</span>
+            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3.5 rounded bg-[#5266eb]" />{en ? "EPS" : "LPA"}</span>
+            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3.5 rounded bg-[#e0457b]" />{en ? "Price at year end" : "Cotação no fim do ano"}</span>
           </p>
           <HistoryChart en={en} label={en ? "Earnings per share and price, yearly" : "LPA e cotação, por ano"} series={[
-            { points: points.map(p => ({ time: p.time, value: p.eps })), color: "#5266eb", name: eps, format: money, kind: "bar" },
+            { points: points.map(p => ({ time: p.time, value: p.eps })), color: "#5266eb", name: eps, format: money, kind: "line" },
             { points: points.map(p => ({ time: p.time, value: p.price })), color: "#e0457b", name: price, format: money, kind: "line" },
           ]} />
           <p className="mt-3 text-xs text-[#70707d]">{en ? "Each year's net income over the share count used for the P/E history, and the closing price at the fiscal year end. Each has its own scale. Touch or hover the chart to see each year." : "O lucro líquido de cada ano dividido pela mesma quantidade de ações da série do P/L, e a cotação de fechamento no fim do ano fiscal. Cada um tem a sua escala. Toque ou passe o dedo no gráfico para ver cada ano."}</p>
