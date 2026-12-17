@@ -292,3 +292,30 @@ def test_metric_history_waits_for_the_quarterly_filing_behind_the_share_basis(mo
     monkeypatch.setattr(asset_page.asset_market, 'multiples_history', lambda *a: called.append(a) or [])
     assert asset_page.metric_history('WEGE3', 'pe') == {'metric': 'pe', 'points': [], 'pending': True}
     assert called == []
+
+
+def test_metric_history_ends_at_todays_value(monkeypatch):
+    monkeypatch.setattr(asset_page, 'provider_multiples', lambda symbol: {'shares': None})
+    monkeypatch.setattr(asset_page.market_data, 'market_snapshot', lambda *a, **k: {'price': 120.0})
+    monkeypatch.setattr(asset_page.asset_market, 'share_ratio', lambda symbol, price: None)
+    monkeypatch.setattr(asset_page.asset_market, 'pending', lambda symbol: False)
+    monkeypatch.setattr(asset_page, 'shares_of', lambda found, price: 10.0)
+    monkeypatch.setattr(asset_page.asset_market, 'multiples_history', lambda *a: [{'time': '2026-01-25', 'value': 38.7}])
+    monkeypatch.setattr(asset_page, 'multiples', lambda symbol, price: {'pe': 13.2})
+    points = asset_page.metric_history('NVDA', 'pe')['points']
+    assert points[0] == {'time': '2026-01-25', 'value': 38.7}
+    assert points[-1]['value'] == 13.2 and points[-1]['current'] and points[-1]['time'] > '2026-01-25'
+    monkeypatch.setattr(asset_page, 'multiples', lambda symbol, price: {'pe': None})
+    assert len(asset_page.metric_history('NVDA', 'pe')['points']) == 1  # no value today, the series stays as it was
+
+
+def test_eps_price_ends_at_the_last_twelve_months(monkeypatch):
+    monkeypatch.setattr(asset_page, 'provider_multiples', lambda symbol: {})
+    monkeypatch.setattr(asset_page.market_data, 'market_snapshot', lambda *a, **k: {'price': 122.5})
+    monkeypatch.setattr(asset_page.asset_market, 'share_ratio', lambda symbol, price: None)
+    monkeypatch.setattr(asset_page.asset_market, 'pending', lambda symbol: False)
+    monkeypatch.setattr(asset_page, 'shares_of', lambda found, price: 10.0)
+    monkeypatch.setattr(asset_page.asset_market, 'eps_and_price', lambda *a: [{'time': '2026-01-25', 'eps': 4.9, 'price': 190.0}])
+    monkeypatch.setattr(asset_page, 'multiples', lambda symbol, price: {'eps': 9.31})
+    points = asset_page.eps_price('NVDA')['points']
+    assert points[-1]['eps'] == 9.31 and points[-1]['price'] == 122.5 and points[-1]['current']

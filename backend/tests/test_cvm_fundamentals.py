@@ -1,3 +1,4 @@
+import json
 import io
 import zipfile
 from datetime import date
@@ -368,3 +369,48 @@ def test_only_this_years_archive_may_be_missing(monkeypatch):
     found, complete = cvm_fundamentals.read_all({'62144175000120'}, date(2026, 12, 16))
     # Last year's archives answering 404 leave a gap, so neither kind reads as complete.
     assert found == {'quarterly': {}, 'annual': {}} and complete == {'quarterly': False, 'annual': False}
+
+
+def test_capex_lines_however_they_are_worded():
+    f = cvm_fundamentals._field
+    for name in ('AQUISICAO DE IMOBILIZADO', 'IMOBILIZADO', 'ATIVO INTANGIVEL', 'APLICACOES NO IMOBILIZADO', 'ADICOES AO INTANGIVEL'):
+        assert f('DFC_MI', '6.02.01', name) == 'capex', name
+    for name in ('VENDA DE IMOBILIZADO', 'RECEBIMENTO PELA ALIENACAO DE ATIVO IMOBILIZADO', 'APLICACOES FINANCEIRAS'):
+        assert f('DFC_MI', '6.02.03', name) is None, name
+
+
+def test_capex_counts_outflows_only():
+    # WEG files its investments as bare "Imobilizado" and "Intangível"; a positive line is money coming in.
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as z:
+        z.writestr('dfp_cia_aberta_2025.csv', f'CNPJ_CIA;DT_REFER;VERSAO;DENOM_CIA;CD_CVM\n{CNPJ};2025-12-31;1;WEG;5410')
+        z.writestr('dfp_cia_aberta_DFC_MI_con_2025.csv', HEAD + '\n' + '\n'.join([
+            line('2025-12-31', '2025-01-01', '2025-12-31', '6.01', 'Caixa Líquido Atividades Operacionais', 6451),
+            line('2025-12-31', '2025-01-01', '2025-12-31', '6.02.01', 'Imobilizado', -1800),
+            line('2025-12-31', '2025-01-01', '2025-12-31', '6.02.02', 'Intangível', -200),
+            line('2025-12-31', '2025-01-01', '2025-12-31', '6.02.05', 'Imobilizado', 40)]))
+    buffer.seek(0)
+    ytd, stocks, shares = {}, {}, {}
+    cvm_fundamentals._read(zipfile.ZipFile(buffer), 'dfp', 2025, '62144175000120', None, ytd, stocks, shares)
+    row = cvm_fundamentals._build(ytd, stocks, shares)[0]
+    assert row['capex'] == 2000 * 1000 and row['freeCash'] == (6451 - 2000) * 1000
+
+
+def test_diluted_earnings_lower_eps_and_raise_pe():
+    rows = [{'end': date(2025, 12, 31), 'netIncome': 100.0, 'dilution': 0.98, 'equity': 500.0}]
+    m = asset_market.metrics_at(rows, 0, 10.0, 50.0, None, annual=True)
+    assert m['eps'] == pytest.approx(100 * 0.98 / 50) and m['pe'] == pytest.approx(500 / 98)
+    assert cvm_fundamentals._field('DRE', '3.99.02.01', 'ON') == 'epsDiluted'
+    assert cvm_fundamentals._dilution(2.0, 1.96) == pytest.approx(0.98) and cvm_fundamentals._dilution(2.0, None) == 1.0
+
+
+def test_a_loss_is_not_diluted():
+    rows = [{'end': date(2025, 12, 31), 'netIncome': -100.0, 'dilution': 0.98, 'equity': 500.0}]
+    assert asset_market.metrics_at(rows, 0, 10.0, 50.0, None, annual=True)['eps'] == pytest.approx(-2.0)
+    assert asset_market.diluted_net(-5.0, 0.9) == -5.0 and asset_market.diluted_net(5.0, 0.9) == pytest.approx(4.5)
+
+
+def test_kept_rows_carry_the_rules_they_were_read_under():
+    kept = json.loads(cvm_fundamentals._encode([{'end': date(2025, 12, 31), 'revenue': 1.0}]))
+    assert kept[0]['rules'] == cvm_fundamentals.RULES_CHANGED_AT
+    assert cvm_fundamentals._decode(kept) == [{'end': date(2025, 12, 31), 'revenue': 1.0}]

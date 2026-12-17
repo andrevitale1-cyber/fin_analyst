@@ -1,5 +1,6 @@
 """Asset page: quote, multiples, the latest quarters and the highlights of the user's saved analyses of them."""
 import asyncio
+import math
 import hashlib
 from datetime import date, timedelta
 import json
@@ -447,6 +448,12 @@ def metric_history(symbol, metric):
     if asset_market.pending(symbol):
         return {'metric': metric, 'points': [], 'pending': True}
     points = asset_market.multiples_history(symbol, metric, shares_of(found, price) or cvm_shares(symbol, price), ratio)
+    if points:
+        # The series ends at today's value, the same one the indicator's card shows.
+        now = multiples(symbol, price).get(metric)
+        today = date.today().isoformat()
+        if isinstance(now, (int, float)) and math.isfinite(now) and points[-1]['time'] < today:
+            points.append({'time': today, 'value': round(now, 4), 'current': True})
     return {'metric': metric, 'points': points or [], 'pending': points is None}
 
 
@@ -485,6 +492,13 @@ def eps_price(symbol):
     if asset_market.pending(symbol):
         return {'points': [], 'pending': True}
     points = asset_market.eps_and_price(symbol, shares_of(found, price) or cvm_shares(symbol, price), ratio)
+    if points:
+        # The last twelve months at today's price close the chart, the same earnings per share as the card.
+        eps, today = multiples(symbol, price).get('eps'), date.today().isoformat()
+        finite = lambda v: isinstance(v, (int, float)) and math.isfinite(v)
+        if points[-1]['time'] < today and (finite(eps) or finite(price)):
+            points.append({'time': today, 'eps': round(eps, 4) if finite(eps) else None,
+                           'price': round(price, 4) if finite(price) else None, 'current': True})
     return {'points': points or [], 'pending': points is None}
 
 

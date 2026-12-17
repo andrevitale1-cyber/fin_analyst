@@ -2,7 +2,7 @@
 
 10-Qs report cash flows year to date, so a quarter is its year-to-date total less the one before it, and the
 fourth quarter is the full year less the first nine months."""
-from datetime import date
+from datetime import date, timedelta
 import logging
 import threading
 import time
@@ -42,6 +42,10 @@ FLOW_TAGS = {
     'amortization': ('AmortizationOfIntangibleAssets',),
 }
 PARTS = ('depreciation', 'amortization')
+# Earnings per share as filed, basic and diluted, in dollars per share. Only their ratio is used: it says how much the
+# options, convertibles and other dilutive securities lower the earnings of each share, whatever the split basis.
+EPS_TAGS = {'epsBasic': ('EarningsPerShareBasic', 'EarningsPerShareBasicAndDiluted'),
+            'epsDiluted': ('EarningsPerShareDiluted', 'EarningsPerShareBasicAndDiluted')}
 STOCK_TAGS = {
     'equity': ('StockholdersEquity',),
     'assets': ('Assets',),
@@ -83,14 +87,14 @@ def _shares(dei, gaap):
     return out
 
 
-def _series(facts, tags, instant):
+def _series(facts, tags, instant, unit='USD'):
     """{(start, end): value} for flows or {end: value} for balances, the latest filing winning.
 
     Companies switch tags over the years, so every tag is read and, for each period, the first tag in the list that
     reports it wins."""
     merged = {}
     for tag in tags:
-        entries = (((facts.get(tag) or {}).get('units') or {}).get('USD')) or []
+        entries = (((facts.get(tag) or {}).get('units') or {}).get(unit)) or []
         out, filed = {}, {}
         for e in entries:
             if not isinstance(e, dict) or e.get('form') not in ('10-K', '10-Q', '20-F', '10-K/A', '10-Q/A') or not isinstance(e.get('val'), (int, float)):
@@ -110,6 +114,13 @@ def _series(facts, tags, instant):
         for key, value in out.items():
             merged.setdefault(key, value)
     return merged
+
+
+def dilution(basic, diluted):
+    """Diluted over basic earnings per share, 1 when either is missing or the two don't make sense together."""
+    if basic and diluted and basic > 0 and diluted > 0 and 0.5 <= diluted / basic <= 1:
+        return diluted / basic
+    return 1.0
 
 
 def _quarters(flow, years):
@@ -180,18 +191,35 @@ def rows(symbol, period):
     facts = taxonomies.get('us-gaap') or {}
     counts = _shares(taxonomies.get('dei') or {}, facts)
     flows = {k: _series(facts, tags, False) for k, tags in FLOW_TAGS.items()}
+    flows.update({k: _series(facts, tags, False, 'USD/shares') for k, tags in EPS_TAGS.items()})
     stocks = {k: _series(facts, tags, True) for k, tags in STOCK_TAGS.items()}
     years = sorted({(s, e) for (s, e) in flows['revenue'] or flows['netIncome'] if 300 <= _days(s, e) <= 380})
     if period == 'annual':
         values = {k: {e: v for (s, e), v in f.items() if (s, e) in years} for k, f in flows.items()}
+        yearly = {}
         ends = sorted({e for _, e in years})[-10:]
     else:
-        values = {k: _quarters(f, years) for k, f in flows.items()}
+        # The fiscal year under way has no annual total yet; its quarters still count, from its own start, the day
+        # after the last full year ends.
+        under_way = []
+        if years:
+            last = date.fromisoformat(years[-1][1])
+            under_way = [((last + timedelta(days=1)).isoformat(), (last + timedelta(days=371)).isoformat())]
+        values = {k: _quarters(f, years + under_way) for k, f in flows.items() if k not in EPS_TAGS}
+        # Earnings per share don't add up across quarters, so only a quarter's own figure counts; a fourth quarter,
+        # filed only inside the annual report, takes its full year's ratio of diluted to basic.
+        for k in EPS_TAGS:
+            values[k] = {e: v for (s, e), v in flows[k].items() if 80 <= _days(s, e) <= 100}
+        yearly = {e: dilution(flows['epsBasic'].get((s, e)), flows['epsDiluted'].get((s, e))) for s, e in years}
         # Seven years of quarters: the multiples' history and five-year growth need them; the table shows the last twelve.
-        ends = sorted(set().union(*(set(v) for v in values.values())))[-QUARTERS:]
+        ends = sorted(set().union(*(set(v) for k, v in values.items() if k not in EPS_TAGS)))[-QUARTERS:]
     out = []
     for end in ends:
         row = {'end': date.fromisoformat(end), **{k: values[k].get(end) for k in FLOW_TAGS}}
+        if period != 'annual' and end not in values['epsDiluted'] and end in yearly:
+            row['dilution'] = yearly[end]
+        else:
+            row['dilution'] = dilution(values['epsBasic'].get(end), values['epsDiluted'].get(end))
         for k in STOCK_TAGS:
             row[k] = stocks[k].get(end)
         parts = [row.pop(k) for k in PARTS]

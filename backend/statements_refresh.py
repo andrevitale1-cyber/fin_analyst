@@ -46,9 +46,10 @@ def mark_run(conn, complete):
     conn.commit()
 
 
-def due(last, now):
-    if last is None or now - last > STALE:
-        return True
+def due(last, now, outdated=False):
+    import cvm_fundamentals
+    if last is None or now - last > STALE or outdated or last < datetime.fromisoformat(cvm_fundamentals.RULES_CHANGED_AT):
+        return True  # never ran, too old, or some rows were read under rules that have changed since
     local = now.astimezone(BRASILIA)
     return local.hour in NIGHT and last.astimezone(BRASILIA).date() < local.date()
 
@@ -64,7 +65,8 @@ def refresh_once(connection=None, now=None):
             cur.execute('SELECT pg_try_advisory_lock(20261217, 3301)')
             if not cur.fetchone()[0]:
                 return 0
-            if not due(last_refresh(cur), now or datetime.now(timezone.utc)):
+            last = last_refresh(cur)
+            if not due(last, now or datetime.now(timezone.utc), last is not None and cvm_fundamentals.outdated(cur, last)):
                 return 0
         conn.commit()
         companies = listed()

@@ -2,16 +2,18 @@
 
 import { useRef, useState } from "react";
 
-export type ChartPoint = { time: string; value: number | null };
+export type ChartPoint = { time: string; value: number | null; current?: boolean };
 export type ChartSeries = { points: ChartPoint[]; color: string; name: string; format: (v: number | null) => string; kind: "line" | "bar" };
 
 const date = (t: string) => t.slice(5, 7) === "12" ? t.slice(0, 4) : `${t.slice(5, 7)}/${t.slice(0, 4)}`;
 
 /** Yearly history as a line or as columns. Columns carry their values; on the line, a finger or the pointer over
  * the chart shows the year and the value of the point beneath it. With two series each gets its own scale. */
-export default function HistoryChart({ series, mean, label, en }: { series: ChartSeries[]; mean?: number | null; label: string; en: boolean }) {
+export default function HistoryChart({ series, mean, median, label, en }: { series: ChartSeries[]; mean?: number | null; median?: number | null; label: string; en: boolean }) {
   const box = useRef<HTMLDivElement>(null), [at, setAt] = useState<number | null>(null);
   const times = series[0]?.points.map(p => p.time) ?? [], n = times.length;
+  // The last point can be today's value rather than a year end: it reads as today.
+  const when = (i: number) => series[0]?.points[i]?.current ? (en ? "Today" : "Hoje") : date(times[i]);
   const H = 150, top = series.some(s => s.kind === "bar") ? 18 : 8, bottom = 4, inner = H - top - bottom;
   // Each series keeps zero in view when it has columns, so a bar's height reads as its size.
   const scales = series.map(s => {
@@ -35,7 +37,8 @@ export default function HistoryChart({ series, mean, label, en }: { series: Char
     setAt(Math.max(0, Math.min(n - 1, Math.floor((clientX - r.left) / r.width * n))));
   };
   const ticks = (n <= 6 ? times.map((_, i) => i) : [0, 0.25, 0.5, 0.75, 1].map(f => Math.round(f * (n - 1)))).filter((v, i, a) => a.indexOf(v) === i);
-  const lineMean = mean != null && series.length === 1 && series[0].kind === "line" ? scales[0](mean) : null;
+  const single = series.length === 1 && series[0].kind === "line";
+  const lineMean = mean != null && single ? scales[0](mean) : null, lineMedian = median != null && single ? scales[0](median) : null;
   // The reading box sits at the bottom when the points it reads are in the upper half, so it never hides them.
   const highest = at == null ? H : Math.min(...series.map((s, k) => s.points[at]?.value != null && Number.isFinite(s.points[at].value) ? scales[k](s.points[at].value as number) : H));
   // Two series keep their own scales, written outside the plot: the first one's on the left, the second's on the right.
@@ -56,6 +59,7 @@ export default function HistoryChart({ series, mean, label, en }: { series: Char
           return <rect key={`${k}-${i}`} x={x(i) - w / 2} width={w} y={Math.min(zero, y)} height={Math.max(Math.abs(zero - y), 0.8)} rx="0.6" fill={s.color} opacity={at == null || at === i ? 0.9 : 0.45} />;
         }))}
         {lineMean != null && <line x1="0" x2="100" y1={lineMean} y2={lineMean} stroke="#b9bfe9" strokeWidth="1" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
+        {lineMedian != null && <line x1="0" x2="100" y1={lineMedian} y2={lineMedian} stroke="#e0a145" strokeWidth="1" strokeDasharray="1 3" vectorEffect="non-scaling-stroke" />}
         {series.map((s, k) => s.kind === "line" && runs(s.points, k).map((run, j) => <polyline key={`${k}-${j}`} points={run.join(" ")} fill="none" stroke={s.color} strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />))}
         {at != null && <line x1={x(at)} x2={x(at)} y1="0" y2={H} stroke="#c4c4cc" strokeWidth="1" vectorEffect="non-scaling-stroke" />}
       </svg>
@@ -71,15 +75,15 @@ export default function HistoryChart({ series, mean, label, en }: { series: Char
       }))}
       {at != null && <div className={`pointer-events-none absolute z-10 -translate-x-1/2 rounded-lg bg-[#1e1e2a] px-2 py-1 text-[11px] leading-4 text-white shadow ${highest < H / 2 ? "bottom-0" : "top-0"}`}
         style={{ left: `${Math.max(14, Math.min(86, x(at)))}%` }}>
-        <span className="block font-medium">{date(times[at])}</span>
+        <span className="block font-medium">{when(at)}</span>
         {series.map(s => <span key={s.name} className="block tabular-nums">{series.length > 1 ? `${s.name}: ` : ""}{s.format(s.points[at]?.value ?? null)}</span>)}
       </div>}
     </div>
-    <p aria-hidden="true" className="mt-1 flex justify-between text-xs tabular-nums text-[#70707d]">{ticks.map(i => <span key={i}>{date(times[i])}</span>)}</p>
+    <p aria-hidden="true" className="mt-1 flex justify-between text-xs tabular-nums text-[#70707d]">{ticks.map(i => <span key={i}>{when(i)}</span>)}</p>
     </div>
     {gutter(1)}
     </div>
     <table className="sr-only"><caption>{label}</caption><thead><tr><th>{en ? "Year" : "Ano"}</th>{series.map(s => <th key={s.name}>{s.name}</th>)}</tr></thead>
-      <tbody>{times.map((t, i) => <tr key={t}><td>{date(t)}</td>{series.map(s => <td key={s.name}>{s.format(s.points[i]?.value ?? null)}</td>)}</tr>)}</tbody></table>
+      <tbody>{times.map((t, i) => <tr key={t}><td>{when(i)}</td>{series.map(s => <td key={s.name}>{s.format(s.points[i]?.value ?? null)}</td>)}</tr>)}</tbody></table>
   </div>;
 }

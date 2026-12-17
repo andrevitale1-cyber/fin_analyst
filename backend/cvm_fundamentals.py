@@ -22,6 +22,9 @@ _cache, _running, _partial = {}, set(), set()
 READY_SECONDS, MISS_SECONDS, UNKNOWN_SECONDS = 12 * 3600, 1800, 120
 # Rows kept in the database by the nightly refresh are read again within the hour, so a new night's rows show.
 STORED_SECONDS, STORED_DAYS = 3600, 7
+# When the reading rules last changed, also the mark each kept row carries: rows with another mark are read again (the
+# nightly refresh runs at once after the deploy), so a fix to how a line is read reaches every company that night.
+RULES_CHANGED_AT = '2026-12-17T13:38:00+00:00'
 
 
 def _plain(text):
@@ -56,6 +59,8 @@ def _field(statement, code, desc):
             return 'netParent'
         if code.startswith('3.99.01.') and level == 3:
             return 'eps'
+        if code.startswith('3.99.02.') and level == 3:
+            return 'epsDiluted'
         if level == 1 and desc.startswith('RESULTADO FINANCEIRO'):
             return 'financialResult'
         if level == 1 and desc.startswith('IMPOSTO DE RENDA'):
@@ -93,7 +98,11 @@ def _field(statement, code, desc):
             return 'da'
         if code == '6.01':
             return 'operatingCash'
-        if level == 2 and code.startswith('6.02.') and re.search(r'AQUISI|COMPRA|ADIC|INVESTIMENTO', desc) and re.search(r'IMOBILIZ|INTANG', desc):
+        # Capex: every investing line on fixed or intangible assets, however it is worded ("Aquisição de imobilizado",
+        # "Aplicações no imobilizado", or WEG's bare "Imobilizado"); sales and write-offs stay out, and only outflows
+        # count (see the sign check where the line is read).
+        if level == 2 and code.startswith('6.02.') and re.search(r'IMOBILIZ|INTANG', desc) \
+                and not re.search(r'VENDA|ALIENA|BAIXA|RECEB|RESGATE|DIVIDEND|JUROS|SUBVEN', desc):
             return 'capex'
         if level == 2 and code.startswith('6.03.') and re.search(r'DIVIDENDO|JUROS SOBRE (O )?CAPITAL', desc):
             return 'dividends'
@@ -177,16 +186,16 @@ def _scan(zipped, kind, year, pick, bags):
                     # Lease liabilities, kept by account so the debt can be shown with and without them.
                     stocks_to.setdefault(end, {}).setdefault('_leases', {})[account] = _number(row)
                 field = _field(statement, account, desc)
-                value = _number(row) if field != 'eps' else _eps(row)
-                if not field or value is None:
-                    continue
+                value = _number(row) if field not in ('eps', 'epsDiluted') else _eps(row)
+                if not field or value is None or (field == 'capex' and value > 0):
+                    continue  # a capex line with money coming in is a sale, not an investment
                 bucket = (flows_to if statement in ('DRE', 'DFC_MI') else stocks_to).setdefault(end, {})
                 if field == 'debt':
                     bucket.setdefault('_debtLines', {})[account] = value
                 if field in SUMMED:
                     bucket[field] = bucket.get(field, 0) + value
-                elif field == 'eps':
-                    bucket.setdefault('eps', value)  # the first class listed (ON) when both are
+                elif field in ('eps', 'epsDiluted'):
+                    bucket.setdefault(field, value)  # the first class listed (ON) when both are
                 else:
                     bucket[field] = value
     for row in _rows(zipped, f'{prefix}_composicao_capital_{year}.csv'):
@@ -224,6 +233,12 @@ def _shares(row):
     return {'on': None, 'pn': None, 'total': issued - (treasury or 0)} if issued and issued > (treasury or 0) else None
 
 
+def _dilution(basic, diluted):
+    """Diluted over basic earnings per share of the same filing, 1 when either is missing or they don't fit."""
+    import sec_statements
+    return sec_statements.dilution(basic, diluted)
+
+
 def _quarterly(ytd):
     """Quarter values from year-to-date ones: each quarter is its total less the quarter before it in the same year."""
     out = {}
@@ -239,6 +254,7 @@ def _quarterly(ytd):
                     for f in FLOWS if f in values and (previous is None or f in previous or f in OPTIONAL)}
         if 'eps' in values:
             out[end]['_ytdEps'] = values['eps']
+            out[end]['_ytdDiluted'] = values.get('epsDiluted')
             out[end]['_ytdNet'] = values.get('netParent', values.get('netTotal'))
     return out
 
@@ -315,7 +331,7 @@ def _build(flows, stocks, shares):
                      'goodwill': s.get('goodwill'), 'retained': s.get('retained'),
                      'interestExpense': abs(f['interestExpense']) if f.get('interestExpense') is not None else None,
                      'buyback': max(-f['buyback'], 0) if f.get('buyback') is not None else None,  # an outflow
-                     'sbc': f.get('sbc'), 'rnd': None,
+                     'sbc': f.get('sbc'), 'rnd': None, 'dilution': _dilution(f.get('_ytdEps'), f.get('_ytdDiluted')),
                      'shares': count, 'sharesOn': classes.get('on'), 'sharesPn': classes.get('pn')})
     return rows
 
@@ -375,7 +391,7 @@ def _full_years(ytd, stocks, shares, earlier_flows, earlier_stocks, oldest):
     flows = {end: dict(v) for end, v in december(ytd).items()}
     for v in flows.values():
         if 'eps' in v:
-            v['_ytdEps'], v['_ytdNet'], v['_eps'] = v['eps'], v.get('netParent', v.get('netTotal')), v['eps']
+            v['_ytdEps'], v['_ytdNet'], v['_eps'], v['_ytdDiluted'] = v['eps'], v.get('netParent', v.get('netTotal')), v['eps'], v.get('epsDiluted')
     return _build(flows, december(stocks), shares)
 
 
@@ -435,11 +451,26 @@ def read_all(cnpjs, today=None):
 
 def _encode(rows):
     clean = lambda v: None if isinstance(v, float) and not math.isfinite(v) else v
-    return json.dumps([{k: (v.isoformat() if k == 'end' else clean(v)) for k, v in row.items()} for row in rows])
+    # Each row carries the rules it was read under, so rows a server still running older code saves during a deploy
+    # are never taken for current ones.
+    return json.dumps([{**{k: (v.isoformat() if k == 'end' else clean(v)) for k, v in row.items()}, 'rules': RULES_CHANGED_AT}
+                       for row in rows])
 
 
 def _decode(rows):
-    return [{**row, 'end': date.fromisoformat(row['end'])} for row in rows]
+    return [{**{k: v for k, v in row.items() if k != 'rules'}, 'end': date.fromisoformat(row['end'])} for row in rows]
+
+
+# Rows read under the current rules; an empty list (no statements) holds nothing that could be out of date.
+CURRENT = "(jsonb_array_length(rows) = 0 OR rows->0->>'rules' = %s)"
+
+
+def outdated(cur, since):
+    """Whether rows read under older rules were kept after the last all-company read, as a server still running older
+    code does during a deploy; the refresh then runs again at once. Rows that read couldn't replace (a ticker no longer
+    listed) are older than it, so they never set off another one."""
+    cur.execute(f'SELECT EXISTS(SELECT 1 FROM b3_statements WHERE refreshed_at > %s AND NOT {CURRENT})', (since, RULES_CHANGED_AT))
+    return bool(cur.fetchone()[0])
 
 
 def stored(symbol, kind):
@@ -450,7 +481,7 @@ def stored(symbol, kind):
         conn = get_db_connection()
         with conn.cursor() as cur:
             cur.execute('''SELECT rows,complete FROM b3_statements WHERE symbol=%s AND kind=%s
-                AND refreshed_at > NOW() - make_interval(days => %s)''', (symbol, kind, STORED_DAYS))
+                AND refreshed_at > NOW() - make_interval(days => %s) AND ''' + CURRENT, (symbol, kind, STORED_DAYS, RULES_CHANGED_AT))
             row = cur.fetchone()
         return (_decode(row[0] if isinstance(row[0], list) else json.loads(row[0])), bool(row[1])) if row else None
     except Exception:  # noqa: BLE001 - without the database the page reads CVM as before
@@ -462,7 +493,8 @@ def stored(symbol, kind):
 
 
 def save(entries, conn=None):
-    """Keep (symbol, kind, rows, complete) in the database. A read that missed an archive never replaces a complete one."""
+    """Keep (symbol, kind, rows, complete) in the database. A read that missed an archive never replaces a complete one,
+    unless that one was read under older rules."""
     from database import get_db_connection
     own = conn is None
     try:
@@ -471,7 +503,8 @@ def save(entries, conn=None):
             for symbol, kind, rows, complete in entries:
                 cur.execute('''INSERT INTO b3_statements(symbol,kind,rows,complete) VALUES(%s,%s,%s::jsonb,%s)
                     ON CONFLICT(symbol,kind) DO UPDATE SET rows=EXCLUDED.rows, complete=EXCLUDED.complete, refreshed_at=NOW()
-                    WHERE EXCLUDED.complete OR NOT b3_statements.complete''', (symbol, kind, _encode(rows), complete))
+                    WHERE EXCLUDED.complete OR NOT b3_statements.complete OR NOT ''' + CURRENT.replace('rows', 'b3_statements.rows'),
+                    (symbol, kind, _encode(rows), complete, RULES_CHANGED_AT))
         conn.commit()
         return True
     except Exception:  # noqa: BLE001
