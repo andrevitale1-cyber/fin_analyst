@@ -34,49 +34,64 @@ def test_compare_names_are_capped_and_cleaned():
     assert asset_market.compare_names('S&P 500,ivvb11,../x') == ['S&P 500', 'IVVB11']
 
 
-def quarter(end, revenue, net, equity=1000, debt=300, cash=100):
-    return {'type': 'quarterly', 'endDate': end, 'totalRevenue': revenue, 'grossProfit': revenue * 0.4, 'ebit': revenue * 0.2,
-            'cleanEbitda': revenue * 0.3, 'netIncome': net, 'totalAssets': 4000, 'shareholdersEquity': equity,
-            'totalCurrentAssets': 600, 'currentLiabilities': 400, 'cash': cash, 'loansAndFinancing': debt}
+def quarter(end, revenue, net, equity=1000, debt=300, cash=100, eps=None, shares=None):
+    return {'end': date.fromisoformat(end), 'revenue': revenue, 'grossProfit': revenue * 0.4, 'ebit': revenue * 0.2,
+            'ebitda': revenue * 0.3, 'netIncome': net, 'eps': eps, 'assets': 4000, 'equity': equity,
+            'currentAssets': 600, 'currentLiabilities': 400, 'cash': cash, 'debt': debt, 'shares': shares}
+
+
+def feed_rows(monkeypatch, quarterly, annual):
+    import cvm_fundamentals
+    monkeypatch.setattr(asset_market, '_fundamentals', {})
+    monkeypatch.setattr(cvm_fundamentals, 'rows_for', lambda symbol, kind='quarterly': annual if kind == 'annual' else quarterly)
 
 
 def test_quarterly_multiples_use_trailing_twelve_months(monkeypatch):
     rows = [quarter(f'{y}-{m:02d}-{d}', 100, 10) for y in (2025, 2026) for m, d in ((3, 31), (6, 30), (9, 30), (12, 31))][:7]
-    monkeypatch.setenv('BRAPI_API_KEY', 'x')
-    monkeypatch.setattr(asset_market, '_fundamentals', {})
-    monkeypatch.setattr(asset_market, '_statement', lambda kind, symbol: rows if kind == 'income-statement' else [])
+    feed_rows(monkeypatch, rows, [])
     monkeypatch.setattr(asset_market.portfolio, 'dividends', lambda symbol: [(date(2026, 8, 1), 0.5)])
-    monkeypatch.setattr(asset_market.portfolio, 'splits', lambda symbol: [])
     monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda s, p, quote_only=False: snapshot([('2025-12-30', 8.0), ('2026-09-29', 10.0)]))
     now = asset_market.latest_multiples('PETR4', 10.0, 100)
     assert now['marketCap'] == 1000 and now['pe'] == 1000 / 40 and now['psr'] == 1000 / 400
     assert now['evEbitda'] == (1000 + 200) / 120 and now['roe'] == 4.0 and round(now['grossMargin'], 6) == 40.0
     assert now['netDebtEquity'] == 0.2 and now['currentRatio'] == 1.5 and now['eps'] == 0.4 and now['bvps'] == 10
     assert now['dividendYield'] == 5.0 and now['payout'] == 125.0 and now['cagrRevenue5y'] is None
+
+
+def test_full_years_fill_growth_and_what_the_quarters_leave_out(monkeypatch):
+    quarterly = [quarter(f'2026-{m:02d}-{d}', 100, 10, equity=None, debt=None) for m, d in ((3, 31), (6, 30), (9, 30))] + [quarter('2025-12-31', 100, 10, equity=None, debt=None)]
+    quarterly.sort(key=lambda r: r['end'])
+    annual = [quarter(f'{y}-12-31', 400 * 1.1 ** (y - 2020), 40) for y in range(2020, 2026)]
+    feed_rows(monkeypatch, quarterly, annual)
+    monkeypatch.setattr(asset_market.portfolio, 'dividends', lambda symbol: [])
+    monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda s, p, quote_only=False: snapshot([]))
+    now = asset_market.latest_multiples('PETR4', None, None)
+    assert now['roe'] == 4.0  # TTM profit over the last full year's equity
+    assert round(now['cagrRevenue5y'], 6) == 10.0 and now['netDebtEbitda'] == 200 / annual[-1]['ebitda']
+
+
+def test_history_is_yearly_for_ten_years_at_each_year_end_price(monkeypatch):
+    annual = [quarter(f'{y}-12-31', 400, 40, eps=0.4) for y in range(2014, 2026)]
+    feed_rows(monkeypatch, [], annual)
+    feed = {'source': 'Yahoo Finance', 'points': [{'time': f'{y}-12-01', 'close': 10.0 + (y - 2014)} for y in range(2014, 2026)]}
+    monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda s, p, quote_only=False: feed)
     points = asset_market.multiples_history('PETR4', 'pe', 100)
-    assert points == [{'time': '2025-12-31', 'value': 20.0}, {'time': '2026-03-31', 'value': 20.0},
-                      {'time': '2026-06-30', 'value': 20.0}, {'time': '2026-09-30', 'value': 25.0}]
+    assert [p['time'][:4] for p in points] == [str(y) for y in range(2016, 2026)]
+    assert points[-1]['value'] == 21.0 * 100 / 40
+    assert [p['value'] for p in asset_market.multiples_history('PETR4', 'netMargin', 100)][:1] == [10.0]
+    # brapi's traded prices go with each year's own count, from net income over EPS when the filing has no count
+    feed['source'] = 'brapi'
+    assert asset_market.multiples_history('PETR4', 'marketCap', 100)[-1]['value'] == 21.0 * 100
+    assert asset_market.multiples_history('PETR4', 'dividendYield', 100) == []
+    import cvm_fundamentals
+    monkeypatch.setattr(cvm_fundamentals, 'rows_for', lambda symbol, kind='quarterly': None)
+    assert asset_market.multiples_history('PETR4', 'pe', 100) is None  # still reading
 
 
 def test_gaps_in_quarters_leave_the_trailing_sum_empty():
     rows = [{'end': date(2025, 3, 31), 'revenue': 1}, {'end': date(2025, 6, 30), 'revenue': 1},
             {'end': date(2026, 3, 31), 'revenue': 1}, {'end': date(2026, 6, 30), 'revenue': 1}]
     assert asset_market._ttm(rows, 3, 'revenue') is None
-
-
-def test_statement_ratios_need_no_price_or_shares_and_history_uses_traded_prices(monkeypatch):
-    rows = [quarter(f'2026-{m:02d}-{d}', 100, 10) for m, d in ((3, 31), (6, 30), (9, 30))] + [quarter('2025-12-31', 100, 10)]
-    monkeypatch.setenv('BRAPI_API_KEY', 'x')
-    monkeypatch.setattr(asset_market, '_fundamentals', {})
-    monkeypatch.setattr(asset_market, '_statement', lambda kind, symbol: rows if kind == 'income-statement' else [])
-    monkeypatch.setattr(asset_market.portfolio, 'dividends', lambda symbol: [])
-    monkeypatch.setattr(asset_market.portfolio, 'splits', lambda symbol: [])
-    monkeypatch.setattr(asset_market.market_data, 'market_snapshot',
-                        lambda s, p, quote_only=False: {'points': [{'time': '2026-09-29', 'close': 9.0, 'nominal': 10.0}]})
-    now = asset_market.latest_multiples('PETR4', None, None)
-    assert now['roe'] == 4.0 and now['pe'] is None and now['marketCap'] is None
-    assert asset_market.multiples_history('PETR4', 'netMargin', None) == [{'time': '2026-09-30', 'value': 10.0}]
-    assert asset_market.multiples_history('PETR4', 'pe', 100) == [{'time': '2026-09-30', 'value': 25.0}]  # not brapi: today's count
 
 
 def test_a_comparison_the_providers_reject_leaves_the_chart(monkeypatch):
@@ -89,24 +104,3 @@ def test_a_comparison_the_providers_reject_leaves_the_chart(monkeypatch):
     assert len(body['series'][0]['points']) == 2 and body['series'][1] == {'label': 'S&P', 'points': []}
 
 
-def test_history_keeps_price_and_share_count_on_the_same_basis_across_a_split(monkeypatch):
-    # A 2-for-1 split on 2026-07-01: 50 shares before, 100 after; the traded price halves, Yahoo's close doesn't.
-    rows = [{**quarter(end, 100, 10), 'basicEarningsPerShare': eps}
-            for end, eps in (('2025-12-31', 0.2), ('2026-03-31', 0.2), ('2026-06-30', 0.2), ('2026-09-30', 0.1))]
-    monkeypatch.setenv('BRAPI_API_KEY', 'x')
-    monkeypatch.setattr(asset_market, '_fundamentals', {})
-    monkeypatch.setattr(asset_market, '_statement', lambda kind, symbol: rows if kind == 'income-statement' else [])
-    feed = {}
-    monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda s, p, quote_only=False: feed)
-    both = [{'time': '2026-06-30', 'value': 1000.0}, {'time': '2026-09-30', 'value': 1000.0}]
-    feed.update(source='brapi', points=[{'time': '2026-06-29', 'close': 9.0, 'nominal': 20.0}, {'time': '2026-09-29', 'close': 10.0}])
-    assert asset_market.multiples_history('PETR4', 'marketCap', 100) == both
-    feed.update(source='Yahoo Finance', points=[{'time': '2026-06-29', 'close': 10.0}, {'time': '2026-09-29', 'close': 10.0}])
-    assert asset_market.multiples_history('PETR4', 'marketCap', 100) == both
-    for row in rows:
-        row['basicEarningsPerShare'] = None  # brapi without a share count: no market-based value, statement ratios stay
-    asset_market._fundamentals.clear()
-    feed.update(source='brapi', points=[{'time': '2026-06-29', 'close': 9.0, 'nominal': 20.0}, {'time': '2026-09-29', 'close': 10.0}])
-    assert asset_market.multiples_history('PETR4', 'marketCap', 100) == []
-    assert [p['value'] for p in asset_market.multiples_history('PETR4', 'netMargin', 100)] == [10.0]
-    assert asset_market.multiples_history('PETR4', 'dividendYield', 100) == []

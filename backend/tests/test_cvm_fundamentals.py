@@ -96,10 +96,8 @@ def test_other_issuers_and_missing_archives(archives):
     assert cvm_fundamentals.quarters(None, '', date(2026, 12, 16)) == ([], True)
 
 
-def test_page_falls_back_to_cvm_while_brapi_serves_no_statements(monkeypatch):
+def test_b3_multiples_read_cvm_like_the_results_table(monkeypatch):
     asset_market._fundamentals.clear()
-    asset_market._brapi_empty.clear()
-    monkeypatch.setattr(asset_market, '_statement', lambda kind, symbol: [])
     state = {'rows': None}
     monkeypatch.setattr(cvm_fundamentals, 'rows_for', lambda symbol, kind='quarterly': state['rows'])
     assert asset_market.quarters('PINE4') == []  # still reading: nothing cached
@@ -107,7 +105,6 @@ def test_page_falls_back_to_cvm_while_brapi_serves_no_statements(monkeypatch):
     state['rows'] = [{'end': date(2026, 9, 30), 'shares': 5}]
     assert asset_market.quarters('PINE4') == state['rows']
     asset_market._fundamentals.clear()
-    asset_market._brapi_empty.clear()
 
 
 def test_a_missing_year_is_not_an_incomplete_read(archives):
@@ -145,15 +142,34 @@ def test_pnc_tickers_use_their_own_price_and_a_missing_quote_gives_no_basis(monk
     assert asset_page.cvm_shares('ABCD4', None) is None  # no quote, no basis for this ticker
 
 
-def test_full_years_from_annual_filings(archives):
+def test_full_years_from_annual_filings_read_every_other_archive(monkeypatch):
+    import requests
+    import cvm_financials
+    response = requests.Response()
+    response.status_code = 404
+    prior = lambda ref, start, end, code, desc, value: line(ref, start, end, code, desc, value).replace(';ÚLTIMO;', ';PENÚLTIMO;')
     dre = net('2025-12-31', 400) + [line('2025-12-31', '2025-01-01', '2025-12-31', '3.06', 'Resultado Financeiro', -50),
-                                    line('2025-12-31', '2025-01-01', '2025-12-31', '3.08', 'Imposto de Renda e Contribuição Social sobre o Lucro', -80)]
-    archives['dfp'] = {2025: archive('dfp', 2025, dre, *balance('2025-12-31', 9000, 1010), [('2025-12-31', 1000, 0)]),
-                       2024: archive('dfp', 2024, net('2024-12-31', 300), *balance('2024-12-31', 8000, 910), [('2024-12-31', 1000, 0)])}
-    archives['itr'] = {}
+                                    line('2025-12-31', '2025-01-01', '2025-12-31', '3.08', 'Imposto de Renda e Contribuição Social sobre o Lucro', -80),
+                                    # the 2024 comparative inside the 2025 filing
+                                    prior('2025-12-31', '2024-01-01', '2024-12-31', '3.11.01', 'Atribuído a Sócios da Empresa Controladora', 300),
+                                    prior('2025-12-31', '2024-01-01', '2024-12-31', '3.99.01.01', 'ON', 0.3)]
+    bpa, bpp = balance('2025-12-31', 9000, 1010)
+    bpp.append(prior('2025-12-31', '', '2024-12-31', '2.08', 'Patrimônio Líquido Consolidado', 910))
+    files = {2025: archive('dfp', 2025, dre, bpa, bpp, [('2025-12-31', 1000, 0)])}
+    asked = []
+    def dfp(year):
+        asked.append(year)
+        if year == 2026:
+            raise requests.HTTPError(response=response)
+        if year not in files:
+            raise OSError('missing')
+        return files[year]
+    monkeypatch.setattr(cvm_financials, 'archive', dfp)
     rows, complete = cvm_fundamentals.years(None, CNPJ, date(2026, 12, 16))
     assert [r['end'] for r in rows] == [date(2024, 12, 31), date(2025, 12, 31)]
     assert rows[-1]['netIncome'] == 400000 and rows[-1]['financialResult'] == -50000 and rows[-1]['taxes'] == -80000
+    assert rows[0]['netIncome'] == 300000 and rows[0]['equity'] == 910000 and rows[0]['eps'] == 0.3 and rows[0]['shares'] is None
+    assert asked[:3] == [2026, 2025, 2023]  # each archive also gives the year before it
     assert complete is False  # the other years raise a plain OSError here
 
 
@@ -183,3 +199,81 @@ def test_a_dividend_line_missing_in_the_quarter_before_counts_as_none_paid():
     ytd = {'2025-03-31': {'revenue': 100.0}, '2025-06-30': {'revenue': 210.0, 'dividends': 30.0}}
     quarters = cvm_fundamentals._quarterly(ytd)
     assert quarters['2025-06-30'] == {'revenue': 110.0, 'dividends': 30.0}
+
+
+def test_new_cvm_lines_feed_the_indicators():
+    f = cvm_fundamentals._field
+    assert f('BPA', '1.01.04', 'ESTOQUES') == 'inventories'
+    assert f('BPA', '1.02.03', 'IMOBILIZADO') == 'ppe'
+    assert f('BPA', '1.02.04.02', 'AGIO NA AQUISICAO') == 'goodwill'
+    assert f('BPP', '2.03.04', 'RESERVAS DE LUCROS') == 'retained'
+    assert f('DRE', '3.06.02', 'DESPESAS FINANCEIRAS') == 'interestExpense'
+    assert f('DFC_MI', '6.03.05', 'AQUISICAO DE ACOES EM TESOURARIA') == 'buyback'
+    assert f('DFC_MI', '6.01.01.07', 'PLANO DE OPCOES DE ACOES') == 'sbc'
+
+
+def test_indicators_from_the_last_four_quarters():
+    q = lambda end, **k: {'end': date.fromisoformat(end), 'revenue': 100.0, 'ebit': 30.0, 'ebitda': 40.0, 'da': 10.0, 'netIncome': 20.0,
+                          'grossProfit': 50.0, 'operatingCash': 35.0, 'freeCash': 25.0, 'capex': 10.0, 'interestExpense': 5.0,
+                          'buyback': 2.0, 'sbc': 1.0, 'rnd': None, 'eps': 0.2, 'equity': 400.0, 'assets': 1000.0, 'debt': 300.0, 'cash': 100.0,
+                          'currentAssets': 200.0, 'currentLiabilities': 100.0, 'inventories': 50.0, 'ppe': 250.0, 'goodwill': 100.0, **k}
+    rows = [q('2025-03-31'), q('2025-06-30'), q('2025-09-30'), q('2025-12-31')]
+    m = asset_market.metrics_at(rows, 3, 10.0, 100.0, 0.5)
+    assert m['pEbitda'] == 1000 / 160 and m['pFco'] == 1000 / 140 and m['evRevenue'] == 1200 / 400
+    assert m['buybackYield'] == 0.8 and m['totalYield'] == 5.8 and m['dps'] == 0.5
+    assert m['ebitMargin'] == 30 and m['daEbitda'] == 25 and m['capexDa'] == 100 and m['sbcFco'] == 4 / 140 * 100
+    assert m['ppeAssets'] == 25 and m['goodwillAssets'] == 10 and m['debtEquity'] == 0.75
+    assert m['quickRatio'] == 1.5 and m['interestCoverage'] == 6 and m['rndRevenue'] is None
+
+
+def test_table_shows_da_as_a_cost_and_net_debt_over_ebitda():
+    row = {'end': date(2025, 12, 31), 'debt': 300.0, 'cash': 100.0, 'equity': 400.0}
+    flows = {k: None for k in asset_market.TABLE_FLOWS} | {'ebitda': 100.0, 'da': 20.0, 'revenue': 500.0, 'netIncome': 50.0}
+    line = asset_market._table_row(row, flows, None)
+    assert line['da'] == -20.0 and line['netDebtEbitda'] == 2.0
+    # a quarter without four quarters behind it gets no yearly ratio
+    assert asset_market._table_row(row, flows, None, None, None, None, quarterly=True)['netDebtEbitda'] is None
+
+
+def test_five_year_dividend_yield_from_the_fiscal_years():
+    full = [{'end': date(y, 12, 31), 'dividends': 50.0, 'shares': 100} for y in range(2019, 2026)]
+    series = [(date(y, 12, 1), 10.0) for y in range(2019, 2026)]
+    assert asset_market.dividend_yield_5y(full, 100, series, False) == 5.0
+    assert asset_market.dividend_yield_5y(full[-2:], 100, series, False) is None
+
+
+def test_five_year_dividend_yield_counts_years_without_a_payout_as_zero():
+    full = [{'end': date(y, 12, 31), 'dividends': 50.0 if y % 2 else None, 'operatingCash': 10.0, 'shares': 100}
+            for y in range(2021, 2026)]
+    series = [(date(y, 12, 1), 10.0) for y in range(2021, 2026)]
+    assert asset_market.dividend_yield_5y(full, 100, series, False) == 3.0  # 5% in three of five years
+    unpaid = [dict(r, dividends=None) for r in full]
+    assert asset_market.dividend_yield_5y(unpaid, 100, series, False) is None
+
+
+def test_market_value_keeps_each_year_on_its_own_basis_after_a_split():
+    # Two filings at 100 shares, traded at 10; a 2-for-1 split since then makes today's count 200.
+    rows = [{'end': date(y, 12, 31), 'shares': 100} for y in (2024, 2025)]
+    series = [(date(2024, 12, 31), 10.0), (date(2025, 12, 31), 10.0)]
+    assert asset_market._cap_at(rows, 200, series, True, ratio=1.0)(rows[0]) == 1000.0
+    assert asset_market._cap_at(rows, 50, series, True)(rows[0]) == 500.0  # without a ratio, today's basis
+
+
+def test_cvm_rows_keep_stock_compensation():
+    row = cvm_fundamentals._build({'2025-12-31': {'sbc': 7.0, 'buyback': -3.0}}, {}, {})[0]
+    assert row['sbc'] == 7.0 and row['buyback'] == 3.0
+
+
+def test_buybacks_count_purchases_only():
+    f = cvm_fundamentals._field
+    assert f('DFC_MI', '6.03.04', 'AQUISICAO DE ACOES EM TESOURARIA') == 'buyback'
+    assert f('DFC_MI', '6.03.04', 'RECOMPRA DE ACOES') == 'buyback'
+    assert f('DFC_MI', '6.03.04', 'ALIENACAO DE ACOES EM TESOURARIA') is None
+    assert f('DFC_MI', '6.03.04', 'ACOES EM TESOURARIA') is None
+
+
+def test_annual_growth_finds_the_year_five_years_back_by_date():
+    rows = [{'end': date(y, 12, 31), 'revenue': 100.0 * 2 ** ((y - 2015) / 5)} for y in (2015, 2017, 2018, 2019, 2020)]
+    m = asset_market.metrics_at(rows, len(rows) - 1, None, None, None, annual=True)
+    assert round(m['cagrRevenue5y'], 6) == round((2 ** (1 / 5) - 1) * 100, 6)
+    assert asset_market.metrics_at(rows[1:], 3, None, None, None, annual=True)['cagrRevenue5y'] is None

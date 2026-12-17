@@ -260,3 +260,35 @@ def test_rating_rejects_stars_outside_one_to_five():
         asset_page.Rating(stars=6)
     with pytest.raises(ValidationError):
         asset_page.Rating(stars=0)
+
+
+def test_favorites_add_and_list(monkeypatch):
+    calls = []
+
+    class Cursor:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def execute(self, sql, args=()): calls.append((' '.join(sql.split()), args))
+        def fetchone(self): return (0,)
+        def fetchall(self): return [('WEGE3', 'WEG'), ('MSFT', 'Microsoft')]
+
+    class Conn:
+        def cursor(self): return Cursor()
+        def commit(self): pass
+        def close(self): pass
+
+    monkeypatch.setattr(asset_page, 'connection', lambda: Conn())
+    assert asset_page.favorites('u', 'WEGE3', add='WEG') == {'favorite': True}
+    assert any(c[0].startswith('INSERT INTO asset_favorites') and c[1] == ('u', 'WEGE3', 'WEG') for c in calls)
+    assert asset_page.favorites('u') == {'favorites': [{'symbol': 'WEGE3', 'name': 'WEG'}, {'symbol': 'MSFT', 'name': 'Microsoft'}]}
+
+
+def test_metric_history_waits_for_the_quarterly_filing_behind_the_share_basis(monkeypatch):
+    called = []
+    monkeypatch.setattr(asset_page, 'provider_multiples', lambda symbol: {})
+    monkeypatch.setattr(asset_page.market_data, 'market_snapshot', lambda *a, **k: {'price': 10.0})
+    monkeypatch.setattr(asset_page.asset_market, 'share_ratio', lambda symbol, price: None)
+    monkeypatch.setattr(asset_page.asset_market, 'pending', lambda symbol: True)
+    monkeypatch.setattr(asset_page.asset_market, 'multiples_history', lambda *a: called.append(a) or [])
+    assert asset_page.metric_history('WEGE3', 'pe') == {'metric': 'pe', 'points': [], 'pending': True}
+    assert called == []

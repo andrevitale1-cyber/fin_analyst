@@ -57,7 +57,9 @@ def issuer_cnpj(company):
 def archive(year):
     cache = Path(tempfile.gettempdir()) / "finanalyzer-cvm"
     cache.mkdir(exist_ok=True)
-    target = cache / f"dfp-{year}-{date.today().isoformat()}.zip"
+    # Filings for years long closed rarely change, so their archive is kept; recent ones are fetched again each day.
+    settled = year <= date.today().year - 3
+    target = cache / (f"dfp-{year}.zip" if settled else f"dfp-{year}-{date.today().isoformat()}.zip")
     if not target.exists():
         url = f"{BASE}/DOC/DFP/DADOS/dfp_cia_aberta_{year}.zip"
         with requests.get(url, timeout=(4, 35), stream=True, allow_redirects=False) as response:
@@ -78,6 +80,9 @@ def archive(year):
                     pending.unlink(missing_ok=True)
                     raise
         pending.replace(target)
+        for stale in cache.glob(f"dfp-{year}-*.zip"):
+            if stale != target:
+                stale.unlink(missing_ok=True)  # one copy per year on disk; today's is never the one removed
     return zipfile.ZipFile(target)
 
 
