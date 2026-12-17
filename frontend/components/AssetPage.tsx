@@ -48,7 +48,10 @@ const SUGGEST = ["IBOV", "CDI", "IFIX", "S&P 500", "IVVB11", "BOVA11", "SPY", "Q
 function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: string; authorized: Authorized; en: boolean; fallback: Point[]; onWindow: (w: Window) => void }) {
   const RANGES: [Range, string][] = [["30d", en ? "1M" : "1M"], ["90d", "3M"], ["180d", "6M"], ["ytd", en ? "YTD" : "Ano"], ["1y", en ? "1Y" : "1A"], ["5y", en ? "5Y" : "5A"], ["10y", en ? "10Y" : "10A"], ["max", en ? "Max" : "Máx."]];
   const [range, setRange] = useState<Range>("5y"), [cmp, setCmp] = useState<string[]>([]), [comparing, setComparing] = useState(false);
-  const [series, setSeries] = useState<{ label: string; points: Point[] }[] | null>(null), [failed, setFailed] = useState(false);
+  // Each answer keeps the request it came from, so the last period's line never stands in for the new one while it loads.
+  const key = `${symbol}|${range}|${cmp.join(",")}`;
+  const [loaded, setLoaded] = useState<{ key: string; series: { label: string; points: Point[] }[] | null; failed: boolean } | null>(null);
+  const series = loaded?.key === key ? loaded.series : null, failed = loaded?.key === key && loaded.failed;
   // zoom = [from, to] as fractions of the loaded series, set with the strip under the chart; at = the point being read.
   const [zoom, setZoom] = useState<[number, number] | null>(null), [at, setAt] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null), strip = useRef<HTMLDivElement>(null), grab = useRef<{ edge: 0 | 1 | 2; start: number; zoom: [number, number] } | null>(null);
@@ -56,13 +59,12 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
   useEffect(() => { auth.current = authorized; }, [authorized]);
   useEffect(() => {
     let live = true;
-    setSeries(null);  // the last period's line never stands in for the new one while it loads
     auth.current(`/api/assets/${encodeURIComponent(symbol)}/history?range=${range}&compare=${encodeURIComponent(cmp.join(","))}`)
       .then(r => { if (!r.ok) throw new Error("history"); return r.json(); })
-      .then(b => { if (live) { setSeries(b.series); setFailed(false); setZoom(null); setAt(null); } })
-      .catch(() => { if (live) setFailed(true); });
+      .then(b => { if (live) { setLoaded({ key, series: b.series, failed: false }); setZoom(null); setAt(null); } })
+      .catch(() => { if (live) setLoaded({ key, series: null, failed: true }); });
     return () => { live = false; };
-  }, [range, cmp, symbol]);
+  }, [range, cmp, symbol, key]);
   const add = (name: string) => { const n = name.trim().toUpperCase(); if (!n || n === symbol || cmp.includes(n) || cmp.length >= 4) return; setCmp([...cmp, n]); };
   // The page's own quote covers the last twelve months, so it stands in only for that period while the history loads.
   const lines = series && !failed ? series : (cmp.length === 0 && range === "1y" && fallback.length > 1 ? [{ label: symbol, points: fallback }] : []);
