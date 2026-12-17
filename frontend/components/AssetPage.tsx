@@ -269,7 +269,6 @@ function EpsPriceChart({ symbol, authorized, en, currency }: { symbol: string; a
             { points: points.map(p => ({ time: p.time, value: p.eps })), color: "#5266eb", name: eps, format: money, kind: "line" },
             { points: points.map(p => ({ time: p.time, value: p.price })), color: "#e0457b", name: price, format: money, kind: "line" },
           ]} />
-          <p className="mt-3 text-xs text-[#70707d]">{en ? "Each year's net income over the share count used for the P/E history, and the closing price at the fiscal year end. Each has its own scale. Touch or hover the chart to see each year." : "O lucro líquido de cada ano dividido pela mesma quantidade de ações da série do P/L, e a cotação de fechamento no fim do ano fiscal. Cada um tem a sua escala. Toque ou passe o dedo no gráfico para ver cada ano."}</p>
         </div>;
 }
 
