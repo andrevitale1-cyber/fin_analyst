@@ -108,3 +108,31 @@ def test_rows_kept_under_older_rules_read_again_at_once(monkeypatch):
     monkeypatch.setattr(job, 'listed', lambda: {})
     job.refresh_once(lambda: db, now=now)
     assert any('EXISTS' in sql and "'rules'" in sql for sql in db.sql)
+
+
+def test_only_rows_kept_after_the_last_read_set_off_another():
+    import cvm_fundamentals
+    seen = []
+    class Cur:
+        def execute(self, sql, args):
+            seen.append((sql, args))
+        def fetchone(self):
+            return (False,)
+    when = datetime(2026, 12, 18, 6, 0, tzinfo=timezone.utc)
+    assert cvm_fundamentals.outdated(Cur(), when) is False
+    sql, args = seen[0]
+    assert 'refreshed_at > %s' in sql and args == (when, cvm_fundamentals.RULES_CHANGED_AT)
+
+
+def test_rows_under_older_rules_are_always_replaced():
+    import cvm_fundamentals
+    db = Db()
+    calls = []
+    class Cur(Cursor):
+        def execute(self, sql, args=None):
+            calls.append((sql, args))
+    db.cursor = lambda: Cur(db)
+    assert cvm_fundamentals.save([('WEGE3', 'annual', [], False)], db)
+    sql, args = calls[0]
+    assert "NOT (jsonb_array_length(b3_statements.rows) = 0 OR b3_statements.rows->0->>'rules' = %s)" in sql
+    assert args[-1] == cvm_fundamentals.RULES_CHANGED_AT and sql.count('%s') == len(args)

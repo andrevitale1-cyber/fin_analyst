@@ -465,9 +465,11 @@ def _decode(rows):
 CURRENT = "(jsonb_array_length(rows) = 0 OR rows->0->>'rules' = %s)"
 
 
-def outdated(cur):
-    """Whether any kept rows were read under older rules, so the nightly refresh should run again at once."""
-    cur.execute(f'SELECT EXISTS(SELECT 1 FROM b3_statements WHERE NOT {CURRENT})', (RULES_CHANGED_AT,))
+def outdated(cur, since):
+    """Whether rows read under older rules were kept after the last all-company read, as a server still running older
+    code does during a deploy; the refresh then runs again at once. Rows that read couldn't replace (a ticker no longer
+    listed) are older than it, so they never set off another one."""
+    cur.execute(f'SELECT EXISTS(SELECT 1 FROM b3_statements WHERE refreshed_at > %s AND NOT {CURRENT})', (since, RULES_CHANGED_AT))
     return bool(cur.fetchone()[0])
 
 
@@ -491,7 +493,8 @@ def stored(symbol, kind):
 
 
 def save(entries, conn=None):
-    """Keep (symbol, kind, rows, complete) in the database. A read that missed an archive never replaces a complete one."""
+    """Keep (symbol, kind, rows, complete) in the database. A read that missed an archive never replaces a complete one,
+    unless that one was read under older rules."""
     from database import get_db_connection
     own = conn is None
     try:
@@ -500,7 +503,8 @@ def save(entries, conn=None):
             for symbol, kind, rows, complete in entries:
                 cur.execute('''INSERT INTO b3_statements(symbol,kind,rows,complete) VALUES(%s,%s,%s::jsonb,%s)
                     ON CONFLICT(symbol,kind) DO UPDATE SET rows=EXCLUDED.rows, complete=EXCLUDED.complete, refreshed_at=NOW()
-                    WHERE EXCLUDED.complete OR NOT b3_statements.complete''', (symbol, kind, _encode(rows), complete))
+                    WHERE EXCLUDED.complete OR NOT b3_statements.complete OR NOT ''' + CURRENT.replace('rows', 'b3_statements.rows'),
+                    (symbol, kind, _encode(rows), complete, RULES_CHANGED_AT))
         conn.commit()
         return True
     except Exception:  # noqa: BLE001
