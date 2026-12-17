@@ -53,7 +53,10 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
   const [loaded, setLoaded] = useState<{ key: string; series: { label: string; points: Point[] }[] | null; failed: boolean } | null>(null);
   const series = loaded?.key === key ? loaded.series : null, failed = loaded?.key === key && loaded.failed;
   // zoom = [from, to] as fractions of the loaded series, set with the strip under the chart; at = the point being read.
-  const [zoom, setZoom] = useState<[number, number] | null>(null), [at, setAt] = useState<number | null>(null);
+  // Both belong to the request they were set on, so a new period or comparison always opens whole.
+  const [zoomed, setZoomed] = useState<{ key: string; z: [number, number] } | null>(null), [reading, setReading] = useState<{ key: string; i: number } | null>(null);
+  const zoom = zoomed?.key === key ? zoomed.z : null, at = reading?.key === key ? reading.i : null;
+  const setZoom = (z: [number, number] | null) => setZoomed(z && { key, z }), setAt = (i: number | null) => setReading(i === null ? null : { key, i });
   const box = useRef<HTMLDivElement>(null), strip = useRef<HTMLDivElement>(null), grab = useRef<{ edge: 0 | 1 | 2; start: number; zoom: [number, number] } | null>(null);
   const auth = useRef(authorized);
   useEffect(() => { auth.current = authorized; }, [authorized]);
@@ -61,7 +64,7 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
     let live = true;
     auth.current(`/api/assets/${encodeURIComponent(symbol)}/history?range=${range}&compare=${encodeURIComponent(cmp.join(","))}`)
       .then(r => { if (!r.ok) throw new Error("history"); return r.json(); })
-      .then(b => { if (live) { setLoaded({ key, series: b.series, failed: false }); setZoom(null); setAt(null); } })
+      .then(b => { if (live) { setLoaded({ key, series: b.series, failed: false }); } })
       .catch(() => { if (live) setLoaded({ key, series: null, failed: true }); });
     return () => { live = false; };
   }, [range, cmp, symbol, key]);

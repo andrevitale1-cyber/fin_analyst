@@ -44,7 +44,7 @@ export default function TickerPicker({ value, onChange, authorized, en, id, anyT
   const options = [...quick, ...found.filter(c => !quick.some(q => q.ticker === c.ticker))].slice(0, 8);
   // Where any ticker will do (comparisons take ETFs and US tickers the catalogue may not list), a typed one can be used as is.
   const typedOption = !options.some(c => c.ticker.toUpperCase() === typed) ? (FULL_B3.test(typed) ? [{ name: en ? "Use this B3 ticker" : "Usar este ticker da B3", ticker: typed, market: "B3" }]
-    : anyTicker && /^[A-Z][A-Z0-9.-]{0,9}$/.test(typed) ? [{ name: en ? "Use this ticker" : "Usar este ticker", ticker: typed, market: "" }] : []) : [];
+    : anyTicker && /^[A-Z0-9][A-Z0-9.&-]{0,14}$/.test(typed) ? [{ name: en ? "Use this ticker" : "Usar este ticker", ticker: typed, market: "" }] : []) : [];
   const all = [...options, ...typedOption];
   const choose = (c: Company) => { onChange(c.ticker.toUpperCase()); setText(""); setOpen(false); setIndex(-1); };
 
