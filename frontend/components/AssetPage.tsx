@@ -757,7 +757,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
 
         <div id="sec-quote" className="scroll-mt-24"><Card title={en ? "Quote" : "Cotação"}>
           <p className="flex flex-wrap items-baseline gap-x-3 text-[34px] leading-tight"><Money value={asset.quote.price} currency={asset.quote.currency} /><Pill value={view && view.change != null ? view.change : asset.quote.changePercent} /></p>
-          <p className="mt-2 text-xs text-[#70707d]">{asset.quote.price == null ? (en ? "No quote available right now." : "Sem cotação disponível agora.") : view?.zoomed ? `${fmtWindow(view.from)} – ${fmtWindow(view.to)}` : RANGE_NAMES(en)[view ? view.range : "1y"]}{asset.quote.source ? ` · ${asset.quote.source}` : ""}</p>
+          <p className="mt-2 text-xs text-[#70707d]">{asset.quote.price == null ? (en ? "No quote available right now." : "Sem cotação disponível agora.") : view?.zoomed ? `${fmtWindow(view.from)} – ${fmtWindow(view.to)}` : RANGE_NAMES(en)[view ? view.range : "1y"]}</p>
           <PriceChart symbol={symbol} authorized={authorized} en={en} fallback={asset.quote.points} onWindow={setView} />
         </Card></div>
 
