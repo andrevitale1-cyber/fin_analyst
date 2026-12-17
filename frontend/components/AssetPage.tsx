@@ -275,7 +275,6 @@ function MultiplesCard({ asset, symbol, authorized, en }: { asset: Asset; symbol
       </button>; })}
     </div>
     {asset.multiplesPending && <p className="mt-3 flex items-center gap-2 text-xs text-[#70707d]"><Loader2 size={14} className="animate-spin" aria-hidden="true" />{en ? "Reading the latest statements filed with CVM. The figures fill in on their own." : "Lendo os últimos balanços entregues à CVM. Os números aparecem sozinhos."}</p>}
-    <p className="mt-3 text-xs text-[#70707d]">{en ? "Values at today's price over the last 12 months of results, or the last fiscal year where the quarter lacks the line; growth spans the last 5 fiscal years. A dash means the filings don't give the figure. Tap a figure to see the last 10 years." : "Valores pelo preço de hoje sobre os resultados dos últimos 12 meses, ou o último ano fiscal quando o trimestre não traz a linha; o crescimento cobre os últimos 5 anos fiscais. Traço quando os balanços não trazem o dado. Toque num número para ver os últimos 10 anos."}</p>
     {metric && current[4].includes(metric) && <MultipleSheet name={names[metric]} help={HELP[metric][en ? 1 : 0]} en={en} onClose={() => setMetric(null)}><MultipleHistory key={metric} symbol={symbol} id={metric} name={names[metric]} authorized={authorized} en={en} currency={asset.quote.currency} /></MultipleSheet>}
   </div>;
 }
