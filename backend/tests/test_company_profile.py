@@ -48,7 +48,7 @@ def test_wikipedia_takes_the_first_article_about_the_company(monkeypatch):
         seen.update(params)
         return Reply(pages)
     monkeypatch.setattr(company_profile.requests, 'get', fake_get)
-    text, url = company_profile.wikipedia(['BANCO PINE S.A.'], 'pt')
+    text, url, item = company_profile.wikipedia(['BANCO PINE S.A.'], 'pt')
     assert url == 'https://pt.wikipedia.org/wiki/Banco_Pine' and text.startswith('O Banco Pine é um banco brasileiro')
     assert seen['gsrsearch'] == 'BANCO PINE'
 
@@ -56,7 +56,7 @@ def test_wikipedia_takes_the_first_article_about_the_company(monkeypatch):
 def test_wikipedia_rejects_articles_about_something_else(monkeypatch):
     pages = {'query': {'pages': {'1': {'index': 1, 'extract': 'Microsoft Flight Simulator é um jogo de simulação de voo lançado em 2020 para computadores.' * 2}}}}
     monkeypatch.setattr(company_profile.requests, 'get', lambda *a, **k: Reply(pages))
-    assert company_profile.wikipedia(['MICROSOFT CORP'], 'pt') == (None, None)
+    assert company_profile.wikipedia(['MICROSOFT CORP'], 'pt') == (None, None, None)
 
 
 def test_profile_falls_back_to_b3_activity_and_caches(monkeypatch):
@@ -66,7 +66,7 @@ def test_profile_falls_back_to_b3_activity_and_caches(monkeypatch):
         return {'name': 'PINE', 'classification': 'Financeiro / Intermediários Financeiros / Bancos', 'activity': 'Banco múltiplo.',
                 'sector': 'financeiro', 'industry': 'Bancos', 'website': 'www.pine.com'}
     monkeypatch.setattr(company_profile, '_detail', detail)
-    monkeypatch.setattr(company_profile, 'wikipedia', lambda names, lang: (None, None))
+    monkeypatch.setattr(company_profile, 'wikipedia', lambda names, lang: (None, None, None))
     found = company_profile.profile('PINE4', 'pt')
     assert found['about'] == 'Banco múltiplo.' and found['source'] == {'name': 'B3', 'url': None}
     assert found['sector'] == 'Financeiro' and found['website'] == 'https://www.pine.com'
@@ -124,3 +124,15 @@ def test_release_route_does_not_remember_a_search_outage(monkeypatch):
             asyncio.run(asset_page.release('JBSS3', 2026, 1, user='u'))
         assert caught.value.status_code == 502
     assert len(calls) == 2 and 'market' not in calls[0]
+
+
+def test_wikidata_gives_founding_headquarters_and_people(monkeypatch):
+    entity = {'entities': {'Q1': {'claims': {
+        'P571': [{'mainsnak': {'datavalue': {'value': {'time': '+1953-10-03T00:00:00Z'}}}}],
+        'P1128': [{'mainsnak': {'datavalue': {'value': {'amount': '+41721'}}}}],
+        'P159': [{'mainsnak': {'datavalue': {'value': {'id': 'Q8678'}}}}],
+        'P169': [{'mainsnak': {'datavalue': {'value': {'id': 'Q99'}}}}]}}}}
+    labels = {'entities': {'Q8678': {'labels': {'pt': {'value': 'Rio de Janeiro'}}}, 'Q99': {'labels': {'en': {'value': 'Ana Silva'}}}}}
+    monkeypatch.setattr(company_profile.requests, 'get', lambda url, **k: Reply(entity if 'EntityData' in url else labels))
+    assert company_profile.wikidata('Q1', 'pt') == {'founded': 1953, 'employees': 41721, 'headquarters': 'Rio de Janeiro', 'ceo': 'Ana Silva'}
+    assert company_profile.wikidata('../x', 'pt') == {}

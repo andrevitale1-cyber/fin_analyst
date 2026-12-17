@@ -147,7 +147,7 @@ function SectorMix({ positions, authorized, en }: { positions: Position[]; autho
   </Card>;
 }
 
-export default function Portfolio({ onOpenAnalysis, onUpgrade, onUsageChange }: { onOpenAnalysis?: (id: number) => void; onUpgrade?: () => void; onUsageChange?: () => void } = {}) {
+export default function Portfolio({ onOpenAnalysis, onNewAnalysis, onUpgrade, onUsageChange }: { onOpenAnalysis?: (id: number) => void; onNewAnalysis?: (company: { name: string; ticker: string; market: string }) => void; onUpgrade?: () => void; onUsageChange?: () => void } = {}) {
   const locale = useLocale(), en = locale === "en";
   const { getToken } = useAuth();
   const [data, setData] = useState<Data | null>(null);
@@ -300,7 +300,7 @@ export default function Portfolio({ onOpenAnalysis, onUpgrade, onUsageChange }: 
   };
   const shownPositions = (data?.positions ?? []).filter(p => !classFilter || p.assetClass === classFilter);
 
-  if (asset) return <AssetPage symbol={asset} onBack={() => { setAsset(null); load(); }} onOpenAnalysis={onOpenAnalysis} onUpgrade={onUpgrade} onUsageChange={onUsageChange} />;
+  if (asset) return <AssetPage symbol={asset} onBack={() => { setAsset(null); load(); }} onOpenAnalysis={onOpenAnalysis} onNewAnalysis={onNewAnalysis} onUpgrade={onUpgrade} onUsageChange={onUsageChange} />;
 
   return <div className="-mx-4 -mb-4 min-h-full bg-white p-4 text-[#1e1e2a] md:-m-8 md:p-8">
     <div className="mx-auto max-w-[934px] pb-20">

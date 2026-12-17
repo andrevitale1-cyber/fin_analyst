@@ -1,0 +1,26 @@
+from datetime import date
+
+import sec_statements
+
+
+def entry(start, end, val, form='10-Q', filed='2026-01-01'):
+    return {'start': start, 'end': end, 'val': val, 'form': form, 'filed': filed}
+
+
+def test_quarters_from_year_to_date_cash_flows_and_a_derived_fourth_quarter(monkeypatch):
+    facts = {
+        'Revenues': {'units': {'USD': [entry('2025-01-01', '2025-03-31', 100), entry('2025-04-01', '2025-06-30', 110),
+                                       entry('2025-07-01', '2025-09-30', 120), entry('2025-01-01', '2025-12-31', 460, '10-K')]}},
+        'NetCashProvidedByUsedInOperatingActivities': {'units': {'USD': [entry('2025-01-01', '2025-03-31', 10), entry('2025-01-01', '2025-06-30', 25),
+                                                                         entry('2025-01-01', '2025-09-30', 45), entry('2025-01-01', '2025-12-31', 70, '10-K')]}},
+        'PaymentsToAcquirePropertyPlantAndEquipment': {'units': {'USD': [entry('2025-01-01', '2025-12-31', 20, '10-K')]}},
+        'StockholdersEquity': {'units': {'USD': [{'end': '2025-12-31', 'val': 500, 'form': '10-K', 'filed': '2026-01-01'}]}},
+    }
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts, 'dei': {'EntityCommonStockSharesOutstanding': {'units': {'shares': [
+        {'end': '2026-01-20', 'val': 7, 'filed': '2026-01-25'}, {'end': '2026-01-20', 'val': 3, 'filed': '2026-01-25'}]}}}})
+    monkeypatch.setattr(sec_statements.company_financials, '_ticker_index', lambda: {'ABC': 1})
+    quarters = sec_statements.rows('ABC', 'quarterly')
+    assert [r['revenue'] for r in quarters] == [100, 110, 120, 130]
+    assert [r['operatingCash'] for r in quarters] == [10, 15, 20, 25]
+    years = sec_statements.rows('ABC', 'annual')
+    assert years == [{**years[0], 'end': date(2025, 12, 31)}] and years[0]['revenue'] == 460 and years[0]['freeCash'] == 50 and years[0]['equity'] == 500 and years[0]['shares'] == 10

@@ -17,7 +17,7 @@ const POPULAR: Company[] = [["Microsoft", "MSFT"], ["NVIDIA", "NVDA"], ["Apple",
 // The asset page reads B3 and US tickers; other exchanges' codes stay out of the list.
 const OPENS = /^[A-Z]{4}\d{1,2}$|^[A-Z]{1,5}([.-][A-Z]{1,2})?$/;
 
-export default function Home({ onOpenAnalysis, onUpgrade, onUsageChange }: { onOpenAnalysis?: (id: number) => void; onUpgrade?: () => void; onUsageChange?: () => void }) {
+export default function Home({ onOpenAnalysis, onNewAnalysis, onUpgrade, onUsageChange }: { onOpenAnalysis?: (id: number) => void; onNewAnalysis?: (company: { name: string; ticker: string; market: string }) => void; onUpgrade?: () => void; onUsageChange?: () => void }) {
   const en = useLocale() === "en";
   const { getToken } = useAuth();
   const [q, setQ] = useState(""), [open, setOpen] = useState(false), [index, setIndex] = useState(-1), [symbol, setSymbol] = useState<string | null>(null);
@@ -62,7 +62,7 @@ export default function Home({ onOpenAnalysis, onUpgrade, onUsageChange }: { onO
     if (pick) choose(pick.ticker);
     else if (OPENS.test(typed)) choose(typed);
   };
-  if (symbol) return <AssetPage symbol={symbol} onBack={() => setSymbol(null)} backLabel={en ? "Home" : "Início"} onOpenAnalysis={onOpenAnalysis} onUpgrade={onUpgrade} onUsageChange={onUsageChange} />;
+  if (symbol) return <AssetPage symbol={symbol} onBack={() => setSymbol(null)} backLabel={en ? "Home" : "Início"} onOpenAnalysis={onOpenAnalysis} onNewAnalysis={onNewAnalysis} onUpgrade={onUpgrade} onUsageChange={onUsageChange} />;
 
   return <section className={styles.home}>
     <h1 className={styles.title}>{en ? "Which company do you want to understand better?" : "Qual empresa você quer entender melhor?"}</h1>

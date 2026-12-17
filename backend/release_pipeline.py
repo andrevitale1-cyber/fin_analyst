@@ -64,7 +64,7 @@ def issuer_identity(symbol):
                     and r.get('status') == 'A' and r.get('type') == '1']
             if len(rows) == 1 and payload.get('page', {}).get('totalPages') == 1:
                 row = rows[0]
-                result.update(market='B3', name=row['companyName'], cvm=row.get('codeCVM'), cnpj=row.get('cnpj'))
+                result.update(market='B3', name=row['companyName'], cvm=row.get('codeCVM'), cnpj=row.get('cnpj'), segment=row.get('segment'))
         else:
             rows = [r for r in SECFetcher()._catalog() if isinstance(r,dict) and r.get('ticker') == symbol.replace('.', '-')]
             if len(rows) == 1:
