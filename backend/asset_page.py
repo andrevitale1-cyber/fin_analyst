@@ -60,6 +60,10 @@ def create_tables(cur):
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(user_id,symbol))''')
     cur.execute('CREATE INDEX IF NOT EXISTS asset_ratings_symbol ON asset_ratings(symbol)')
     # Companies each user marked as favorite, shown first on the Home page.
+    # The AI's summary of what each company does, written once per language and kept 90 days.
+    cur.execute('''CREATE TABLE IF NOT EXISTS company_descriptions (
+        symbol TEXT NOT NULL, lang TEXT NOT NULL, text TEXT NOT NULL, source_name TEXT NOT NULL, source_url TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(symbol,lang))''')
     cur.execute('''CREATE TABLE IF NOT EXISTS asset_favorites (
         user_id TEXT NOT NULL, symbol TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(user_id,symbol))''')
@@ -465,6 +469,23 @@ async def statement_table(symbol: str, period: str = 'annual', user: str = Depen
     if period not in ('annual', 'quarterly'):
         raise HTTPException(400, 'Período inválido. / Invalid period.')
     return await asyncio.to_thread(statements, symbol, period)
+
+
+def eps_price(symbol):
+    found = provider_multiples(symbol)
+    price = market_data.number(market_data.market_snapshot(symbol, '1d', quote_only=True).get('price'))
+    ratio = asset_market.share_ratio(symbol, price)
+    if asset_market.pending(symbol):
+        return {'points': [], 'pending': True}
+    points = asset_market.eps_and_price(symbol, shares_of(found, price) or cvm_shares(symbol, price), ratio)
+    return {'points': points or [], 'pending': points is None}
+
+
+@router.get('/{symbol}/eps-price')
+async def eps_and_price(symbol: str, user: str = Depends(require_active_user)):
+    """Earnings per share and the closing price at each fiscal year end, for the chart that sets them side by side."""
+    symbol = checked_symbol(symbol)
+    return await asyncio.to_thread(eps_price, symbol)
 
 
 @router.get('/{symbol}/multiples-history')

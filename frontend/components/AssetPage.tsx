@@ -7,6 +7,8 @@ import { AlertTriangle, ArrowLeft, Heart, BookOpen, Building2, CalendarDays, Che
 import { Avatar, Card, Money, Pill, message } from "./Portfolio";
 import styles from "./AssetPage.module.css";
 import CompanyLogo from "./CompanyLogo";
+import HistoryChart from "./HistoryChart";
+import TickerPicker from "./TickerPicker";
 import { publishedReportForCompany } from "../lib/publishedReports";
 import { reportMatches } from "../lib/reportMatch";
 
@@ -26,110 +28,164 @@ type Asset = {
   quarters: Quarter[];
 };
 type Profile = { name: string | null; sector: string | null; industry: string | null; website: string | null; about: string | null; source: { name: string; url: string | null } | null;
-  founded?: number | null; headquarters?: string | null; employees?: number | null; ceo?: string | null; segment?: string | null; registrar?: string | null };
-type StatementRow = { end: string; ttm?: boolean } & Partial<Record<"revenue" | "ebitda" | "ebitdaMargin" | "da" | "ebit" | "financialResult" | "taxes" | "discontinued" | "netIncome" | "netMargin" | "equity" | "roe" | "cash" | "debt" | "debtWithLeases" | "netDebtEbitda" | "operatingCash" | "freeCash" | "dividends" | "payout" | "dy", number | null>>;
+  founded?: number | null; headquarters?: string | null; employees?: number | null; ceo?: string | null; segment?: string | null; registrar?: string | null; country?: string | null; aboutPending?: boolean };
+type StatementRow = { end: string; ttm?: boolean } & Partial<Record<"revenue" | "ebitda" | "ebitdaMargin" | "da" | "ebit" | "financialResult" | "taxes" | "discontinued" | "netIncome" | "netMargin" | "equity" | "roe" | "cash" | "debt" | "debtWithLeases" | "netDebtEbitda" | "operatingCash" | "freeCash" | "sbc" | "dividends" | "payout" | "dy", number | null>>;
 type NewAnalysis = (company: { name: string; ticker: string; market: string }) => void;
 type Job = { key: string; kind: "results" | "call" | "transcript" | "release" };
 type Authorized = (path: string, init?: RequestInit) => Promise<Response>;
-type Range = "1d" | "5d" | "30d" | "90d" | "ytd" | "1y" | "5y";
+type Range = "1d" | "5d" | "30d" | "90d" | "180d" | "ytd" | "1y" | "5y" | "10y" | "max";
 type Window = { change: number | null; from?: string; to?: string; range: Range; zoomed: boolean };
 
 // Date-only points are days, not UTC midnights: read them in local time so they never land on the day before.
 const toDate = (t: string) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(t) ? `${t}T00:00:00` : t);
-const RANGE_NAMES = (en: boolean): Record<Range, string> => ({ "1d": en ? "Today" : "Hoje", "5d": en ? "Last 5 days" : "Últimos 5 dias", "30d": en ? "Last 30 days" : "Últimos 30 dias", "90d": en ? "Last 90 days" : "Últimos 90 dias", ytd: en ? "Year to date" : "No ano", "1y": en ? "Last 12 months" : "Últimos 12 meses", "5y": en ? "Last 5 years" : "Últimos 5 anos" });
+const RANGE_NAMES = (en: boolean): Record<Range, string> => ({ "1d": en ? "Today" : "Hoje", "5d": en ? "Last 5 days" : "Últimos 5 dias", "30d": en ? "Last 30 days" : "Últimos 30 dias", "90d": en ? "Last 90 days" : "Últimos 90 dias", ytd: en ? "Year to date" : "No ano", "1y": en ? "Last 12 months" : "Últimos 12 meses", "5y": en ? "Last 5 years" : "Últimos 5 anos", "180d": en ? "Last 6 months" : "Últimos 6 meses", "10y": en ? "Last 10 years" : "Últimos 10 anos", max: en ? "Whole history" : "Todo o histórico" });
 const COLORS = ["#5266eb", "#f2b441", "#2bb3a3", "#e0628a", "#8b5cf6"];
 const SECTION_IDS = ["sec-about", "sec-quote", "sec-multiples", "sec-table", "sec-results", "sec-highlights", "sec-reports"];
-const SUGGEST = ["IBOV", "CDI", "IFIX", "S&P 500", "BOVA11", "IVVB11"];
+const SUGGEST = ["IBOV", "CDI", "IFIX", "S&P 500", "IVVB11", "BOVA11", "SPY", "QQQ"];
 
-// Price over the chosen period; with comparisons every line shows its change from the first day. Dragging zooms into a window.
+// Price over the chosen period, like the brokers' charts: touch a point to see its date, price and the change from it
+// to today; the strip below picks the window shown. With comparisons every line shows its change from the first day.
 function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: string; authorized: Authorized; en: boolean; fallback: Point[]; onWindow: (w: Window) => void }) {
-  const RANGES: [Range, string][] = [["1d", en ? "1D" : "Dia"], ["5d", "5D"], ["30d", "30D"], ["90d", "90D"], ["ytd", "YTD"], ["1y", en ? "1Y" : "1A"], ["5y", en ? "5Y" : "5A"]];
-  const [range, setRange] = useState<Range>("1y"), [cmp, setCmp] = useState<string[]>([]), [text, setText] = useState("");
-  const [series, setSeries] = useState<{ label: string; points: Point[] }[] | null>(null), [failed, setFailed] = useState(false);
-  // zoom = [from, to] as fractions of the loaded series; drag = the selection being drawn, in chart fractions.
-  const [zoom, setZoom] = useState<[number, number] | null>(null), [drag, setDrag] = useState<[number, number] | null>(null);
-  const [width, setWidth] = useState(300);
-  const svg = useRef<SVGSVGElement>(null);
+  const RANGES: [Range, string][] = [["30d", en ? "1M" : "1M"], ["90d", "3M"], ["180d", "6M"], ["ytd", en ? "YTD" : "Ano"], ["1y", en ? "1Y" : "1A"], ["5y", en ? "5Y" : "5A"], ["10y", en ? "10Y" : "10A"], ["max", en ? "Max" : "Máx."]];
+  const [range, setRange] = useState<Range>("5y"), [cmp, setCmp] = useState<string[]>([]), [comparing, setComparing] = useState(false);
+  // Each answer keeps the request it came from, so the last period's line never stands in for the new one while it loads.
+  const key = `${symbol}|${range}|${cmp.join(",")}`;
+  const [loaded, setLoaded] = useState<{ key: string; series: { label: string; points: Point[] }[] | null; failed: boolean } | null>(null);
+  const series = loaded?.key === key ? loaded.series : null, failed = loaded?.key === key && loaded.failed;
+  // zoom = [from, to] as fractions of the loaded series, set with the strip under the chart; at = the point being read.
+  // Both belong to the request they were set on, so a new period or comparison always opens whole.
+  const [zoomed, setZoomed] = useState<{ key: string; z: [number, number] } | null>(null), [reading, setReading] = useState<{ key: string; i: number } | null>(null);
+  // The quote that stands in while the history loads counts as its own view, so neither carries over when the history arrives.
+  const view = `${key}|${series ? "history" : "quote"}`;
+  const zoom = zoomed?.key === view ? zoomed.z : null, at = reading?.key === view ? reading.i : null;
+  const setZoom = (z: [number, number] | null) => setZoomed(z && { key: view, z }), setAt = (i: number | null) => setReading(i === null ? null : { key: view, i });
+  const box = useRef<HTMLDivElement>(null), strip = useRef<HTMLDivElement>(null), grab = useRef<{ edge: 0 | 1 | 2; start: number; zoom: [number, number] } | null>(null);
   const auth = useRef(authorized);
   useEffect(() => { auth.current = authorized; }, [authorized]);
   useEffect(() => {
     let live = true;
     auth.current(`/api/assets/${encodeURIComponent(symbol)}/history?range=${range}&compare=${encodeURIComponent(cmp.join(","))}`)
       .then(r => { if (!r.ok) throw new Error("history"); return r.json(); })
-      .then(b => { if (live) { setSeries(b.series); setFailed(false); setZoom(null); } })
-      .catch(() => { if (live) setFailed(true); });
+      .then(b => { if (live) { setLoaded({ key, series: b.series, failed: false }); } })
+      .catch(() => { if (live) setLoaded({ key, series: null, failed: true }); });
     return () => { live = false; };
-  }, [range, cmp, symbol]);
-  const hasChart = !!(series && !failed ? series.length : cmp.length === 0 && fallback.length > 1);
-  useEffect(() => {
-    const el = svg.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(entries => setWidth(entries[0].contentRect.width || 300));
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, [hasChart]);
-  const add = (name: string) => { const n = name.trim().toUpperCase(); if (!n || n === symbol || cmp.includes(n) || cmp.length >= 4) return; setCmp([...cmp, n]); setText(""); };
-  const lines = series && !failed ? series : (cmp.length === 0 && fallback.length > 1 ? [{ label: symbol, points: fallback }] : []);
+  }, [range, cmp, symbol, key]);
+  const add = (name: string) => { const n = name.trim().toUpperCase(); if (!n || n === symbol || cmp.includes(n) || cmp.length >= 4) return; setCmp([...cmp, n]); };
+  // The page's own quote covers the last twelve months, so it stands in only for that period while the history loads.
+  const lines = series && !failed ? series : (cmp.length === 0 && range === "1y" && fallback.length > 1 ? [{ label: symbol, points: fallback }] : []);
   const pct = cmp.length > 0 && lines.length > 1;
-  const visible = (points: Point[]) => { if (!zoom) return points; const n = points.length, a = Math.round(zoom[0] * (n - 1)), b = Math.max(a + 1, Math.round(zoom[1] * (n - 1))); return points.slice(a, b + 1); };
-  const data = lines.map(l => { const pts = visible(l.points), closes = pts.map(p => p.close), first = closes[0]; return { label: l.label, values: pct ? closes.map(v => (v / first - 1) * 100) : closes, change: closes.length ? (closes[closes.length - 1] / first - 1) * 100 : null, times: pts.map(p => p.time) }; });
-  const all = data.flatMap(d => d.values), min = pct ? Math.min(0, ...all) : Math.min(...all), max = pct ? Math.max(0, ...all) : Math.max(...all), spanY = max - min || 1;
+  const z = zoom ?? [0, 1];
+  // Any window keeps at least two points, so a short series never collapses to one and blanks the chart.
+  const cut = (n: number) => { const b = Math.min(n - 1, Math.max(Math.round(z[0] * (n - 1)) + 1, Math.round(z[1] * (n - 1)))), a = Math.max(0, Math.min(Math.round(z[0] * (n - 1)), b - 1)); return [a, b] as const; };
+  const data = lines.map(l => {
+    const [a, b] = cut(l.points.length), pts = l.points.slice(a, b + 1), closes = pts.map(p => p.close), first = closes[0], last = closes[closes.length - 1];
+    return { label: l.label, closes, values: pct ? closes.map(v => (v / first - 1) * 100) : closes, change: closes.length > 1 ? (last / first - 1) * 100 : null, times: pts.map(p => p.time) };
+  });
+  const all = data.flatMap(d => d.values).filter(Number.isFinite), min = pct ? Math.min(0, ...all) : Math.min(...all), max = pct ? Math.max(0, ...all) : Math.max(...all), spanY = max - min || 1;
   const t0 = data[0]?.times[0], t1 = data[0]?.times[data[0].times.length - 1], mainChange = data[0]?.change ?? null;
-  // The percentage next to the price follows the period or the zoom selected on the chart.
   const report = useRef(onWindow);
   useEffect(() => { report.current = onWindow; }, [onWindow]);
   useEffect(() => { report.current({ change: mainChange, from: t0, to: t1, range, zoomed: !!zoom }); }, [mainChange, t0, t1, range, zoom]);
-  const shortSpan = !!(t0 && t1 && toDate(t1).getTime() - toDate(t0).getTime() <= 3 * 864e5);
-  const fmtDate = (t: string) => new Intl.DateTimeFormat(en ? "en-US" : "pt-BR", shortSpan ? { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" } : { month: "2-digit", year: "2-digit" }).format(toDate(t));
-  // Month starts inside the visible window: a faint vertical line for each, and an MM/YY label thinned only as far as the width needs.
-  const ticks: { x: number; m: number; label: string }[] = [];
-  if (!shortSpan && data[0] && data[0].times.length > 1) {
-    const ts = data[0].times, nn = ts.length; let prev: number | null = null;
-    ts.forEach((t, i) => { const d = toDate(t), k = d.getFullYear() * 12 + d.getMonth(); if (prev !== null && k !== prev) ticks.push({ x: i / (nn - 1), m: k, label: String(d.getMonth() + 1).padStart(2, "0") + "/" + String(d.getFullYear()).slice(2) }); prev = k; });
+  const locale = en ? "en-US" : "pt-BR", n = data[0]?.values.length ?? 0;
+  const H = 220, y = (v: number) => 8 + (max - v) / spanY * (H - 16), x = (i: number) => n > 1 ? i / (n - 1) * 100 : 50;
+  const years = t0 && t1 ? (toDate(t1).getTime() - toDate(t0).getTime()) / (365.25 * 864e5) : 0;
+  const fmtDay = (t: string) => new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", year: "numeric" }).format(toDate(t));
+  const money = (v: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 2, minimumFractionDigits: 2 }).format(v);
+  const percent = (v: number | null) => v == null || !Number.isFinite(v) ? "—" : `${v > 0 ? "+" : ""}${new Intl.NumberFormat(locale, { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(v)}%`;
+  const axis = (v: number) => pct ? percent(v) : new Intl.NumberFormat(locale, { maximumFractionDigits: v >= 100 ? 0 : 2 }).format(v);
+  // Year labels across a long window, month labels across a short one, as many as fit.
+  const ticks: { i: number; label: string }[] = [];
+  if (data[0] && n > 1) {
+    const long = years > 2; let prev = "";
+    data[0].times.forEach((t, i) => { const d = toDate(t), key = long ? String(d.getFullYear()) : `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getFullYear()).slice(2)}`; if (prev && key !== prev) ticks.push({ i, label: key }); prev = key; });
   }
-  // Labels land on whole calendar steps (every 1, 2, 3, 6, 12 or 24 months), as many as the chart's width holds.
-  const maxLabels = Math.max(2, Math.floor(width / 44)), step = [1, 2, 3, 6, 12, 24].find(s => ticks.filter(t => t.m % s === 0).length <= maxLabels) || 48;
-  const fraction = (e: React.PointerEvent) => { const r = svg.current!.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); };
-  const finishDrag = () => {
-    if (!drag) return;
-    const a = Math.min(drag[0], drag[1]), b = Math.max(drag[0], drag[1]);
-    setDrag(null);
-    if (b - a > 0.03) { const z = zoom || [0, 1]; setZoom([z[0] + a * (z[1] - z[0]), z[0] + b * (z[1] - z[0])]); }
+  const every = Math.max(1, Math.ceil(ticks.length / 5)), shown = ticks.filter((_, k) => k % every === 0);
+  const pick = (clientX: number) => { const r = box.current?.getBoundingClientRect(); if (!r || n < 2) return; setAt(Math.max(0, Math.min(n - 1, Math.round((clientX - r.left) / r.width * (n - 1))))); };
+  // The strip: drag either handle to move that edge, or the shaded window to slide it.
+  const stripAt = (clientX: number) => { const r = strip.current!.getBoundingClientRect(); return Math.min(1, Math.max(0, (clientX - r.left) / r.width)); };
+  const onStripMove = (e: React.PointerEvent) => {
+    const g = grab.current; if (!g) return;
+    const f = stripAt(e.clientX), d = f - g.start, [a, b] = g.zoom, gap = 0.03;
+    if (g.edge === 0) setZoom([Math.min(Math.max(0, a + d), b - gap), b]);
+    else if (g.edge === 1) setZoom([a, Math.max(Math.min(1, b + d), a + gap)]);
+    else { const w = b - a, s = Math.min(Math.max(0, a + d), 1 - w); setZoom([s, s + w]); }
+    setAt(null);
   };
-  const y = (v: number) => (38 - (v - min) / spanY * 36).toFixed(2);
+  const full = lines[0]?.points ?? [], fv = full.map(p => p.close), fmin = Math.min(...fv), fspan = (Math.max(...fv) - fmin) || 1;
+  const main = data[0], up = main && main.values[main.values.length - 1] >= main.values[0];
+  const lineColor = (k: number) => pct ? COLORS[k % COLORS.length] : (up ? "#188a5a" : "#d03f3f");
   const chip = "inline-flex h-8 items-center gap-1.5 rounded-full border border-[#e6e6eb] px-3 text-sm";
   const dot = (k: number) => <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full" style={{ background: COLORS[k % COLORS.length] }} />;
+  const seg = "h-9 rounded-lg text-sm transition focus-visible:outline-2 focus-visible:outline-[#5266eb]";
   return <div className="mt-4">
-    <div role="group" aria-label={en ? "Period" : "Período"} className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 no-scrollbar">
-      {RANGES.map(([key, label]) => <button key={key} type="button" aria-pressed={range === key} onClick={() => setRange(key)} className={`h-8 shrink-0 rounded-full px-3 text-sm transition ${range === key ? "bg-[#e8ebfc] text-[#3b4bc8]" : "text-[#4a4a57] hover:bg-[#f0f0f3]"}`}>{label}</button>)}
-    </div>
-    {data.length > 0 ? <svg ref={svg} viewBox="0 0 100 40" preserveAspectRatio="none" className="mt-3 h-52 w-full cursor-crosshair select-none" style={{ touchAction: "pan-y" }} role="img" aria-label={data.map(d => d.label).join(", ")}
-      onPointerDown={e => { if (e.pointerType === "mouse" && e.button !== 0) return; e.currentTarget.setPointerCapture?.(e.pointerId); const f = fraction(e); setDrag([f, f]); }}
-      onPointerMove={e => { if (drag) setDrag([drag[0], fraction(e)]); }} onPointerUp={finishDrag} onPointerCancel={() => setDrag(null)}>
-      {[0.25, 0.5, 0.75].map(f => <line key={"h" + f} x1="0" x2="100" y1={f * 40} y2={f * 40} stroke="#ededf0" strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
-      {ticks.filter(t => t.m % step === 0).map((t, i) => <line key={"v" + i} x1={t.x * 100} x2={t.x * 100} y1={0} y2={40} stroke="#ededf0" strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
-      {pct && <line x1="0" x2="100" y1={y(0)} y2={y(0)} stroke="#dcdce3" strokeWidth="1" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
-      {data.map((d, k) => <polyline key={d.label} points={d.values.map((v, i) => `${(i / Math.max(1, d.values.length - 1) * 100).toFixed(2)},${y(v)}`).join(" ")} fill="none" stroke={pct ? COLORS[k % COLORS.length] : (d.values[d.values.length - 1] >= d.values[0] ? "#188a5a" : "#d03f3f")} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />)}
-      {drag && <rect x={Math.min(drag[0], drag[1]) * 100} y={0} width={Math.abs(drag[1] - drag[0]) * 100} height={40} fill="#5266eb" fillOpacity="0.14" />}
-    </svg> : <p className="mt-3 flex h-52 items-center justify-center rounded-xl bg-[#f7f7f9] text-sm text-[#70707d]">{failed ? (en ? "Could not load the chart." : "Não foi possível carregar o gráfico.") : (en ? "Loading…" : "Carregando…")}</p>}
-    {ticks.length > 0 && <div aria-hidden="true" className="relative mt-1 h-4 text-[10px] text-[#9a9aa6]">{ticks.map((t, i) => t.m % step === 0 && t.x > 0.03 && t.x < 0.97 && <span key={i} className="absolute top-0 whitespace-nowrap tabular-nums" style={{ left: t.x * 100 + "%", transform: "translateX(-50%)" }}>{t.label}</span>)}</div>}
-    {data.length > 0 && data[0].times.length > 1 && t0 && t1 && <div className="mt-1 flex items-center justify-between gap-3 text-xs text-[#70707d]">
-      <span>{fmtDate(t0)}</span>
-      {zoom ? <button type="button" onClick={() => setZoom(null)} className="rounded-full bg-[#e8ebfc] px-3 py-1 text-[#3b4bc8] hover:bg-[#dde2fa]">{en ? "Clear zoom" : "Limpar zoom"}</button>
-        : <span className="hidden sm:inline">{en ? "Drag across the chart to zoom into a period" : "Arraste sobre o gráfico para ampliar um período"}</span>}
-      <span>{fmtDate(t1)}</span>
+    <button type="button" aria-expanded={comparing} onClick={() => setComparing(c => !c)} className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#f4f4f7] text-sm font-medium text-[#4a4a57] transition hover:bg-[#ececf1] focus-visible:outline-2 focus-visible:outline-[#5266eb]">
+      <Plus size={15} aria-hidden="true" />{en ? "Compare" : "Comparar"}{cmp.length ? ` · ${cmp.length}` : ""}
+    </button>
+    {comparing && <div className="mt-3 rounded-xl border border-[#ededf0] p-3">
+      {cmp.length < 4 ? <TickerPicker id={`compare-${symbol}`} value="" onChange={add} authorized={authorized} en={en} anyTicker /> : <p className="text-xs text-[#70707d]">{en ? "Up to four comparisons." : "Até quatro comparações."}</p>}
+      <p className="mt-3 text-xs font-medium text-[#70707d]">{en ? "Indexes" : "Índices"}</p>
+      <div className="mt-1.5 flex flex-wrap gap-2">{SUGGEST.filter(s => s !== symbol && !cmp.includes(s)).map(s => <button key={s} type="button" disabled={cmp.length >= 4} onClick={() => add(s)} className={`${chip} text-[#4a4a57] hover:bg-[#f7f7f9] disabled:opacity-50`}>+ {s}</button>)}</div>
+      {cmp.some(c => c === "IBOV" || c === "IFIX" || c === "S&P 500") && <p className="mt-2 text-xs text-[#70707d]">{en ? "Indexes follow the ETF that tracks them: IBOV by BOVA11, IFIX by XFIX11, S&P 500 by SPY." : "Os índices seguem o ETF que os replica: IBOV pelo BOVA11, IFIX pelo XFIX11 e S&P 500 pelo SPY."}</p>}
     </div>}
-    <div className="mt-4 flex flex-wrap items-center gap-2">
-      <span className="text-sm text-[#70707d]">{en ? "Compare with" : "Comparar com"}</span>
-      {cmp.length > 0 && <span className={`${chip} text-[#4a4a57]`}>{dot(0)}{symbol}</span>}
-      {cmp.map((c, k) => <button key={c} type="button" onClick={() => setCmp(cmp.filter(x => x !== c))} aria-label={`${en ? "Remove" : "Remover"} ${c}`} className={`${chip} bg-[#e8ebfc] text-[#3b4bc8]`}>{dot(k + 1)}{c}<X size={14} aria-hidden="true" /></button>)}
-      {cmp.length < 4 && <form onSubmit={e => { e.preventDefault(); add(text); }} className="flex gap-2">
-        <input value={text} onChange={e => setText(e.target.value)} placeholder="Ticker, ETF, CDI…" aria-label={en ? "Ticker to compare" : "Ticker para comparar"} className="h-8 w-full rounded-lg border border-[#dcdce3] px-3 text-sm focus:border-[#5266eb] focus:outline-none focus:ring-2 focus:ring-[#5266eb]/20 sm:w-52" />
-        <button type="submit" className={`${chip} hover:bg-[#f7f7f9]`}>{en ? "Add" : "Adicionar"}</button>
-      </form>}
+    {cmp.length > 0 && <div className="mt-3 flex flex-wrap gap-2">
+      <span className={`${chip} text-[#4a4a57]`}>{dot(0)}<CompanyLogo small symbol={symbol} company={symbol} />{symbol}</span>
+      {cmp.map((c, k) => <button key={c} type="button" onClick={() => setCmp(cmp.filter(v => v !== c))} aria-label={`${en ? "Remove" : "Remover"} ${c}`} className={`${chip} bg-[#e8ebfc] text-[#3b4bc8]`}>{dot(k + 1)}{c}<X size={14} aria-hidden="true" /></button>)}
+    </div>}
+    <div role="group" aria-label={en ? "Period" : "Período"} className="mt-3 grid grid-cols-4 gap-1 rounded-xl bg-[#f4f4f7] p-1">
+      {RANGES.map(([key, label]) => <button key={key} type="button" aria-pressed={range === key} onClick={() => setRange(key)} className={`${seg} ${range === key ? "bg-white font-medium text-[#3b4bc8] shadow-sm" : "text-[#70707d] hover:text-[#1e1e2a]"}`}>{label}</button>)}
     </div>
-    {cmp.length < 4 && <div className="mt-2 flex flex-wrap gap-2">{SUGGEST.filter(s => s !== symbol && !cmp.includes(s)).map(s => <button key={s} type="button" onClick={() => add(s)} className={`${chip} text-[#4a4a57] hover:bg-[#f7f7f9]`}>+ {s}</button>)}</div>}
-    {cmp.some(c => c === "IBOV" || c === "IFIX" || c === "S&P 500") && <p className="mt-2 text-xs text-[#70707d]">{en ? "Indexes follow the ETF that tracks them: IBOV by BOVA11, IFIX by XFIX11, S&P 500 by SPY." : "Os índices seguem o ETF que os replica: IBOV pelo BOVA11, IFIX pelo XFIX11 e S&P 500 pelo SPY."}</p>}
+    {data.length > 0 && n > 1 ? <>
+      <div className="mt-4 flex gap-2">
+        <div ref={box} className="relative min-w-0 flex-1 cursor-crosshair touch-pan-y select-none" style={{ height: H }}
+          onPointerDown={e => pick(e.clientX)} onPointerMove={e => { if (e.pointerType === "mouse" || e.buttons) pick(e.clientX); }} onPointerLeave={e => { if (e.pointerType === "mouse") setAt(null); }}
+          role="img" aria-label={`${data.map(d => d.label).join(", ")}: ${fmtDay(t0!)} – ${fmtDay(t1!)}`}>
+          <svg viewBox={`0 0 100 ${H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden="true">
+            {[0.25, 0.5, 0.75].map(f => <line key={f} x1="0" x2="100" y1={8 + f * (H - 16)} y2={8 + f * (H - 16)} stroke="#ededf0" strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
+            {shown.map(t => <line key={t.i} x1={x(t.i)} x2={x(t.i)} y1="0" y2={H} stroke="#f1f1f4" strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
+            {pct && <line x1="0" x2="100" y1={y(0)} y2={y(0)} stroke="#dcdce3" strokeWidth="1" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
+            {data.map((d, k) => <polyline key={d.label} points={d.values.map((v, i) => `${x(i).toFixed(3)},${y(v).toFixed(2)}`).join(" ")} fill="none" stroke={lineColor(k)} strokeWidth="1.75" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />)}
+            {at != null && <line x1={x(at)} x2={x(at)} y1="0" y2={H} stroke="#9a9aa6" strokeWidth="1" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
+            {at != null && main && <line x1="0" x2="100" y1={y(main.values[at])} y2={y(main.values[at])} stroke="#c4c4cc" strokeWidth="1" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
+          </svg>
+          {at != null && data.map((d, k) => Number.isFinite(d.values[at]) && <span key={d.label} aria-hidden="true" className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white" style={{ left: `${x(at)}%`, top: y(d.values[at]), background: lineColor(k) }} />)}
+          {at != null && main && <div role="status" className="pointer-events-none absolute z-10 -translate-x-1/2 rounded-xl bg-[#1e1e2a] px-3 py-2 text-xs text-white shadow-lg" style={{ left: `${Math.max(22, Math.min(78, x(at)))}%`, top: Math.min(H - 70, Math.max(0, y(main.values[at]) - 80)) }}>
+            <span className="block text-center font-medium tabular-nums">{fmtDay(main.times[at])}</span>
+            {data.map((d, k) => { const then = d.closes[at], now = d.closes[d.closes.length - 1], since = then ? (now / then - 1) * 100 : null; return <span key={d.label} className="mt-1 flex items-center gap-2 whitespace-nowrap tabular-nums">
+              <span className="rounded px-1.5 py-0.5 text-[11px] font-semibold" style={{ background: `${lineColor(k)}33`, color: pct ? COLORS[k % COLORS.length] : "#7ee2b0" }}>{d.label}</span>
+              {!pct || k === 0 ? <span>{money(then)}</span> : null}
+              <span className={since != null && since < 0 ? "text-[#ff8f8f]" : "text-[#7ee2b0]"} title={en ? "Change from this day to the last one" : "Variação deste dia até o último"}>{percent(since)}</span>
+            </span>; })}
+            <span className="mt-1 block text-center text-[10px] text-[#b9b9c6]">{en ? "change to the last day" : "variação até o último dia"}</span>
+          </div>}
+        </div>
+        <div aria-hidden="true" className="relative w-12 shrink-0 text-right text-[10px] tabular-nums text-[#9a9aa6]" style={{ height: H }}>
+          {[0, 0.5, 1].map(f => <span key={f} className="absolute right-0 -translate-y-1/2" style={{ top: 8 + f * (H - 16) }}>{axis(max - f * spanY)}</span>)}
+        </div>
+      </div>
+      <div aria-hidden="true" className="relative mr-14 mt-1 h-4 text-[10px] tabular-nums text-[#9a9aa6]">{shown.map(t => x(t.i) > 4 && x(t.i) < 96 && <span key={t.i} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${x(t.i)}%` }}>{t.label}</span>)}</div>
+      {full.length > 2 && <div ref={strip} className="relative mr-14 mt-3 h-12 touch-none select-none rounded-lg bg-[#f7f7f9]" onPointerMove={onStripMove} onPointerUp={() => { grab.current = null; }} onPointerCancel={() => { grab.current = null; }}>
+        <svg viewBox="0 0 100 48" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden="true">
+          <polyline points={fv.map((v, i) => `${(i / (fv.length - 1) * 100).toFixed(3)},${(44 - (v - fmin) / fspan * 40).toFixed(2)}`).join(" ")} fill="none" stroke="#9a9aa6" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+        </svg>
+        <div className="absolute inset-y-0 left-0 rounded-l-lg bg-white/70" style={{ width: `${z[0] * 100}%` }} />
+        <div className="absolute inset-y-0 right-0 rounded-r-lg bg-white/70" style={{ width: `${(1 - z[1]) * 100}%` }} />
+        <div className="absolute inset-y-0 cursor-grab border-y-2 border-[#5266eb]/40" style={{ left: `${z[0] * 100}%`, width: `${(z[1] - z[0]) * 100}%` }}
+          onPointerDown={e => { e.currentTarget.setPointerCapture?.(e.pointerId); grab.current = { edge: 2, start: stripAt(e.clientX), zoom: [z[0], z[1]] }; }} onPointerMove={onStripMove} onPointerUp={() => { grab.current = null; }} />
+        {([0, 1] as const).map(edge => <button key={edge} type="button" aria-label={edge ? (en ? "End of the window" : "Fim da janela") : (en ? "Start of the window" : "Início da janela")}
+          className="absolute top-1/2 h-8 w-4 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize rounded-full border border-[#c4c4cc] bg-white shadow focus-visible:outline-2 focus-visible:outline-[#5266eb]" style={{ left: `${z[edge] * 100}%` }}
+          onPointerDown={e => { e.stopPropagation(); e.currentTarget.setPointerCapture?.(e.pointerId); grab.current = { edge, start: stripAt(e.clientX), zoom: [z[0], z[1]] }; }} onPointerMove={onStripMove} onPointerUp={() => { grab.current = null; }}
+          onKeyDown={e => { const step = e.key === "ArrowLeft" ? -0.02 : e.key === "ArrowRight" ? 0.02 : 0; if (!step) return; e.preventDefault(); const nz: [number, number] = [z[0], z[1]]; nz[edge] = Math.min(1, Math.max(0, nz[edge] + step)); if (nz[1] - nz[0] >= 0.03) setZoom(nz); }} />)}
+      </div>}
+      {zoom && <button type="button" onClick={() => setZoom(null)} className="mt-2 rounded-full bg-[#e8ebfc] px-3 py-1 text-xs text-[#3b4bc8] hover:bg-[#dde2fa]">{en ? "Show the whole period" : "Ver o período todo"}</button>}
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        {([[en ? "Return in the period" : "Retorno no período", (d: typeof data[number]) => d.change], [en ? "Yearly return" : "Retorno anual", (d: typeof data[number]) => d.change != null && years >= 1 ? (Math.pow(1 + d.change / 100, 1 / years) - 1) * 100 : null]] as const).map(([title, value], j) => <div key={title} className="rounded-2xl bg-[#f7f7f9] p-4">
+          <p className={`text-2xl font-semibold tabular-nums ${(value(data[0]) ?? 0) < 0 ? "text-[#b83535]" : j ? "text-[#1e1e2a]" : "text-[#188a5a]"}`}>{percent(value(data[0]))}</p>
+          <p className="mt-1 text-xs text-[#70707d]">{years >= 1 ? (en ? `${years.toFixed(years < 2 ? 1 : 0)} years` : `${new Intl.NumberFormat(locale, { maximumFractionDigits: years < 2 ? 1 : 0 }).format(years)} ${years < 2 ? "ano" : "anos"}`) : `${fmtDay(t0!)} – ${fmtDay(t1!)}`}</p>
+          <p className="text-sm font-medium text-[#1e1e2a]">{title}</p>
+          <div className="mt-2 flex flex-wrap gap-1.5">{data.map((d, k) => <span key={d.label} className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold tabular-nums text-[#4a4a57]">{pct && dot(k)}{d.label}{k > 0 && <span className="font-normal">{percent(value(d))}</span>}</span>)}</div>
+        </div>)}
+      </div>
+    </> : <p className="mt-4 flex items-center justify-center rounded-xl bg-[#f7f7f9] text-sm text-[#70707d]" style={{ height: H }}>{failed ? (en ? "Could not load the chart." : "Não foi possível carregar o gráfico.") : (en ? "Loading…" : "Carregando…")}</p>}
   </div>;
 }
 
@@ -203,6 +259,7 @@ function formatMetric(id: Metric, v: number | null | undefined, en: boolean, cur
 
 function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbol: string; id: Metric; name: string; authorized: Authorized; en: boolean; currency: string }) {
   const [points, setPoints] = useState<{ time: string; value: number }[] | null>(null), [failed, setFailed] = useState(false);
+  const [kind, setKind] = useState<"line" | "bar">("line");
   const auth = useRef(authorized);
   useEffect(() => { auth.current = authorized; }, [authorized]);
   useEffect(() => {
@@ -216,24 +273,58 @@ function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbo
     return () => { live = false; window.clearTimeout(timer); };
   }, [symbol, id]);
   const show = (v: number | null) => formatMetric(id, v, en, currency);
-  const values = (points ?? []).map(p => p.value), min = Math.min(...values), max = Math.max(...values), mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null, span = max - min || 1;
-  const y = (v: number) => (38 - (v - min) / span * 36).toFixed(2);
-  const date = (t: string) => t.slice(5, 7) === "12" ? t.slice(0, 4) : `${t.slice(5, 7)}/${t.slice(0, 4)}`;
+  const values = (points ?? []).map(p => p.value), min = Math.min(...values), max = Math.max(...values), mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+  const seg = "inline-flex h-7 items-center rounded-md px-2.5 text-xs transition focus-visible:outline-2 focus-visible:outline-[#5266eb]";
   return <div>
-    <p className="text-sm text-[#70707d]">{en ? "Yearly history, last 10 years" : "Série histórica anual, últimos 10 anos"}</p>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <p className="text-sm text-[#70707d]">{en ? "Yearly history, last 10 years" : "Série histórica anual, últimos 10 anos"}</p>
+      <div role="group" aria-label={en ? "Chart type" : "Tipo de gráfico"} className="inline-flex rounded-lg bg-[#f4f4f7] p-0.5">
+        {(["line", "bar"] as const).map(k => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`${seg} ${kind === k ? "bg-white text-[#1e1e2a] shadow-sm" : "text-[#70707d]"}`}>{k === "line" ? (en ? "Line" : "Linha") : (en ? "Columns" : "Colunas")}</button>)}
+      </div>
+    </div>
     {failed ? <p className="mt-2 text-sm text-[#70707d]">{en ? "Could not load the history." : "Não foi possível carregar a série histórica."}</p>
       : !points ? <p className="mt-2 text-sm text-[#70707d]">{en ? "Loading…" : "Carregando…"}</p>
         : values.length < 2 ? <p className="mt-2 text-sm text-[#70707d]">{["dividendYield", "payout", "dps", "totalYield", "dividendYield5y"].includes(id) ? (en ? "This indicator shows today's value only for now." : "Por enquanto este indicador mostra só o valor de hoje.") : (en ? "Not enough history yet." : "Ainda não há histórico suficiente.")}</p>
           : <>
-            <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="mt-3 h-36 w-full" role="img" aria-label={`${name} ${en ? "history" : "série histórica"}`}>
-              {mean != null && <line x1="0" x2="100" y1={y(mean)} y2={y(mean)} stroke="#b9bfe9" strokeWidth="1" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
-              <polyline points={values.map((v, i) => `${(i / (values.length - 1) * 100).toFixed(2)},${y(v)}`).join(" ")} fill="none" stroke="#5266eb" strokeWidth="1.75" vectorEffect="non-scaling-stroke" />
-            </svg>
-            <p aria-hidden="true" className="mt-1 flex justify-between text-xs tabular-nums text-[#70707d]">{(points.length <= 6 ? points.map((_, i) => i) : [0, 0.25, 0.5, 0.75, 1].map(f => Math.round(f * (points.length - 1)))).filter((v, i, a) => a.indexOf(v) === i).map(i => <span key={i}>{date(points[i].time)}</span>)}</p>
+            <HistoryChart key={kind} en={en} mean={mean} label={`${name} ${en ? "history" : "série histórica"}`}
+              series={[{ points, color: "#5266eb", name, format: show, kind }]} />
             <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">{([[en ? "Current" : "Atual", values[values.length - 1]], [en ? "Minimum" : "Mínimo", min], [en ? "Average" : "Média", mean], [en ? "Maximum" : "Máximo", max]] as [string, number | null][]).map(([label, v]) => <div key={label}><dt className="text-xs text-[#70707d]">{label}</dt><dd className="tabular-nums">{show(v)}</dd></div>)}</dl>
-            <p className="mt-3 text-xs text-[#70707d]">{en ? "Each point uses that fiscal year's results and the closing price at its end. The dashed line is the average." : "Cada ponto usa os resultados do ano fiscal e o preço de fechamento no fim dele. A linha tracejada é a média."}</p>
+            <p className="mt-3 text-xs text-[#70707d]">{en ? "Each point uses that fiscal year's results and the closing price at its end. Touch or hover the chart to see each year." : "Cada ponto usa os resultados do ano fiscal e o preço de fechamento no fim dele. Toque ou passe o dedo no gráfico para ver cada ano."}{kind === "line" ? (en ? " The dashed line is the average." : " A linha tracejada é a média.") : ""}</p>
           </>}
   </div>;
+}
+
+// Earnings per share and the year-end price as two lines, each on its own scale, so you can see whether the
+// price followed the earnings. Both come on the same share basis as the P/E history.
+function EpsPriceChart({ symbol, authorized, en, currency }: { symbol: string; authorized: Authorized; en: boolean; currency: string }) {
+  const [points, setPoints] = useState<{ time: string; eps: number | null; price: number | null }[] | null>(null), [failed, setFailed] = useState(false);
+  const auth = useRef(authorized);
+  useEffect(() => { auth.current = authorized; }, [authorized]);
+  useEffect(() => {
+    let live = true, tries = 0, timer = 0;
+    const ask = () => auth.current(`/api/assets/${encodeURIComponent(symbol)}/eps-price`)
+      .then(r => { if (!r.ok) throw new Error("eps"); return r.json(); })
+      .then(b => { if (!live) return; if (b.pending && ++tries <= 100) { timer = window.setTimeout(ask, 6000); return; } setPoints(Array.isArray(b.points) ? b.points : []); })
+      .catch(() => { if (live) setFailed(true); });
+    ask();
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [symbol]);
+  const locale = en ? "en-US" : "pt-BR";
+  const money = (v: number | null) => v == null || !Number.isFinite(v) ? "—" : new Intl.NumberFormat(locale, { style: "currency", currency: currency || "BRL", maximumFractionDigits: 2, minimumFractionDigits: 2 }).format(v);
+  const eps = en ? "EPS" : "LPA", price = en ? "Price" : "Cotação";
+  return failed ? <p className="text-sm text-[#70707d]">{en ? "Could not load the chart." : "Não foi possível carregar o gráfico."}</p>
+    : !points ? <p className="flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>
+      : points.length < 2 ? <p className="text-sm text-[#70707d]">{en ? "Not enough history yet." : "Ainda não há histórico suficiente."}</p>
+        : <div>
+          <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#4a4a57]">
+            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3.5 rounded bg-[#5266eb]" />{en ? "EPS" : "LPA"}</span>
+            <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3.5 rounded bg-[#e0457b]" />{en ? "Price at year end" : "Cotação no fim do ano"}</span>
+          </p>
+          <HistoryChart en={en} label={en ? "Earnings per share and price, yearly" : "LPA e cotação, por ano"} series={[
+            { points: points.map(p => ({ time: p.time, value: p.eps })), color: "#5266eb", name: eps, format: money, kind: "line" },
+            { points: points.map(p => ({ time: p.time, value: p.price })), color: "#e0457b", name: price, format: money, kind: "line" },
+          ]} />
+        </div>;
 }
 
 function MultipleSheet({ name, help, en, onClose, children }: { name: string; help: string; en: boolean; onClose: () => void; children: React.ReactNode }) {
@@ -346,7 +437,7 @@ function UserRating({ symbol, authorized, en }: { symbol: string; authorized: Au
       .finally(() => setBusy(false));
   };
   const locale = en ? "en-US" : "pt-BR", shown = hover || state?.mine || 0;
-  return <div className="rounded-xl border border-[#e6e6eb] bg-white px-3 py-1.5 text-center">
+  return <div className="px-3 py-1 text-center">
     {state && state.count > 0 && state.average != null
       ? <><Stars value={state.average} en={en} size={16} /><span className="mt-0.5 block text-[11px] text-[#70707d]">{en ? "Users' rating" : "Nota dos usuários"} · {state.count.toLocaleString(locale)} {state.count === 1 ? (en ? "vote" : "voto") : (en ? "votes" : "votos")}</span></>
       : <span className="block text-[11px] text-[#70707d]">{state ? (en ? "No user has rated it yet" : "Nenhum usuário avaliou ainda") : loadFailed ? (en ? "Could not load the ratings right now." : "Não foi possível carregar as notas agora.") : (en ? "Loading ratings…" : "Carregando notas…")}</span>}
@@ -391,11 +482,9 @@ export function displayName(name: string | null | undefined) {
 }
 
 // What the company does, the facts an investor looks up first, what users rate it and whether it is a favorite.
-function About({ symbol, profile, en, marketCap, currency, rating, favorite }: { symbol: string; profile: Profile | null | undefined; en: boolean; marketCap: number | null | undefined; currency: string; rating: ReactNode; favorite: ReactNode }) {
-  const [more, setMore] = useState(false);
-  if (profile === undefined) return <p className="flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>;
-  const locale = en ? "en-US" : "pt-BR", year = new Date().getFullYear(), name = displayName(profile?.name) || symbol;
-  const kinds = [profile?.sector, profile?.industry && profile.industry !== profile.sector ? profile.industry : null].filter(Boolean) as string[];
+// Market value, founding, country and the rest, each in its own card under the About card.
+function aboutFacts(profile: Profile | null | undefined, en: boolean, marketCap: number | null | undefined, currency: string) {
+  const locale = en ? "en-US" : "pt-BR", year = new Date().getFullYear();
   const facts: [typeof Landmark, string, string, string | null][] = [];
   if (marketCap != null && Number.isFinite(marketCap)) facts.push([DollarSign, new Intl.NumberFormat(locale, { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }).format(marketCap), en ? "Market value" : "Valor de mercado", new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date())]);
   if (profile?.segment) facts.push([Landmark, profile.segment, en ? "Listing" : "Segmento de listagem", null]);
@@ -404,6 +493,25 @@ function About({ symbol, profile, en, marketCap, currency, rating, favorite }: {
   if (profile?.registrar) facts.push([ScrollText, profile.registrar, en ? "Share registrar" : "Escriturador", null]);
   if (profile?.employees) facts.push([Users, new Intl.NumberFormat(locale).format(profile.employees), en ? "Employees" : "Funcionários", null]);
   if (profile?.ceo) facts.push([UserRound, profile.ceo, "CEO", null]);
+  if (profile?.country) facts.splice(Math.min(3, facts.length), 0, [Globe2, profile.country, en ? "Country" : "País", null]);
+  return facts;
+}
+
+function AboutFacts({ profile, en, marketCap, currency }: { profile: Profile | null | undefined; en: boolean; marketCap: number | null | undefined; currency: string }) {
+  const facts = profile === undefined ? [] : aboutFacts(profile, en, marketCap, currency);
+  if (!facts.length) return null;
+  return <ul aria-label={en ? "Company facts" : "Dados da empresa"} className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{facts.map(([Icon, value, label, sub]) => <li key={label} className="min-w-0 rounded-2xl border border-[#ededf0] bg-white p-4 shadow-[0_1px_2px_rgba(20,20,40,0.04)]">
+    <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-lg bg-[#f3f4fe] text-[#5266eb]"><Icon size={16} /></span>
+    <span className="mt-2 block text-base font-medium leading-6 [overflow-wrap:anywhere] sm:text-lg">{value}</span>
+    <span className="block text-xs leading-5 text-[#70707d]">{label}{sub ? ` · ${sub}` : ""}</span>
+  </li>)}</ul>;
+}
+
+function About({ symbol, profile, en, rating, favorite }: { symbol: string; profile: Profile | null | undefined; en: boolean; rating: ReactNode; favorite: ReactNode }) {
+  const [more, setMore] = useState(false);
+  if (profile === undefined) return <p className="flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>;
+  const name = displayName(profile?.name) || symbol;
+  const kinds = [profile?.sector, profile?.industry && profile.industry !== profile.sector ? profile.industry : null].filter(Boolean) as string[];
   const filings = /^[A-Z]{4}\d{1,2}$/.test(symbol) ? null : `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(symbol)}&type=10-K`;
   const link = "inline-flex items-center gap-1 text-sm font-medium text-[#5266eb] hover:underline focus-visible:outline-2 focus-visible:outline-[#5266eb]";
   const paragraphs = (profile?.about || "").split(/\n+/).filter(Boolean), long = (profile?.about || "").length > 420;
@@ -423,11 +531,7 @@ function About({ symbol, profile, en, marketCap, currency, rating, favorite }: {
       {long && <button type="button" onClick={() => setMore(m => !m)} aria-expanded={more} className="mt-2 text-sm text-[#5266eb] hover:underline focus-visible:outline-2 focus-visible:outline-[#5266eb]">{more ? (en ? "Show less" : "Ver menos") : (en ? "Read more" : "Ver tudo")}</button>}
       {profile?.source && <p className="mt-2 text-xs text-[#70707d]">{en ? "Source" : "Fonte"}: {profile.source.url?.startsWith("https://") ? <a href={profile.source.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#5266eb] hover:underline">{profile.source.name}<ExternalLink size={11} aria-hidden="true" /></a> : profile.source.name}</p>}
     </div> : <p className="mt-5 text-center text-sm text-[#70707d]">{en ? "No description of this company is available right now." : "Ainda não há uma descrição desta empresa disponível."}</p>}
-    {facts.length > 0 && <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">{facts.map(([Icon, value, label, sub]) => <div key={label} className="min-w-0 rounded-xl border border-[#ededf0] p-3 sm:p-4">
-      <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-lg bg-[#f3f4fe] text-[#5266eb]"><Icon size={16} /></span>
-      <span className="mt-2 block text-base font-medium leading-6 [overflow-wrap:anywhere] sm:text-lg">{value}</span>
-      <span className="block text-xs leading-5 text-[#70707d]">{label}{sub ? ` · ${sub}` : ""}</span>
-    </div>)}</div>}
+    {profile?.aboutPending && <p className="mt-2 flex items-center justify-center gap-2 text-xs text-[#70707d]"><Loader2 size={13} className="animate-spin" aria-hidden="true" />{en ? "Writing a fuller description of the business and its segments…" : "Escrevendo uma descrição mais completa do negócio e dos segmentos…"}</p>}
   </div>;
 }
 
@@ -449,7 +553,7 @@ function FavoriteButton({ symbol, name, authorized, en }: { symbol: string; name
   };
   return <span className="inline-flex flex-col items-center">
     <button type="button" onClick={toggle} disabled={busy || on === null} aria-pressed={!!on}
-      className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-medium transition disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5266eb] ${on ? "border-[#f2b441] bg-[#fff7e6] text-[#7a5200]" : "border-[#e6e6eb] bg-white text-[#1e1e2a] hover:bg-[#f7f7f9]"}`}>
+      className={`inline-flex h-10 items-center gap-2 rounded-xl px-3 text-sm font-medium transition disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5266eb] ${on ? "text-[#7a5200] hover:bg-[#fff7e6]" : "text-[#1e1e2a] hover:bg-[#f4f4f7]"}`}>
       <Heart size={16} aria-hidden="true" className={on ? "text-[#e0457b]" : "text-[#70707d]"} fill={on ? "#e0457b" : "none"} />{on ? (en ? "Favorite" : "Favorita") : (en ? "Add to favorites" : "Favoritar")}
     </button>
     {error && <span role="alert" className="mt-1 text-[11px] text-[#a12b2b]">{error}</span>}
@@ -470,7 +574,7 @@ const COLUMNS: [keyof StatementRow, string, string, "m" | "pct" | "x", keyof typ
 ];
 
 function StatementsTable({ symbol, authorized, en }: { symbol: string; authorized: Authorized; en: boolean }) {
-  const [period, setPeriod] = useState<"annual" | "quarterly">("annual"), [leases, setLeases] = useState(false);
+  const [period, setPeriod] = useState<"annual" | "quarterly">("annual"), [leases, setLeases] = useState(false), [lessSbc, setLessSbc] = useState(false);
   const [got, setGot] = useState<{ key: string; rows: StatementRow[]; currency: string; pending: boolean; failed?: boolean; stalled?: boolean; partial?: boolean } | null>(null);
   const key = `${symbol}:${period}`;
   useEffect(() => {
@@ -487,6 +591,14 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
   }, [authorized, symbol, period, key]);
   const data = got?.key === key ? got : null, locale = en ? "en-US" : "pt-BR";
   const columns = COLUMNS.filter(([id]) => id !== "debtWithLeases" || leases);
+  // Stock-based compensation is paid in shares, not cash: taking it out of the cash flows shows what owners keep after dilution.
+  const hasSbc = !!data?.rows.some(r => r.sbc != null), adjust = lessSbc && hasSbc;
+  const value = (row: StatementRow, id: keyof StatementRow) => {
+    const v = row[id] as number | null | undefined;
+    // A period without the compensation line shows a dash, never the flow as if it had none.
+    return adjust && (id === "operatingCash" || id === "freeCash") ? (v != null && row.sbc != null ? v - row.sbc : null) : v;
+  };
+  const heading = (id: keyof StatementRow, name: string) => adjust && (id === "operatingCash" || id === "freeCash") ? `${name} ${en ? "ex-SBC" : "aj. SBC"}` : name;
   // Months show the fiscal year's end, as companies like Microsoft close theirs in June.
   const label = (row: StatementRow) => row.ttm ? `${row.end.slice(5, 7)}/${row.end.slice(2, 4)} ${en ? "LTM" : "12m"}` : period === "annual" ? `${row.end.slice(5, 7)}/${row.end.slice(0, 4)}` : `${row.end.slice(5, 7)}/${row.end.slice(2, 4)}`;
   const cell = (v: number | null | undefined, kind: "m" | "pct" | "x") => v == null || !Number.isFinite(v) ? "—"
@@ -502,6 +614,7 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
         {(["annual", "quarterly"] as const).map(p => <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)} className={`${seg} ${period === p ? "bg-white text-[#1e1e2a] shadow-sm" : "text-[#70707d]"}`}>{p === "annual" ? (en ? "Annual" : "Anual") : (en ? "Quarterly" : "Trimestral")}</button>)}
       </div>
       <label className="inline-flex min-h-9 items-center gap-2 text-sm text-[#4a4a57]"><input type="checkbox" checked={leases} onChange={e => setLeases(e.target.checked)} className="h-4 w-4 accent-[#5266eb]" />{en ? "Show debt with leases" : "Mostrar dívida com leasing"}</label>
+      {hasSbc && <label className="inline-flex min-h-9 items-center gap-2 text-sm text-[#4a4a57]"><input type="checkbox" checked={lessSbc} onChange={e => setLessSbc(e.target.checked)} className="h-4 w-4 accent-[#5266eb]" />{en ? "Cash flows less stock-based compensation" : "Fluxos de caixa ajustados pela remuneração em ações"}</label>}
     </div>
     {!data || (data.pending && data.rows.length === 0) ? <p className="mt-4 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{data?.pending ? (en ? "Reading the statements filed with CVM. The table fills in on its own." : "Lendo os balanços entregues à CVM. A tabela aparece sozinha.") : (en ? "Loading…" : "Carregando…")}</p>
       : data.rows.length === 0 ? <p className="mt-4 text-sm text-[#70707d]">{data.stalled ? (en ? "Reading CVM's statements is taking longer than usual. Open the page again in a few minutes." : "A leitura dos balanços na CVM está demorando mais que o normal. Abra a página de novo em alguns minutos.") : data.failed ? (en ? "Could not load the results table right now." : "Não foi possível carregar a tabela agora.") : (en ? "No statements available for this company yet." : "Ainda não há demonstrativos disponíveis desta empresa.")}</p>
@@ -510,15 +623,15 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
           <table className="w-full border-separate border-spacing-0 text-right text-sm tabular-nums">
             <thead><tr>
               <th scope="col" className="sticky left-0 z-10 border-b border-r border-[#ededf0] bg-white px-3 py-2 text-left text-xs font-medium text-[#70707d]">{period === "annual" ? (en ? "Year" : "Ano") : (en ? "Quarter" : "Trimestre")}</th>
-              {columns.map(([id, pt, enName, , group]) => <th key={id} scope="col" className={`whitespace-nowrap border-b border-[#ededf0] px-3 py-2 text-xs font-semibold ${GROUP_COLOR[group]}`}>{en ? enName : pt}</th>)}
+              {columns.map(([id, pt, enName, , group]) => <th key={id} scope="col" className={`whitespace-nowrap border-b border-[#ededf0] px-3 py-2 text-xs font-semibold ${GROUP_COLOR[group]}`}>{heading(id, en ? enName : pt)}</th>)}
             </tr></thead>
             <tbody>{data.rows.map(row => <tr key={`${row.end}-${row.ttm ? "ttm" : ""}`} className="group">
               <th scope="row" className="sticky left-0 z-10 whitespace-nowrap border-b border-r border-[#f4f4f7] border-r-[#ededf0] bg-white px-3 py-2 text-left font-medium group-hover:bg-[#fafafb]">{label(row)}</th>
-              {columns.map(([id, , , kind]) => { const v = row[id] as number | null | undefined; return <td key={id} className={`whitespace-nowrap border-b border-[#f4f4f7] px-3 py-2 group-hover:bg-[#fafafb] ${tone(v, kind)}`}>{cell(v, kind)}</td>; })}
+              {columns.map(([id, , , kind]) => { const v = value(row, id); return <td key={id} className={`whitespace-nowrap border-b border-[#f4f4f7] px-3 py-2 group-hover:bg-[#fafafb] ${tone(v, kind)}`}>{cell(v, kind)}</td>; })}
             </tr>)}</tbody>
           </table>
         </div>
-        <p className="mt-3 text-xs text-[#70707d]">{en ? `In millions of ${data.currency}. Debt excludes leases unless you show the column with them.` : `Em milhões de ${data.currency === "BRL" ? "reais" : "dólares"}. A dívida não inclui leasing, a não ser na coluna com leasing.`}{data.partial ? (en ? " Some periods could not be read from CVM yet; open the page again later to fill them in." : " Alguns períodos ainda não foram lidos na CVM; abra a página mais tarde para completá-los.") : ""}</p>
+        <p className="mt-3 text-xs text-[#70707d]">{en ? `In millions of ${data.currency}. Debt excludes leases unless you show the column with them.` : `Em milhões de ${data.currency === "BRL" ? "reais" : "dólares"}. A dívida não inclui leasing, a não ser na coluna com leasing.`}{adjust ? (en ? " Operating and free cash flow are shown less stock-based compensation, which is paid in shares." : " FCO e FCL aparecem descontada a remuneração em ações, que é paga em ações e dilui os acionistas.") : ""}{data.partial ? (en ? " Some periods could not be read from CVM yet; open the page again later to fill them in." : " Alguns períodos ainda não foram lidos na CVM; abra a página mais tarde para completá-los.") : ""}</p>
       </>}
   </div>;
 }
@@ -556,11 +669,14 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
 
   const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
   useEffect(() => {
-    let live = true;
+    let live = true, tries = 0, timer = 0;
     setProfile(undefined);
-    authorized(`/api/assets/${encodeURIComponent(symbol)}/profile?lang=${en ? "en" : "pt"}`)
-      .then(r => r.ok ? r.json() : null).then(body => { if (live) setProfile(body); }).catch(() => { if (live) setProfile(null); });
-    return () => { live = false; };
+    // The fuller summary of the business is written on a first visit: show what there is and ask again until it is in.
+    const ask = () => authorized(`/api/assets/${encodeURIComponent(symbol)}/profile?lang=${en ? "en" : "pt"}`)
+      .then(r => r.ok ? r.json() : null).then(body => { if (!live) return; setProfile(body); if (body?.aboutPending && ++tries <= 12) timer = window.setTimeout(ask, 10000); })
+      .catch(() => { if (live && !tries) setProfile(null); });
+    ask();
+    return () => { live = false; window.clearTimeout(timer); };
   }, [authorized, symbol, en]);
 
   // The multiples of some B3 companies come from CVM filings read in the background: ask again until they are in.
@@ -691,15 +807,17 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
       {!asset && !error && <p className="mt-10 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>}
 
       {asset && <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6">
-        <div id="sec-about" className="scroll-mt-24"><Card title={en ? "About" : "Sobre"}><About symbol={symbol} profile={profile} en={en} marketCap={asset.multiples.marketCap} currency={asset.quote.currency} rating={<UserRating key={symbol} symbol={symbol} authorized={authorized} en={en} />} favorite={<FavoriteButton key={symbol} symbol={symbol} name={displayName(profile?.name) || symbol} authorized={authorized} en={en} />} /></Card></div>
+        <div id="sec-about" className="grid scroll-mt-24 gap-3"><Card title={en ? "About" : "Sobre"}><About symbol={symbol} profile={profile} en={en} rating={<UserRating key={symbol} symbol={symbol} authorized={authorized} en={en} />} favorite={<FavoriteButton key={symbol} symbol={symbol} name={displayName(profile?.name) || symbol} authorized={authorized} en={en} />} /></Card>
+          <AboutFacts profile={profile} en={en} marketCap={asset.multiples.marketCap} currency={asset.quote.currency} /></div>
 
         <div id="sec-quote" className="scroll-mt-24"><Card title={en ? "Quote" : "Cotação"}>
           <p className="flex flex-wrap items-baseline gap-x-3 text-[34px] leading-tight"><Money value={asset.quote.price} currency={asset.quote.currency} /><Pill value={view && view.change != null ? view.change : asset.quote.changePercent} /></p>
-          <p className="mt-2 text-xs text-[#70707d]">{asset.quote.price == null ? (en ? "No quote available right now." : "Sem cotação disponível agora.") : view?.zoomed ? `${fmtWindow(view.from)} – ${fmtWindow(view.to)}` : RANGE_NAMES(en)[view ? view.range : "1y"]}{asset.quote.source ? ` · ${asset.quote.source}` : ""}</p>
+          <p className="mt-2 text-xs text-[#70707d]">{asset.quote.price == null ? (en ? "No quote available right now." : "Sem cotação disponível agora.") : view?.zoomed ? `${fmtWindow(view.from)} – ${fmtWindow(view.to)}` : RANGE_NAMES(en)[view ? view.range : "5y"]}</p>
           <PriceChart symbol={symbol} authorized={authorized} en={en} fallback={asset.quote.points} onWindow={setView} />
         </Card></div>
 
-        <div id="sec-multiples" className="scroll-mt-24"><Card title={en ? "Multiples" : "Múltiplos"}><MultiplesCard asset={asset} symbol={symbol} authorized={authorized} en={en} /></Card></div>
+        <div id="sec-multiples" className="grid scroll-mt-24 gap-6"><Card title={en ? "Multiples" : "Múltiplos"}><MultiplesCard asset={asset} symbol={symbol} authorized={authorized} en={en} /></Card>
+          <Card title={en ? "EPS and price" : "LPA e cotação"}><EpsPriceChart symbol={symbol} authorized={authorized} en={en} currency={asset.quote.currency} /></Card></div>
 
         <div id="sec-table" className="scroll-mt-24"><Card title={en ? "Statements" : "Demonstrativos"}><StatementsTable symbol={symbol} authorized={authorized} en={en} /></Card></div>
 

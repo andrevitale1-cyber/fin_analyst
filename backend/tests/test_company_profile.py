@@ -67,6 +67,8 @@ def test_profile_falls_back_to_b3_activity_and_caches(monkeypatch):
                 'sector': 'financeiro', 'industry': 'Bancos', 'website': 'www.pine.com'}
     monkeypatch.setattr(company_profile, '_detail', detail)
     monkeypatch.setattr(company_profile, 'wikipedia', lambda names, lang: (None, None, None))
+    import company_business
+    monkeypatch.setattr(company_business, 'description', lambda symbol, lang, name, on_ready=None, known=True: (None, False))
     found = company_profile.profile('PINE4', 'pt')
     assert found['about'] == 'Banco múltiplo.' and found['source'] == {'name': 'B3', 'url': None}
     assert found['sector'] == 'Financeiro' and found['website'] == 'https://www.pine.com'
@@ -150,3 +152,38 @@ def test_wikidata_prefers_current_claims(monkeypatch):
     labels = {'entities': {'Q99': {'labels': {'pt': {'value': 'Ana Silva'}}}, 'Q98': {'labels': {'pt': {'value': 'Ex Chefe'}}}}}
     monkeypatch.setattr(company_profile.requests, 'get', lambda url, **k: Reply(entity if 'EntityData' in url else labels))
     assert company_profile.wikidata('Q1', 'pt') == {'employees': 50000, 'ceo': 'Ana Silva'}
+
+
+def test_the_ai_summary_replaces_wikipedia_once_written(monkeypatch):
+    import company_business
+    monkeypatch.setattr(company_profile, '_profiles', {})
+    monkeypatch.setattr(company_profile, 'sector_of', lambda symbol: {'name': 'Microsoft', 'sector': 'tecnologia'})
+    monkeypatch.setattr(company_profile, 'wikipedia', lambda names, lang: ('Texto da Wikipedia.', 'https://pt.wikipedia.org/wiki/Microsoft', None))
+    state = {'written': None, 'writing': True}
+    monkeypatch.setattr(company_business, 'description', lambda symbol, lang, name, on_ready=None, known=True: (state['written'], state['writing']))
+    first = company_profile.profile('MSFT', 'pt')
+    assert first['about'] == 'Texto da Wikipedia.' and first['aboutPending'] is True
+    state.update(written={'text': 'A Microsoft desenvolve software.', 'source': {'name': 'SEC', 'url': None}}, writing=False)
+    company_profile.forget('MSFT')
+    second = company_profile.profile('MSFT', 'pt')
+    assert second['about'] == 'A Microsoft desenvolve software.' and second['aboutPending'] is False
+
+
+def test_a_failed_b3_detail_is_not_a_fund_and_is_kept_briefly(monkeypatch):
+    import release_pipeline
+    monkeypatch.setattr(release_pipeline, 'issuer_identity', lambda symbol: {'cvm': '1', 'name': 'TAESA'})
+    def down(*a, **k):
+        raise company_profile.requests.ConnectionError('b3 down')
+    monkeypatch.setattr(company_profile.requests, 'get', down)
+    detail = company_profile._detail('TAEE11')
+    assert detail['name'] == 'TAESA' and detail['sector'] is None and detail['partial']
+
+
+def test_bdrs_get_no_brazilian_country(monkeypatch):
+    import company_business
+    monkeypatch.setattr(company_profile, '_profiles', {})
+    monkeypatch.setattr(company_profile, 'sector_of', lambda symbol: {'name': 'X', 'sector': 'bdrs'})
+    monkeypatch.setattr(company_profile, 'wikipedia', lambda names, lang: (None, None, None))
+    monkeypatch.setattr(company_business, 'description', lambda symbol, lang, name, on_ready=None, known=True: (None, False))
+    assert company_profile.profile('AAPL34', 'pt')['country'] is None
+    assert company_profile.profile('WEGE3', 'pt')['country'] == 'Brasil'

@@ -74,6 +74,13 @@ def issuer_identity(symbol):
                 result['fiscal_year_end'] = info.get('fiscalYearEnd')
     except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
         logger.info('release_identity issuer=%s outcome=catalog_unavailable', symbol)
+    if not result.get('name') and re.fullmatch(r'[A-Z]{4}\d{1,2}', symbol):
+        # B3's service fails at times; CVM's reference form names the company behind each trading code too.
+        import cvm_registry
+        found = cvm_registry.identity(symbol)
+        if found and found.get('cnpj'):
+            result.update(market='B3', name=found.get('name') or symbol, cvm=found.get('cvm'), cnpj=found['cnpj'])
+            logger.info('release_identity issuer=%s outcome=cvm_registry', symbol)
     if len(_issuers) > 4096:
         _issuers.clear()
     _issuers[symbol] = (time.monotonic() + (86400 if result.get('name') else 60), result)

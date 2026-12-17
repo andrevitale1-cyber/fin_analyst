@@ -17,7 +17,7 @@ logger = logging.getLogger('uvicorn.error')
 _lock = threading.Lock()
 _work = threading.Semaphore(1)  # one issuer at a time: each read walks several large CSVs
 _cache, _running, _partial = {}, set(), set()
-READY_SECONDS, MISS_SECONDS = 12 * 3600, 1800
+READY_SECONDS, MISS_SECONDS, UNKNOWN_SECONDS = 12 * 3600, 1800, 120
 
 
 def _plain(text):
@@ -357,12 +357,13 @@ def years(cvm_code, cnpj, today=None):
 
 def _load(key):
     symbol, kind = key
-    rows, complete = [], False
+    rows, complete, known = [], False, True
     try:
         with _work:
             import release_pipeline
             identity = release_pipeline.issuer_identity(symbol)
-            if identity.get('cvm') or identity.get('cnpj'):
+            known = bool(identity.get('cvm') or identity.get('cnpj'))
+            if known:
                 rows, complete = (years if kind == 'annual' else quarters)(identity.get('cvm'), identity.get('cnpj'))
         logger.info('cvm_fundamentals issuer=%s kind=%s outcome=%s periods=%s', symbol, kind, 'found' if rows else 'not_found', len(rows))
     except Exception:  # a background read must never take the page down
@@ -372,7 +373,8 @@ def _load(key):
             if len(_cache) > 500:
                 _cache.clear()
             # A read that missed an archive is kept briefly, so the next visit tries the archives again.
-            _cache[key] = (time.monotonic() + (READY_SECONDS if rows and complete else MISS_SECONDS), rows)
+            # When the company itself couldn't be identified, the next visit tries again within a couple of minutes.
+            _cache[key] = (time.monotonic() + (READY_SECONDS if rows and complete else MISS_SECONDS if known else UNKNOWN_SECONDS), rows)
             (_partial.add if rows and not complete else _partial.discard)(key)
             _running.discard(key)
 

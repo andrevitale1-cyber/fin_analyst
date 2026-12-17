@@ -48,3 +48,17 @@ def test_debt_counts_short_term_borrowings_and_total_long_term_debt():
 def test_microsofts_depreciation_line_gives_ebitda():
     facts = {'DepreciationAmortizationAndOther': {'units': {'USD': [entry('2025-07-01', '2026-06-30', 34000, '10-K')]}}}
     assert sec_statements._series(facts, sec_statements.FLOW_TAGS['da'], False) == {('2025-07-01', '2026-06-30'): 34000.0}
+
+
+def test_depreciation_and_amortization_notes_give_ebitda_when_the_cash_flow_line_is_custom(monkeypatch):
+    # Microsoft files its cash flow D&A under its own tag; the notes carry depreciation and intangibles amortization.
+    facts = {'Revenues': {'units': {'USD': [entry('2025-07-01', '2026-06-30', 300, '10-K')]}},
+             'OperatingIncomeLoss': {'units': {'USD': [entry('2025-07-01', '2026-06-30', 150, '10-K')]}},
+             'Depreciation': {'units': {'USD': [entry('2025-07-01', '2026-06-30', 34, '10-K')]}},
+             'AmortizationOfIntangibleAssets': {'units': {'USD': [entry('2025-07-01', '2026-06-30', 5, '10-K')]}},
+             'ShareBasedCompensation': {'units': {'USD': [entry('2025-07-01', '2026-06-30', 12, '10-K')]}}}
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts, 'dei': {}})
+    monkeypatch.setattr(sec_statements.company_financials, '_ticker_index', lambda: {'MSFT': 1})
+    row = sec_statements.rows('MSFT', 'annual')[0]
+    assert row['da'] == 39 and row['ebitda'] == 189 and row['sbc'] == 12
+    assert 'depreciation' not in row and 'amortization' not in row
