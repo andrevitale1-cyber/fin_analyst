@@ -541,7 +541,8 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
   const hasSbc = !!data?.rows.some(r => r.sbc != null), adjust = lessSbc && hasSbc;
   const value = (row: StatementRow, id: keyof StatementRow) => {
     const v = row[id] as number | null | undefined;
-    return adjust && (id === "operatingCash" || id === "freeCash") && v != null ? v - (row.sbc ?? 0) : v;
+    // A period without the compensation line shows a dash, never the flow as if it had none.
+    return adjust && (id === "operatingCash" || id === "freeCash") ? (v != null && row.sbc != null ? v - row.sbc : null) : v;
   };
   const heading = (id: keyof StatementRow, name: string) => adjust && (id === "operatingCash" || id === "freeCash") ? `${name} ${en ? "ex-SBC" : "aj. SBC"}` : name;
   // Months show the fiscal year's end, as companies like Microsoft close theirs in June.

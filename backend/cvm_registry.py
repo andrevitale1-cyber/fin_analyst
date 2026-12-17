@@ -78,11 +78,13 @@ def parse(zipped, year):
     for row in _rows(zipped, f'fca_cia_aberta_valor_mobiliario_{year}.csv'):
         code = _field(row, 'Codigo_Negociacao').upper()
         cnpj = _field(row, 'CNPJ_Companhia')
-        if not code or not cnpj or _field(row, 'Data_Fim_Negociacao'):
+        if not code or not cnpj:
             continue
         version = (_field(row, 'Data_Referencia'), int(_field(row, 'Versao') or 0))
         if version >= latest.get(code, ('', -1)):
-            latest[code], tickers[code] = version, cnpj
+            # The latest form decides, so a code it marks as no longer traded drops out even if an older one listed it.
+            latest[code], tickers[code] = version, None if _field(row, 'Data_Fim_Negociacao') else cnpj
+    tickers = {code: cnpj for code, cnpj in tickers.items() if cnpj}
     companies, seen = {}, {}
     for row in _rows(zipped, f'fca_cia_aberta_geral_{year}.csv'):
         cnpj = _field(row, 'CNPJ_Companhia')

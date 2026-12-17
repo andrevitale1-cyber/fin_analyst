@@ -79,7 +79,7 @@ def _b3_detail(symbol):
     except (requests.RequestException, ValueError):
         # B3's detail service fails at times: the company is still known by name, without its sector line.
         logger.info('company_profile issuer=%s outcome=b3_detail_unavailable', symbol)
-        return {'name': identity.get('name'), 'legal': identity.get('name')}
+        return {'name': identity.get('name'), 'legal': identity.get('name'), 'partial': True}
     body = body[0] if isinstance(body, list) and body else body
     if not isinstance(body, dict):
         return {'name': identity.get('name')}
@@ -110,7 +110,7 @@ def _detail(symbol):
     suffix = int(re.search(r'\d+$', symbol).group())
     found = _b3_detail(symbol) if suffix < 31 else {}
     sector = b3_sector(found.get('classification'))
-    if not sector:
+    if not sector and not found.get('partial'):  # a unit's detail that failed to load says nothing about it being a fund
         sector = 'bdrs' if suffix >= 31 else 'fundos' if suffix == 11 else None
     parts = [p.strip() for p in (found.get('classification') or '').split('/') if p.strip()]
     return {**found, 'sector': sector, 'industry': parts[-1] if parts else None}
@@ -138,7 +138,7 @@ def sector_of(symbol):
     with _lock:
         if len(_sectors) > 4096:
             _sectors.clear()
-        _sectors[symbol] = (time.monotonic() + (WEEK if detail.get('sector') else HOUR), detail)
+        _sectors[symbol] = (time.monotonic() + (WEEK if detail.get('sector') and not detail.get('partial') else HOUR), detail)
     return detail
 
 
@@ -262,7 +262,8 @@ def profile(symbol, lang='pt'):
             return cached[1]
     detail = sector_of(symbol)
     about, url, item, facts = None, None, None, {}
-    failed = not detail  # a lookup that failed is kept only an hour, so its cards come back on the next visit
+    # A lookup that failed, or came back without B3's detail, is kept only an hour, so its cards come back soon.
+    failed = not detail or bool(detail.get('partial'))
     try:
         about, url, item = wikipedia([detail.get('name'), detail.get('legal')] if detail else [symbol], lang)
     except (requests.RequestException, ValueError):
@@ -290,13 +291,16 @@ def profile(symbol, lang='pt'):
               'founded': facts.get('founded'), 'headquarters': facts.get('headquarters') or detail.get('city'),
               'employees': facts.get('employees'), 'ceo': facts.get('ceo'), 'segment': detail.get('segment'),
               'registrar': detail.get('registrar'),
-              'country': facts.get('country') or (('Brasil' if lang == 'pt' else 'Brazil') if B3.fullmatch(symbol) else None),
-              'aboutPending': writing}
+              # Shares and units on B3 are Brazilian companies; BDRs (31 and up) stand for foreign ones.
+              'country': facts.get('country') or (('Brasil' if lang == 'pt' else 'Brazil')
+                                                  if B3.fullmatch(symbol) and int(re.search(r'\d+$', symbol).group()) < 31 else None),
+              'aboutPending': bool(writing)}
     with _lock:
         if len(_profiles) > 4096:
             _profiles.clear()
         # While the summary is being written the profile is asked again shortly, so keep it only a minute.
-        _profiles[key] = (time.monotonic() + (60 if writing else WEEK if about and not failed else HOUR), result)
+        # A summary held back by the server's limits (writing is None) is tried again within the hour.
+        _profiles[key] = (time.monotonic() + (60 if writing else HOUR if writing is None or failed or not about else WEEK), result)
     return result
 
 

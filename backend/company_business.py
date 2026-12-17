@@ -186,8 +186,9 @@ def _claim():
 
 
 def description(symbol, lang, name, on_ready=None, known=True):
-    """(summary or None, still being written). The first call for a company starts writing it in the background,
-    when the company was identified (known) and the server's limits allow; otherwise a later visit tries again."""
+    """(summary or None, state): state True while it is being written, False when there is nothing to write, and None
+    when the server's limits held it back, so a later visit tries again. The first call for a company that was
+    identified (known) starts writing it in the background."""
     key = (symbol, lang)
     with _lock:
         hit = _memory.get(key)
@@ -206,7 +207,7 @@ def description(symbol, lang, name, on_ready=None, known=True):
         if key in _running:
             return None, True
         if not _claim():
-            return None, False
+            return None, None
         _running.add(key)
     threading.Thread(target=_work, args=(symbol, lang, name or symbol, on_ready), daemon=True, name=f'about-{symbol}-{lang}').start()
     return None, True

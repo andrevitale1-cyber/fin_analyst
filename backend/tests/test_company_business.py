@@ -47,8 +47,8 @@ def test_unknown_companies_and_the_limits_start_nothing(monkeypatch):
     monkeypatch.setattr(company_business, '_today', {'day': None, 'count': 0})
     monkeypatch.setattr(company_business, 'MAX_RUNNING', 1)
     assert company_business.description('WEGE3', 'pt', 'WEG') == (None, True)
-    assert company_business.description('PETR4', 'pt', 'Petrobras') == (None, False)  # one at a time
+    assert company_business.description('PETR4', 'pt', 'Petrobras') == (None, None)  # one at a time
     company_business._running.clear()
     monkeypatch.setattr(company_business, 'DAILY_LIMIT', 1)
-    assert company_business.description('VALE3', 'pt', 'Vale') == (None, False)  # the day's limit is used up
+    assert company_business.description('VALE3', 'pt', 'Vale') == (None, None)  # the day's limit is used up
     assert len(started) == 1

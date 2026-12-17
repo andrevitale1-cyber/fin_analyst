@@ -12,7 +12,9 @@ def form(year):
                    'CNPJ_Companhia;Data_Referencia;Versao;Codigo_Negociacao;Data_Fim_Negociacao\n'
                    '84.429.695/0001-11;2025-01-01;1;WEGE3;\n'
                    '84.429.695/0001-11;2026-01-01;2;WEGE3;\n'
-                   '11.111.111/0001-11;2026-01-01;1;OLDX3;2020-01-01\n'.encode('latin-1'))
+                   '11.111.111/0001-11;2026-01-01;1;OLDX3;2020-01-01\n'
+                   '22.222.222/0001-22;2025-01-01;1;GONE3;\n'
+                   '22.222.222/0001-22;2026-01-01;2;GONE3;2026-06-30\n'.encode('latin-1'))
         z.writestr(f'fca_cia_aberta_geral_{year}.csv',
                    'CNPJ_Companhia;Data_Referencia;Versao;Codigo_CVM;Nome_Empresarial\n'
                    '84.429.695/0001-11;2026-01-01;2;005410;WEG S.A.\n'.encode('latin-1'))
@@ -23,7 +25,7 @@ def form(year):
 def test_reference_form_maps_trading_codes_to_the_company():
     index = cvm_registry.parse(form(2026), 2026)
     assert index['WEGE3'] == {'cnpj': '84.429.695/0001-11', 'cvm': '5410', 'name': 'WEG S.A.'}
-    assert 'OLDX3' not in index  # no longer traded
+    assert 'OLDX3' not in index and 'GONE3' not in index  # no longer traded, as the latest form says
 
 
 def test_identity_falls_back_to_last_years_form(monkeypatch):
