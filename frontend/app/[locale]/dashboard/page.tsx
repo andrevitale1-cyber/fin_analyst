@@ -112,7 +112,7 @@ export default function FinancialDashboard() {
   accountRef.current = user?.id;
   useEffect(() => { setPendingDelete(null); setDeletingHistory(false); setDeleteHistoryError(""); }, [user?.id]);
 
-  const [currentView, setCurrentView] = useState<'home' | 'dashboard' | 'history' | 'result' | 'table' | 'comparison' | 'portfolio'>('dashboard');
+  const [currentView, setCurrentView] = useState<'home' | 'dashboard' | 'history' | 'result' | 'table' | 'comparison' | 'portfolio'>('home');
   const [openingAnalysis, setOpeningAnalysis] = useState(true);
   const [openAnalysisError, setOpenAnalysisError] = useState(false);
   const analysisRequest = useRef<AbortController | null>(null);
@@ -208,8 +208,10 @@ export default function FinancialDashboard() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const view = params.get("view");
-    if (view === "home" || view === "history" || view === "table" || view === "comparison" || view === "portfolio") setCurrentView(view);
     const company = params.get("company")?.trim() || "";
+    // Home is where a sign-in lands; a link to New analysis, a company or an analysis still opens New analysis.
+    if (view === "home" || view === "history" || view === "table" || view === "comparison" || view === "portfolio") setCurrentView(view);
+    else if (view === "new" || company || params.get("analysis") || params.get("ano")) setCurrentView('dashboard');
     const known = QUICK_COMPANIES.find(item => item.ticker === company.toUpperCase());
     if (known) chooseCompany(known);
     else if (company && company.length <= 100 && !/[\u0000-\u001f]/.test(company)) setEmpresa(company);
@@ -351,8 +353,15 @@ export default function FinancialDashboard() {
   const handleNavClick = (view: 'home' | 'dashboard' | 'history' | 'table' | 'comparison' | 'portfolio') => {
     analysisRequest.current?.abort(); setOpeningAnalysis(false); setOpenAnalysisError(false);
     setIsSidebarOpen(false);
-    window.history.replaceState(null, '', `/${locale}/dashboard${view === 'dashboard' ? '' : `?view=${view}`}`);
+    window.history.replaceState(null, '', `/${locale}/dashboard${view === 'home' ? '' : `?view=${view === 'dashboard' ? 'new' : view}`}`);
     setCurrentView(view);
+  };
+
+  // From a company's page: New analysis with that company already picked.
+  const startAnalysis = (company: { name: string; ticker: string; market: string }) => {
+    chooseCompany(company);
+    handleNavClick('dashboard');
+    document.querySelector('main')?.scrollTo(0, 0);
   };
 
   const openComparedAnalysis = async (id: number) => {
@@ -578,8 +587,8 @@ export default function FinancialDashboard() {
         </div>
         {currentView === 'dashboard' && <QuarterlyUpdateNotice locale={locale} />}
 
-        {currentView === 'home' && <Home key={`${user?.id}:${locale}`} onOpenAnalysis={id => void openComparedAnalysis(id)} onUpgrade={() => setShowUpgradeModal(true)} onUsageChange={() => setAccessRetry(value => value + 1)} />}
-        {currentView === 'portfolio' && <Portfolio key={`${user?.id}:${locale}`} onOpenAnalysis={id => void openComparedAnalysis(id)} onUpgrade={() => setShowUpgradeModal(true)} onUsageChange={() => setAccessRetry(value => value + 1)} />}
+        {currentView === 'home' && <Home key={`${user?.id}:${locale}`} onNewAnalysis={startAnalysis} onOpenAnalysis={id => void openComparedAnalysis(id)} onUpgrade={() => setShowUpgradeModal(true)} onUsageChange={() => setAccessRetry(value => value + 1)} />}
+        {currentView === 'portfolio' && <Portfolio key={`${user?.id}:${locale}`} onNewAnalysis={startAnalysis} onOpenAnalysis={id => void openComparedAnalysis(id)} onUpgrade={() => setShowUpgradeModal(true)} onUsageChange={() => setAccessRetry(value => value + 1)} />}
         {currentView === 'comparison' && <CompanyComparison key={`${user?.id}:${locale}`} premium={isPremium} unlimited={unlimitedAnalyses} onUpgrade={() => setShowUpgradeModal(true)} onOpenAnalysis={id => void openComparedAnalysis(id)} onUsageChange={() => setAccessRetry(value => value+1)} />}
         {currentView === 'table' && (
           <div className="animate-in fade-in duration-500 max-w-6xl mx-auto pb-20">

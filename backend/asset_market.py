@@ -157,7 +157,7 @@ def _statement(kind, symbol):
 
 
 def quarters(symbol):
-    """Quarter rows of income statement and balance sheet joined by period end, oldest first; B3 only for now."""
+    """Quarter rows of income statement and balance sheet joined by period end, oldest first: brapi or CVM for B3, the SEC for US."""
     with _lock:
         cached = _fundamentals.get(symbol)
         if cached and cached[0] > time.monotonic():
@@ -181,6 +181,13 @@ def quarters(symbol):
                 # Kept no longer than the CVM read itself, which says how long its rows hold.
                 _fundamentals[symbol] = (time.monotonic() + 300, found)
             return found
+    else:
+        # US companies: the SEC's quarterly filings, computed at the page's price instead of a paid statistics feed.
+        import sec_statements
+        found = sec_statements.cached_rows(symbol, 'quarterly')
+        with _lock:
+            _fundamentals[symbol] = (time.monotonic() + (FUNDAMENTALS_SECONDS if found else 600), found)
+        return found
     joined = []
     for end, row in sorted(rows.items()):
         try:
@@ -211,7 +218,7 @@ def _ttm(rows, i, field):
     window = rows[i - 3:i + 1]
     if (window[-1]['end'] - window[0]['end']).days > 300:
         return None
-    values = [r[field] for r in window]
+    values = [r.get(field) for r in window]
     return sum(values) if all(v is not None for v in values) else None
 
 
@@ -347,3 +354,75 @@ def multiples_history(symbol, metric, shares):
         if value is not None:
             points.append({'time': row['end'].isoformat(), 'value': round(value, 4)})
     return points
+
+
+# Results table ---------------------------------------------------------------------------------------------------------
+
+TABLE_FLOWS = ('revenue', 'ebitda', 'ebit', 'financialResult', 'taxes', 'discontinued', 'netIncome', 'freeCash', 'dividends')
+TABLE_STOCKS = ('equity', 'cash', 'debt', 'debtWithLeases')
+QUARTER_ROWS = 12
+
+
+def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None):
+    """One line of the results table: the period's own figures and the ratios built from them."""
+    out = {'end': row['end'].isoformat(), **{k: flows.get(k) for k in TABLE_FLOWS}, **{k: row.get(k) for k in TABLE_STOCKS}}
+    revenue, net = flows.get('revenue'), flows.get('netIncome')
+    year_net = ttm_net if ttm_net is not None else net
+    year_dividends = ttm_dividends if ttm_dividends is not None else flows.get('dividends')
+    out['ebitdaMargin'] = _ratio(flows.get('ebitda'), revenue if revenue and revenue > 0 else None, 100)
+    out['netMargin'] = _ratio(net, revenue if revenue and revenue > 0 else None, 100)
+    out['roe'] = _ratio(year_net, row.get('equity') if row.get('equity') and row['equity'] > 0 else None, 100)
+    out['payout'] = _ratio(flows.get('dividends'), net if net and net > 0 else None, 100)
+    out['dy'] = _ratio(year_dividends, cap, 100) if cap else None
+    return out
+
+
+def statement_table(symbol, period, shares):
+    """{'rows', 'pending', 'currency'}: full years (with the last twelve months) or quarters, newest last."""
+    import sec_statements
+    annual = period == 'annual'
+    if B3.fullmatch(symbol):
+        found = cvm_fundamentals.rows_for(symbol, 'annual' if annual else 'quarterly')
+        recent = cvm_fundamentals.rows_for(symbol) if annual else found
+        if found is None or recent is None:
+            return {'rows': [], 'pending': True, 'currency': 'BRL'}
+        currency = 'BRL'
+        # A read that missed an archive shows what it got and says so; the next visit after a while reads again.
+        partial = cvm_fundamentals.partial(symbol, 'annual' if annual else 'quarterly') or (annual and cvm_fundamentals.partial(symbol))
+    else:
+        found = sec_statements.cached_rows(symbol, period)
+        recent = sec_statements.cached_rows(symbol, 'quarterly') if annual else found
+        currency, partial = 'USD', False
+    snapshot = market_data.market_snapshot(symbol, '5y')
+    traded_basis = snapshot.get('source') == 'brapi'
+    series = [(_stamp(p['time']).date(), p.get('nominal') or p['close']) for p in snapshot.get('points', [])]
+    latest_count = (recent or found or [{}])[-1].get('shares')
+    scale = shares / latest_count if shares and latest_count else 1
+
+    def cap_at(row):
+        price = _on_day(series, row['end'])
+        count = (row['shares'] * scale if row.get('shares') else None) if traded_basis else shares
+        return price * count if price and count else None
+
+    def ttm(rows, i, field):
+        return _ttm(rows, i, field)
+
+    out = []
+    shown = len(found) - (QUARTER_ROWS if not annual else len(found))
+    for i, row in enumerate(found):
+        if i < shown:
+            continue
+        flows = {k: row.get(k) for k in TABLE_FLOWS}
+        if annual:
+            out.append(_table_row(row, flows, cap_at(row)))
+        else:
+            out.append(_table_row(row, flows, cap_at(row), ttm(found, i, 'netIncome'), ttm(found, i, 'dividends')))
+    # The last twelve months, when the quarters run past the last full year.
+    if annual and recent and len(recent) >= 4 and (not found or recent[-1]['end'] > found[-1]['end']):
+        i = len(recent) - 1
+        flows = {k: ttm(recent, i, k) for k in TABLE_FLOWS}
+        if flows['revenue'] is not None or flows['netIncome'] is not None:
+            line = _table_row(recent[-1], flows, cap_at(recent[-1]))
+            line['ttm'] = True
+            out.append(line)
+    return {'rows': out, 'pending': False, 'currency': currency, 'partial': bool(partial)}

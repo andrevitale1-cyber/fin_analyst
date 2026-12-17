@@ -16,7 +16,7 @@ import requests
 logger = logging.getLogger('uvicorn.error')
 _lock = threading.Lock()
 _work = threading.Semaphore(1)  # one issuer at a time: each read walks several large CSVs
-_cache, _running = {}, set()
+_cache, _running, _partial = {}, set(), set()
 READY_SECONDS, MISS_SECONDS = 12 * 3600, 1800
 
 
@@ -52,6 +52,12 @@ def _field(statement, code, desc):
             return 'netParent'
         if code.startswith('3.99.01.') and level == 3:
             return 'eps'
+        if level == 1 and desc.startswith('RESULTADO FINANCEIRO'):
+            return 'financialResult'
+        if level == 1 and desc.startswith('IMPOSTO DE RENDA'):
+            return 'taxes'
+        if level == 1 and 'OPERACOES DESCONTINUADAS' in desc and not desc.startswith('RESULTADO LIQUIDO DAS OPERACOES CONTINUADAS'):
+            return 'discontinued'
     elif statement == 'BPA':
         if code == '1':
             return 'assets'
@@ -71,11 +77,19 @@ def _field(statement, code, desc):
     elif statement == 'DFC_MI':
         if level == 3 and code.startswith('6.01.01.') and ('DEPRECIA' in desc or 'AMORTIZA' in desc) and 'AMORTIZACAO DE' not in desc:
             return 'da'
+        if code == '6.01':
+            return 'operatingCash'
+        if level == 2 and code.startswith('6.02.') and re.search(r'AQUISI|COMPRA|ADIC|INVESTIMENTO', desc) and re.search(r'IMOBILIZ|INTANG', desc):
+            return 'capex'
+        if level == 2 and code.startswith('6.03.') and re.search(r'DIVIDENDO|JUROS SOBRE (O )?CAPITAL', desc):
+            return 'dividends'
     return None
 
 
-FLOWS = ('revenue', 'grossProfit', 'ebit', 'netTotal', 'netParent', 'da')
-SUMMED = ('debt', 'da')
+FLOWS = ('revenue', 'grossProfit', 'ebit', 'netTotal', 'netParent', 'da', 'financialResult', 'taxes', 'discontinued',
+         'operatingCash', 'capex', 'dividends')
+SUMMED = ('debt', 'da', 'capex', 'dividends')
+OPTIONAL = ('capex', 'dividends', 'discontinued')
 
 
 def _rows(zipped, name):
@@ -111,11 +125,17 @@ def _read(zipped, kind, year, digits, code, ytd, stocks, shares):
                 seen = True
                 if statement in ('DRE', 'DFC_MI') and row.get('DT_INI_EXERC', '') != end[:4] + '-01-01':
                     continue  # flows are read year to date and turned into quarters below
-                field = _field(statement, row.get('CD_CONTA', ''), _plain(row.get('DS_CONTA')))
+                code, desc = row.get('CD_CONTA', ''), _plain(row.get('DS_CONTA'))
+                if statement == 'BPP' and code.startswith(('2.01.', '2.02.')) and 'ARRENDAMENTO' in desc and _number(row) is not None:
+                    # Lease liabilities, kept by account so the debt can be shown with and without them.
+                    stocks.setdefault(end, {}).setdefault('_leases', {})[code] = _number(row)
+                field = _field(statement, code, desc)
                 value = _number(row) if field != 'eps' else _eps(row)
                 if not field or value is None:
                     continue
                 bucket = (ytd if statement in ('DRE', 'DFC_MI') else stocks).setdefault(end, {})
+                if field == 'debt':
+                    bucket.setdefault('_debtLines', {})[code] = value
                 if field in SUMMED:
                     bucket[field] = bucket.get(field, 0) + value
                 elif field == 'eps':
@@ -169,35 +189,57 @@ def _quarterly(ytd):
         previous = None if day.month == 3 else ytd.get(date(day.year, day.month - 3, 30 if day.month - 3 in (6, 9) else 31).isoformat())
         if day.month != 3 and previous is None:
             continue
-        out[end] = {f: (values[f] - previous[f] if previous is not None else values[f])
-                    for f in FLOWS if f in values and (previous is None or f in previous)}
+        # Optional cash lines a quarter did not report were zero then; the core lines must be in both filings.
+        out[end] = {f: (values[f] - previous.get(f, 0) if previous is not None else values[f])
+                    for f in FLOWS if f in values and (previous is None or f in previous or f in OPTIONAL)}
         if 'eps' in values:
             out[end]['_ytdEps'] = values['eps']
             out[end]['_ytdNet'] = values.get('netParent', values.get('netTotal'))
     return out
 
 
-def quarters(cvm_code, cnpj, today=None):
-    """Quarter rows in asset_market's shape, oldest first, from this and last year's ITR and DFP archives."""
-    from agents import cvm_itr
-    import cvm_financials
-    today = today or date.today()
+def _issuer(cvm_code, cnpj):
     digits = re.sub(r'\D', '', str(cnpj or ''))
     code = int(cvm_code) if str(cvm_code or '').strip().isdigit() else None
-    if len(digits) != 14 and not code:
-        return [], True
+    return (digits if len(digits) == 14 else '', code) if len(digits) == 14 or code else None
+
+
+def _collect(issuer, archives):
+    """Year-to-date flows, balances and share counts from the given (kind, year) archives, and whether all were read."""
+    from agents import cvm_itr
+    import cvm_financials
+    openers = {'dfp': cvm_financials.archive, 'itr': cvm_itr._archive}
     ytd, stocks, shares, complete = {}, {}, {}, True
-    for year in (today.year - 1, today.year):
-        for kind, opener in (('dfp', cvm_financials.archive), ('itr', cvm_itr._archive)):
-            try:
-                with opener(year) as zipped:
-                    _read(zipped, kind, year, digits, code, ytd, stocks, shares)
-            except (requests.RequestException, ValueError, OSError, zipfile.BadZipFile, csv.Error) as exc:
-                # A year CVM hasn't published yet answers 404; anything else leaves the read incomplete.
-                status = getattr(getattr(exc, 'response', None), 'status_code', None)
-                complete = complete and status == 404
-                logger.info('cvm_fundamentals kind=%s year=%s outcome=unavailable reason=%s', kind, year, status or type(exc).__name__)
-    flows = _quarterly(ytd)
+    for kind, year in archives:
+        try:
+            with openers[kind](year) as zipped:
+                _read(zipped, kind, year, issuer[0], issuer[1], ytd, stocks, shares)
+        except (requests.RequestException, ValueError, OSError, zipfile.BadZipFile, csv.Error) as exc:
+            # A year CVM hasn't published yet answers 404; anything else leaves the read incomplete.
+            status = getattr(getattr(exc, 'response', None), 'status_code', None)
+            complete = complete and status == 404
+            logger.info('cvm_fundamentals kind=%s year=%s outcome=unavailable reason=%s', kind, year, status or type(exc).__name__)
+    return ytd, stocks, shares, complete
+
+
+def _debts(stocks):
+    """Loans and debentures without leases, and with them.
+
+    CVM's loan accounts hold lease liabilities as a sub-account; other filers report leases on their own lines.
+    Only the outermost lease line of each branch counts, so a lease account and its parts are not added twice."""
+    lines, leases = stocks.get('_debtLines') or {}, stocks.get('_leases') or {}
+    if not lines and not leases:
+        return stocks.get('debt'), stocks.get('debt')
+    top = {c: v for c, v in leases.items() if not any(c.startswith(o + '.') for o in leases if o != c)}
+    inside = sum(v for c, v in top.items() if any(c.startswith(d + '.') for d in lines))
+    outside = sum(v for c, v in top.items() if not any(c.startswith(d + '.') or c == d for d in lines))
+    gross = sum(lines.values()) if lines else None
+    if gross is None:
+        return None, outside or None
+    return gross - inside, gross + outside
+
+
+def _build(flows, stocks, shares):
     rows = []
     for end in sorted(set(flows) | set(stocks)):
         f, s = flows.get(end, {}), stocks.get(end, {})
@@ -211,25 +253,60 @@ def quarters(cvm_code, cnpj, today=None):
                 classes = {k: v * 1000 if v else v for k, v in classes.items()}
                 count = classes['total']
         equity = s.get('equityTotal') - (s.get('minority') or 0) if s.get('equityTotal') is not None else None
+        debt, debt_with_leases = _debts(s)
         ebitda = f['ebit'] + f['da'] if f.get('ebit') is not None and f.get('da') is not None else None
+        capex = abs(f['capex']) if f.get('capex') is not None else None
         rows.append({'end': date.fromisoformat(end), 'revenue': f.get('revenue'), 'grossProfit': f.get('grossProfit'),
                      'ebit': f.get('ebit'), 'ebitda': ebitda, 'netIncome': net,
                      'eps': net / count if net is not None and count else None,
+                     'financialResult': f.get('financialResult'), 'taxes': f.get('taxes'), 'discontinued': f.get('discontinued'),
+                     'operatingCash': f.get('operatingCash'), 'capex': capex,
+                     'freeCash': f['operatingCash'] - capex if f.get('operatingCash') is not None and capex is not None else None,
+                     'dividends': abs(f['dividends']) if f.get('dividends') is not None else None,
                      'assets': s.get('assets'), 'equity': equity, 'currentAssets': s.get('currentAssets'),
-                     'currentLiabilities': s.get('currentLiabilities'), 'cash': s.get('cash'), 'debt': s.get('debt'),
-                     'shares': count, 'sharesOn': classes.get('on'), 'sharesPn': classes.get('pn')})
-    return rows, complete
+                     'currentLiabilities': s.get('currentLiabilities'), 'cash': s.get('cash'), 'debt': debt,
+                     'debtWithLeases': debt_with_leases, 'shares': count, 'sharesOn': classes.get('on'), 'sharesPn': classes.get('pn')})
+    return rows
 
 
-def _load(symbol):
+def quarters(cvm_code, cnpj, today=None):
+    """Quarter rows in asset_market's shape, oldest first, from this and last year's ITR and DFP archives."""
+    today = today or date.today()
+    issuer = _issuer(cvm_code, cnpj)
+    if not issuer:
+        return [], True
+    ytd, stocks, shares, complete = _collect(issuer, [(k, y) for y in (today.year - 1, today.year) for k in ('dfp', 'itr')])
+    return _build(_quarterly(ytd), stocks, shares), complete
+
+
+YEARS = 6
+
+
+def years(cvm_code, cnpj, today=None):
+    """Full-year rows, oldest first, from the last six annual (DFP) filings."""
+    today = today or date.today()
+    issuer = _issuer(cvm_code, cnpj)
+    if not issuer:
+        return [], True
+    ytd, stocks, shares, complete = _collect(issuer, [('dfp', y) for y in range(today.year - YEARS, today.year + 1)])
+    december = lambda d: {k: v for k, v in d.items() if k.endswith('-12-31')}
+    flows = {end: dict(v) for end, v in december(ytd).items()}
+    for v in flows.values():
+        if 'eps' in v:
+            v['_ytdEps'], v['_ytdNet'] = v['eps'], v.get('netParent', v.get('netTotal'))
+    return _build(flows, december(stocks), shares), complete
+
+
+def _load(key):
+    symbol, kind = key
     rows, complete = [], False
     try:
         with _work:
             import release_pipeline
             identity = release_pipeline.issuer_identity(symbol)
             if identity.get('cvm') or identity.get('cnpj'):
-                rows, complete = quarters(identity.get('cvm'), identity.get('cnpj'))
-        logger.info('cvm_fundamentals issuer=%s outcome=%s quarters=%s', symbol, 'found' if rows else 'not_found', len(rows))
+                rows, complete = (years if kind == 'annual' else quarters)(identity.get('cvm'), identity.get('cnpj'))
+        logger.info('cvm_fundamentals issuer=%s kind=%s outcome=%s periods=%s', symbol, kind, 'found' if rows else 'not_found', len(rows))
     except Exception:  # a background read must never take the page down
         logger.exception('cvm_fundamentals issuer=%s outcome=error', symbol)
     finally:
@@ -237,23 +314,31 @@ def _load(symbol):
             if len(_cache) > 500:
                 _cache.clear()
             # A read that missed an archive is kept briefly, so the next visit tries the archives again.
-            _cache[symbol] = (time.monotonic() + (READY_SECONDS if rows and complete else MISS_SECONDS), rows)
-            _running.discard(symbol)
+            _cache[key] = (time.monotonic() + (READY_SECONDS if rows and complete else MISS_SECONDS), rows)
+            (_partial.add if rows and not complete else _partial.discard)(key)
+            _running.discard(key)
 
 
-def rows_for(symbol):
-    """The issuer's quarters, or None while they are being read (the first call starts the read)."""
+def rows_for(symbol, kind='quarterly'):
+    """The issuer's quarters (or full years), or None while they are being read (the first call starts the read)."""
+    key = (symbol, kind)
     with _lock:
-        cached = _cache.get(symbol)
+        cached = _cache.get(key)
         if cached and cached[0] > time.monotonic():
             return cached[1]
-        if symbol in _running:
+        if key in _running:
             return None
-        _running.add(symbol)
-    threading.Thread(target=_load, args=(symbol,), daemon=True, name=f'cvm-{symbol}').start()
+        _running.add(key)
+    threading.Thread(target=_load, args=(key,), daemon=True, name=f'cvm-{symbol}-{kind}').start()
     return None
 
 
-def pending(symbol):
+def partial(symbol, kind='quarterly'):
+    """Whether the last read missed an archive, so its rows may lack periods."""
     with _lock:
-        return symbol in _running
+        return (symbol, kind) in _partial
+
+
+def pending(symbol, kind='quarterly'):
+    with _lock:
+        return (symbol, kind) in _running

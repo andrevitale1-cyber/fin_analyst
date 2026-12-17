@@ -79,7 +79,8 @@ def _b3_detail(symbol):
         return {'name': identity.get('name')}
     return {'name': (body.get('tradingName') or identity.get('name') or '').strip(), 'legal': identity.get('name'),
             'classification': body.get('industryClassification'), 'activity': (body.get('activity') or '').strip(),
-            'website': body.get('website')}
+            'website': body.get('website'), 'segment': _text(identity.get('segment')),
+            'registrar': _text(body.get('institutionCommon') or body.get('institutionPreferred'))}
 
 
 def _sec_detail(symbol):
@@ -89,8 +90,11 @@ def _sec_detail(symbol):
     if len(rows) != 1:
         return {}
     info = fetcher._get(f'https://data.sec.gov/submissions/CIK{str(int(rows[0]["cik_str"])).zfill(10)}.json').json()
+    address = (info.get('addresses') or {}).get('business') or {}
+    city = ', '.join(_text(x) for x in (address.get('city'), address.get('stateOrCountryDescription') or address.get('stateOrCountry')) if _text(x))
+    exchanges = [_text(x) for x in info.get('exchanges') or [] if _text(x)]
     return {'name': rows[0].get('title'), 'legal': info.get('name'), 'sic': info.get('sic'), 'industry': info.get('sicDescription'),
-            'website': info.get('website')}
+            'website': info.get('website'), 'city': city.title() if city.isupper() else city, 'segment': exchanges[0] if exchanges else None}
 
 
 def _detail(symbol):
@@ -104,6 +108,14 @@ def _detail(symbol):
         sector = 'bdrs' if suffix >= 31 else 'fundos' if suffix == 11 else None
     parts = [p.strip() for p in (found.get('classification') or '').split('/') if p.strip()]
     return {**found, 'sector': sector, 'industry': parts[-1] if parts else None}
+
+
+def _text(value, limit=80):
+    """A short plain string from a source field, or None."""
+    if not isinstance(value, str):
+        return None
+    value = re.sub(r'\s+', ' ', value).strip()
+    return value[:limit] if value else None
 
 
 def sector_of(symbol):
@@ -148,7 +160,7 @@ def _core(name):
 
 
 def wikipedia(names, lang):
-    """The lead section of the first article that reads as one about this company, with its link, or (None, None)."""
+    """The lead section of the first article that reads as one about this company, its link and its Wikidata id, or Nones."""
     host = f'https://{lang}.wikipedia.org'
     for name in [n for n in names if n]:
         core = _core(name)
@@ -165,8 +177,61 @@ def wikipedia(names, lang):
                 continue
             plain = _plain(text[:600])
             if all(w in plain for w in core[:2]) and COMPANY_WORDS.search(plain):
-                return _trim(text), page.get('fullurl')
-    return None, None
+                return _trim(text), page.get('fullurl'), (page.get('pageprops') or {}).get('wikibase_item')
+    return None, None, None
+
+
+def _claims(entity, prop):
+    """The values of a property, current ones only: preferred-rank claims when there are any, without ended ones."""
+    claims = [c for c in (entity.get('claims') or {}).get(prop, []) if isinstance(c, dict) and c.get('rank') != 'deprecated'
+              and not (c.get('qualifiers') or {}).get('P582')]
+    preferred = [c for c in claims if c.get('rank') == 'preferred']
+    return [c.get('mainsnak', {}).get('datavalue', {}).get('value') for c in preferred or claims]
+
+
+def _point_in_time(claim):
+    for q in ((claim.get('qualifiers') or {}).get('P585') or []):
+        value = (q.get('datavalue') or {}).get('value') or {}
+        if isinstance(value, dict) and value.get('time'):
+            return value['time'].lstrip('+')
+    return ''
+
+
+def wikidata(item, lang):
+    """Founding year, headquarters, employees and chief executive from the company's Wikidata item."""
+    if not re.fullmatch(r'Q\d{1,12}', item or ''):
+        return {}
+    response = requests.get(f'https://www.wikidata.org/wiki/Special:EntityData/{item}.json', headers=HEADERS, timeout=6)
+    response.raise_for_status()
+    entity = (response.json().get('entities') or {}).get(item) or {}
+    out = {}
+    founded = next((v.get('time') for v in _claims(entity, 'P571') if isinstance(v, dict) and v.get('time')), None)
+    year = re.match(r'[+]?(\d{4})-', founded or '')
+    if year:
+        out['founded'] = int(year.group(1))
+    # The headcount with the latest date, the preferred one when the item marks one.
+    counts = [c for c in (entity.get('claims') or {}).get('P1128', []) if isinstance(c, dict) and c.get('rank') != 'deprecated'
+              and not (c.get('qualifiers') or {}).get('P582') and isinstance(((c.get('mainsnak') or {}).get('datavalue') or {}).get('value'), dict)]
+    if counts:
+        best = max(counts, key=lambda c: (c.get('rank') == 'preferred', _point_in_time(c)))
+        try:
+            out['employees'] = int(float(best['mainsnak']['datavalue']['value']['amount']))
+        except (KeyError, TypeError, ValueError):
+            pass
+    ids = {key: next((v.get('id') for v in _claims(entity, prop) if isinstance(v, dict) and re.fullmatch(r'Q\d+', v.get('id') or '')), None)
+           for key, prop in (('headquarters', 'P159'), ('ceo', 'P169'))}
+    wanted = [q for q in ids.values() if q]
+    if wanted:
+        response = requests.get('https://www.wikidata.org/w/api.php', headers=HEADERS, timeout=6, params={
+            'action': 'wbgetentities', 'ids': '|'.join(wanted), 'props': 'labels', 'languages': f'{lang}|en', 'format': 'json'})
+        response.raise_for_status()
+        labels = response.json().get('entities') or {}
+        for key, q in ids.items():
+            names = (labels.get(q) or {}).get('labels') or {}
+            label = (names.get(lang) or names.get('en') or {}).get('value')
+            if _text(label):
+                out[key] = _text(label)
+    return out
 
 
 def _trim(text, limit=1400):
@@ -190,21 +255,32 @@ def profile(symbol, lang='pt'):
         if cached and cached[0] > time.monotonic():
             return cached[1]
     detail = sector_of(symbol)
-    about, url = None, None
+    about, url, item, facts = None, None, None, {}
+    failed = not detail  # a lookup that failed is kept only an hour, so its cards come back on the next visit
     try:
-        about, url = wikipedia([detail.get('name'), detail.get('legal')] if detail else [symbol], lang)
+        about, url, item = wikipedia([detail.get('name'), detail.get('legal')] if detail else [symbol], lang)
     except (requests.RequestException, ValueError):
         logger.info('company_profile issuer=%s outcome=wikipedia_unavailable', symbol)
+        failed = True
+    if item:
+        try:
+            facts = wikidata(item, lang)
+        except (requests.RequestException, ValueError, TypeError, KeyError):
+            logger.info('company_profile issuer=%s outcome=wikidata_unavailable', symbol)
+            failed = True
     source = {'name': 'Wikipedia', 'url': url} if about else None
     if not about and detail.get('activity'):
         about, source = detail['activity'][:1400], {'name': 'B3', 'url': None}
     sector = detail.get('sector')
     result = {'symbol': symbol, 'name': detail.get('name'), 'sector': SECTORS[sector][0 if lang == 'pt' else 1] if sector else None,
-              'industry': detail.get('industry'), 'website': _website(detail.get('website')), 'about': about, 'source': source}
+              'industry': detail.get('industry'), 'website': _website(detail.get('website')), 'about': about, 'source': source,
+              'founded': facts.get('founded'), 'headquarters': facts.get('headquarters') or detail.get('city'),
+              'employees': facts.get('employees'), 'ceo': facts.get('ceo'), 'segment': detail.get('segment'),
+              'registrar': detail.get('registrar')}
     with _lock:
         if len(_profiles) > 4096:
             _profiles.clear()
-        _profiles[key] = (time.monotonic() + (WEEK if about else HOUR), result)
+        _profiles[key] = (time.monotonic() + (WEEK if about and not failed else HOUR), result)
     return result
 
 

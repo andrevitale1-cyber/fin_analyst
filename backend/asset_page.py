@@ -20,7 +20,7 @@ import portfolio
 from portfolio import B3, SYMBOL, logger, private_response
 
 router = APIRouter(prefix='/api/assets', tags=['Assets'], dependencies=[Depends(private_response)])
-QUARTERS = 4
+QUARTERS = 5
 _multiples = {}
 # Live transcript searches spend shared search and OpenAI budget without using an analysis, so bound them per account.
 # shortcut: counters live in this process and reset on restart; move them to the database if the API runs several instances.
@@ -333,8 +333,11 @@ def multiples(symbol, price):
 
 
 def cvm_shares(symbol, price):
-    """This ticker's share basis from CVM's per-class counts, when the statements came from CVM."""
-    rows = asset_market.quarters(symbol) if B3.fullmatch(symbol) else []
+    """This ticker's share basis from the statements: CVM's per-class counts for B3, the SEC filing's count for US."""
+    if not B3.fullmatch(symbol):
+        rows = asset_market.quarters(symbol)
+        return rows[-1].get('shares') if rows else None
+    rows = asset_market.quarters(symbol)
     if not rows or 'sharesOn' not in rows[-1]:
         return None
     # Without a quote there is no basis for this ticker: the company's raw count would misstate units and other classes.
@@ -427,6 +430,21 @@ async def current(symbol: str, user: str = Depends(require_active_user)):
     """The page asks again while the statements behind the multiples are still being read."""
     symbol = checked_symbol(symbol)
     return await asyncio.to_thread(current_multiples, symbol)
+
+
+def statements(symbol, period):
+    found = provider_multiples(symbol)
+    price = market_data.number(market_data.market_snapshot(symbol, '1d', quote_only=True).get('price'))
+    return asset_market.statement_table(symbol, period, shares_of(found, price) or cvm_shares(symbol, price))
+
+
+@router.get('/{symbol}/statements')
+async def statement_table(symbol: str, period: str = 'annual', user: str = Depends(require_active_user)):
+    """Results by year or by quarter, for the table after the multiples; the page asks again while CVM files are read."""
+    symbol = checked_symbol(symbol)
+    if period not in ('annual', 'quarterly'):
+        raise HTTPException(400, 'Período inválido. / Invalid period.')
+    return await asyncio.to_thread(statements, symbol, period)
 
 
 @router.get('/{symbol}/multiples-history')

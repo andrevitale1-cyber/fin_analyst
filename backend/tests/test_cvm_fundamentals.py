@@ -101,7 +101,7 @@ def test_page_falls_back_to_cvm_while_brapi_serves_no_statements(monkeypatch):
     asset_market._brapi_empty.clear()
     monkeypatch.setattr(asset_market, '_statement', lambda kind, symbol: [])
     state = {'rows': None}
-    monkeypatch.setattr(cvm_fundamentals, 'rows_for', lambda symbol: state['rows'])
+    monkeypatch.setattr(cvm_fundamentals, 'rows_for', lambda symbol, kind='quarterly': state['rows'])
     assert asset_market.quarters('PINE4') == []  # still reading: nothing cached
     assert 'PINE4' not in asset_market._fundamentals
     state['rows'] = [{'end': date(2026, 9, 30), 'shares': 5}]
@@ -143,3 +143,43 @@ def test_pnc_tickers_use_their_own_price_and_a_missing_quote_gives_no_basis(monk
     assert asset_market.class_basis('ABCD7', 20.0, row) == pytest.approx((100 * 10 + 50 * 20) / 20.0)
     monkeypatch.setattr(asset_market, 'quarters', lambda symbol: [row])
     assert asset_page.cvm_shares('ABCD4', None) is None  # no quote, no basis for this ticker
+
+
+def test_full_years_from_annual_filings(archives):
+    dre = net('2025-12-31', 400) + [line('2025-12-31', '2025-01-01', '2025-12-31', '3.06', 'Resultado Financeiro', -50),
+                                    line('2025-12-31', '2025-01-01', '2025-12-31', '3.08', 'Imposto de Renda e Contribuição Social sobre o Lucro', -80)]
+    archives['dfp'] = {2025: archive('dfp', 2025, dre, *balance('2025-12-31', 9000, 1010), [('2025-12-31', 1000, 0)]),
+                       2024: archive('dfp', 2024, net('2024-12-31', 300), *balance('2024-12-31', 8000, 910), [('2024-12-31', 1000, 0)])}
+    archives['itr'] = {}
+    rows, complete = cvm_fundamentals.years(None, CNPJ, date(2026, 12, 16))
+    assert [r['end'] for r in rows] == [date(2024, 12, 31), date(2025, 12, 31)]
+    assert rows[-1]['netIncome'] == 400000 and rows[-1]['financialResult'] == -50000 and rows[-1]['taxes'] == -80000
+    assert complete is False  # the other years raise a plain OSError here
+
+
+def test_results_table_with_the_last_twelve_months(monkeypatch):
+    annual = [{'end': date(2025, 12, 31), 'revenue': 1000.0, 'ebitda': 300.0, 'netIncome': 100.0, 'dividends': 50.0, 'equity': 1000.0, 'shares': 10}]
+    quarters = [{'end': date(2025, m, 30 if m in (6, 9) else 31), 'revenue': 250.0, 'netIncome': 25.0, 'ebitda': 75.0, 'dividends': 10.0, 'equity': 1000.0, 'shares': 10}
+                for m in (3, 6, 9, 12)] + [{'end': date(2026, 3, 31), 'revenue': 300.0, 'netIncome': 40.0, 'ebitda': 90.0, 'dividends': 10.0, 'equity': 1100.0, 'shares': 10}]
+    monkeypatch.setattr(cvm_fundamentals, 'rows_for', lambda symbol, kind='quarterly': annual if kind == 'annual' else quarters)
+    monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda *a, **k: {'source': 'brapi', 'points': [{'time': '2025-12-30', 'close': 20.0}, {'time': '2026-03-31', 'close': 25.0}]})
+    table = asset_market.statement_table('ABCD3', 'annual', 10)
+    first, last = table['rows']
+    assert first['netMargin'] == 10 and first['roe'] == 10 and first['payout'] == 50 and first['dy'] == pytest.approx(50 / 200 * 100)
+    assert last['ttm'] and last['revenue'] == 1050 and last['netIncome'] == 115 and last['equity'] == 1100
+    monkeypatch.setattr(cvm_fundamentals, 'rows_for', lambda symbol, kind='quarterly': None)
+    assert asset_market.statement_table('ABCD3', 'annual', 10)['pending'] is True
+
+
+def test_debt_without_and_with_leases():
+    stocks = {'_debtLines': {'2.01.04': 100, '2.02.01': 400},
+              '_leases': {'2.01.04.03': 20, '2.02.01.03': 80, '2.02.02.02.04': 30, '2.02.02.02.04.01': 30}}
+    # Leases inside the loan accounts come out; a lease line of its own is added once, not with its sub-account.
+    assert cvm_fundamentals._debts(stocks) == (400, 530)
+    assert cvm_fundamentals._debts({'debt': None}) == (None, None)
+
+
+def test_a_dividend_line_missing_in_the_quarter_before_counts_as_none_paid():
+    ytd = {'2025-03-31': {'revenue': 100.0}, '2025-06-30': {'revenue': 210.0, 'dividends': 30.0}}
+    quarters = cvm_fundamentals._quarterly(ytd)
+    assert quarters['2025-06-30'] == {'revenue': 110.0, 'dividends': 30.0}
