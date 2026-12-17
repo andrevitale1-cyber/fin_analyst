@@ -1,5 +1,6 @@
 """Asset page: quote, multiples, the latest quarters and the highlights of the user's saved analyses of them."""
 import asyncio
+import math
 import hashlib
 from datetime import date, timedelta
 import json
@@ -447,6 +448,12 @@ def metric_history(symbol, metric):
     if asset_market.pending(symbol):
         return {'metric': metric, 'points': [], 'pending': True}
     points = asset_market.multiples_history(symbol, metric, shares_of(found, price) or cvm_shares(symbol, price), ratio)
+    if points:
+        # The series ends at today's value, the same one the indicator's card shows.
+        now = multiples(symbol, price).get(metric)
+        today = date.today().isoformat()
+        if isinstance(now, (int, float)) and math.isfinite(now) and points[-1]['time'] < today:
+            points.append({'time': today, 'value': round(now, 4), 'current': True})
     return {'metric': metric, 'points': points or [], 'pending': points is None}
 
 

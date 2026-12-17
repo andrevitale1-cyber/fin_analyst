@@ -260,7 +260,7 @@ function formatMetric(id: Metric, v: number | null | undefined, en: boolean, cur
 }
 
 function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbol: string; id: Metric; name: string; authorized: Authorized; en: boolean; currency: string }) {
-  const [points, setPoints] = useState<{ time: string; value: number }[] | null>(null), [failed, setFailed] = useState(false);
+  const [points, setPoints] = useState<{ time: string; value: number; current?: boolean }[] | null>(null), [failed, setFailed] = useState(false);
   const [kind, setKind] = useState<"line" | "bar">("line");
   const auth = useRef(authorized);
   useEffect(() => { auth.current = authorized; }, [authorized]);
@@ -291,7 +291,7 @@ function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbo
             <HistoryChart key={kind} en={en} mean={mean} label={`${name} ${en ? "history" : "série histórica"}`}
               series={[{ points, color: "#5266eb", name, format: show, kind }]} />
             <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">{([[en ? "Current" : "Atual", values[values.length - 1]], [en ? "Minimum" : "Mínimo", min], [en ? "Average" : "Média", mean], [en ? "Maximum" : "Máximo", max]] as [string, number | null][]).map(([label, v]) => <div key={label}><dt className="text-xs text-[#70707d]">{label}</dt><dd className="tabular-nums">{show(v)}</dd></div>)}</dl>
-            <p className="mt-3 text-xs text-[#70707d]">{en ? "Each point uses that fiscal year's results and the closing price at its end. Touch or hover the chart to see each year." : "Cada ponto usa os resultados do ano fiscal e o preço de fechamento no fim dele. Toque ou passe o dedo no gráfico para ver cada ano."}{kind === "line" ? (en ? " The dashed line is the average." : " A linha tracejada é a média.") : ""}</p>
+            <p className="mt-3 text-xs text-[#70707d]">{en ? "Each point uses that fiscal year's results and the closing price at its end; the last one is today's value. Touch or hover the chart to see each year." : "Cada ponto usa os resultados do ano fiscal e o preço de fechamento no fim dele; o último é o valor de hoje. Toque ou passe o dedo no gráfico para ver cada ano."}{kind === "line" ? (en ? " The dashed line is the average." : " A linha tracejada é a média.") : ""}</p>
           </>}
   </div>;
 }

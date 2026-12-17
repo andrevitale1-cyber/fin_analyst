@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 
-export type ChartPoint = { time: string; value: number | null };
+export type ChartPoint = { time: string; value: number | null; current?: boolean };
 export type ChartSeries = { points: ChartPoint[]; color: string; name: string; format: (v: number | null) => string; kind: "line" | "bar" };
 
 const date = (t: string) => t.slice(5, 7) === "12" ? t.slice(0, 4) : `${t.slice(5, 7)}/${t.slice(0, 4)}`;
@@ -12,6 +12,8 @@ const date = (t: string) => t.slice(5, 7) === "12" ? t.slice(0, 4) : `${t.slice(
 export default function HistoryChart({ series, mean, label, en }: { series: ChartSeries[]; mean?: number | null; label: string; en: boolean }) {
   const box = useRef<HTMLDivElement>(null), [at, setAt] = useState<number | null>(null);
   const times = series[0]?.points.map(p => p.time) ?? [], n = times.length;
+  // The last point can be today's value rather than a year end: it reads as today.
+  const when = (i: number) => series[0]?.points[i]?.current ? (en ? "Today" : "Hoje") : date(times[i]);
   const H = 150, top = series.some(s => s.kind === "bar") ? 18 : 8, bottom = 4, inner = H - top - bottom;
   // Each series keeps zero in view when it has columns, so a bar's height reads as its size.
   const scales = series.map(s => {
@@ -71,15 +73,15 @@ export default function HistoryChart({ series, mean, label, en }: { series: Char
       }))}
       {at != null && <div className={`pointer-events-none absolute z-10 -translate-x-1/2 rounded-lg bg-[#1e1e2a] px-2 py-1 text-[11px] leading-4 text-white shadow ${highest < H / 2 ? "bottom-0" : "top-0"}`}
         style={{ left: `${Math.max(14, Math.min(86, x(at)))}%` }}>
-        <span className="block font-medium">{date(times[at])}</span>
+        <span className="block font-medium">{when(at)}</span>
         {series.map(s => <span key={s.name} className="block tabular-nums">{series.length > 1 ? `${s.name}: ` : ""}{s.format(s.points[at]?.value ?? null)}</span>)}
       </div>}
     </div>
-    <p aria-hidden="true" className="mt-1 flex justify-between text-xs tabular-nums text-[#70707d]">{ticks.map(i => <span key={i}>{date(times[i])}</span>)}</p>
+    <p aria-hidden="true" className="mt-1 flex justify-between text-xs tabular-nums text-[#70707d]">{ticks.map(i => <span key={i}>{when(i)}</span>)}</p>
     </div>
     {gutter(1)}
     </div>
     <table className="sr-only"><caption>{label}</caption><thead><tr><th>{en ? "Year" : "Ano"}</th>{series.map(s => <th key={s.name}>{s.name}</th>)}</tr></thead>
-      <tbody>{times.map((t, i) => <tr key={t}><td>{date(t)}</td>{series.map(s => <td key={s.name}>{s.format(s.points[i]?.value ?? null)}</td>)}</tr>)}</tbody></table>
+      <tbody>{times.map((t, i) => <tr key={t}><td>{when(i)}</td>{series.map(s => <td key={s.name}>{s.format(s.points[i]?.value ?? null)}</td>)}</tr>)}</tbody></table>
   </div>;
 }
