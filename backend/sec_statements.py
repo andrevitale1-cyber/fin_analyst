@@ -22,13 +22,19 @@ FLOW_TAGS = {
     'revenue': ('RevenueFromContractWithCustomerExcludingAssessedTax', 'Revenues', 'SalesRevenueNet', 'RevenueFromContractWithCustomerIncludingAssessedTax'),
     'netIncome': ('NetIncomeLoss', 'ProfitLoss'),
     'ebit': ('OperatingIncomeLoss',),
-    'da': ('DepreciationDepletionAndAmortization', 'DepreciationAndAmortization', 'DepreciationDepletionAndAmortizationPropertyPlantAndEquipment'),
+    # Microsoft and others report D&A only as "depreciation, amortization and other" in the cash flow statement.
+    'da': ('DepreciationDepletionAndAmortization', 'DepreciationAndAmortization', 'DepreciationAmortizationAndOther',
+           'DepreciationAmortizationAndAccretionNet', 'DepreciationDepletionAndAmortizationPropertyPlantAndEquipment'),
     'financialResult': ('NonoperatingIncomeExpense',),
     'taxes': ('IncomeTaxExpenseBenefit',),
     'discontinued': ('IncomeLossFromDiscontinuedOperationsNetOfTax',),
     'operatingCash': ('NetCashProvidedByUsedInOperatingActivities',),
     'capex': ('PaymentsToAcquirePropertyPlantAndEquipment',),
     'dividends': ('PaymentsOfDividends', 'PaymentsOfDividendsCommonStock'),
+    'buyback': ('PaymentsForRepurchaseOfCommonStock', 'PaymentsForRepurchaseOfEquity'),
+    'sbc': ('ShareBasedCompensation', 'AllocatedShareBasedCompensationExpense'),
+    'rnd': ('ResearchAndDevelopmentExpense', 'ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost'),
+    'interestExpense': ('InterestExpense', 'InterestExpenseNonoperating', 'InterestExpenseDebt'),
 }
 STOCK_TAGS = {
     'equity': ('StockholdersEquity',),
@@ -43,6 +49,10 @@ STOCK_TAGS = {
     'debtTotal': ('LongTermDebt',),
     'operatingLeases': ('OperatingLeaseLiability',),
     'financeLeases': ('FinanceLeaseLiability',),
+    'inventories': ('InventoryNet',),
+    'ppe': ('PropertyPlantAndEquipmentNet',),
+    'goodwill': ('Goodwill',),
+    'retained': ('RetainedEarningsAccumulatedDeficit',),
 }
 
 
@@ -168,7 +178,7 @@ def rows(symbol, period):
     years = sorted({(s, e) for (s, e) in flows['revenue'] or flows['netIncome'] if 300 <= _days(s, e) <= 380})
     if period == 'annual':
         values = {k: {e: v for (s, e), v in f.items() if (s, e) in years} for k, f in flows.items()}
-        ends = sorted({e for _, e in years})[-8:]
+        ends = sorted({e for _, e in years})[-10:]
     else:
         values = {k: _quarters(f, years) for k, f in flows.items()}
         # Seven years of quarters: the multiples' history and five-year growth need them; the table shows the last twelve.
@@ -192,7 +202,8 @@ def rows(symbol, period):
         row['debtWithLeases'] = (row['debt'] or 0) + sum(x for x in leases if x is not None) if row['debt'] is not None or any(x is not None for x in leases) else None
         row.pop('investments')
         row['capex'] = abs(row['capex']) if row['capex'] is not None else None
-        row['dividends'] = abs(row['dividends']) if row['dividends'] is not None else None
+        for k in ('dividends', 'buyback', 'interestExpense'):
+            row[k] = abs(row[k]) if row[k] is not None else None
         row['freeCash'] = row['operatingCash'] - row['capex'] if row['operatingCash'] is not None and row['capex'] is not None else None
         # The count closest after the period end (a filing's cover states it a few weeks later), else the last before it.
         after = [d for d in counts if d >= end and _days(end, d) <= 120]

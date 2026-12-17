@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
 import { useLocale } from "next-intl";
-import { ArrowRight, Loader2, Search } from "lucide-react";
+import { ArrowRight, Heart, Loader2, Search } from "lucide-react";
 import AssetPage from "./AssetPage";
 import { Avatar } from "./Portfolio";
 import CompanyLogo from "./CompanyLogo";
@@ -23,12 +23,28 @@ export default function Home({ onOpenAnalysis, onNewAnalysis, onUpgrade, onUsage
   const [q, setQ] = useState(""), [open, setOpen] = useState(false), [index, setIndex] = useState(-1), [symbol, setSymbol] = useState<string | null>(null);
   const [found, setFound] = useState<{ term: string; list: Company[] }>({ term: "", list: [] }), [searching, setSearching] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const [favorites, setFavorites] = useState<Company[]>([]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => { const tag = document.activeElement?.tagName; if (e.key === "/" && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") { e.preventDefault(); input.current?.focus(); } };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, []);
+  // The user's favorite companies come first; popular ones fill the rest of the row. Read again on each return to Home.
+  useEffect(() => {
+    if (symbol) return;
+    let live = true;
+    (async () => {
+      try {
+        const token = await getToken();
+        if (!token) return;
+        const response = await fetch(`${API}/api/assets/favorites`, { cache: "no-store", headers: { Authorization: `Bearer ${token}` } });
+        const body = response.ok ? await response.json() : null;
+        if (live && body && Array.isArray(body.favorites)) setFavorites(body.favorites.filter((f: { symbol?: unknown }) => typeof f.symbol === "string").map((f: { symbol: string; name?: string }) => ({ name: f.name || f.symbol, ticker: f.symbol, market: /\d$/.test(f.symbol) ? "B3" : "Nasdaq" })));
+      } catch { /* the popular list stays */ }
+    })();
+    return () => { live = false; };
+  }, [getToken, symbol]);
   useEffect(() => {
     const term = q.trim();
     if (term.length < 2) return;
@@ -62,6 +78,7 @@ export default function Home({ onOpenAnalysis, onNewAnalysis, onUpgrade, onUsage
     if (pick) choose(pick.ticker);
     else if (OPENS.test(typed)) choose(typed);
   };
+  const chips = [...favorites.map(c => ({ ...c, favorite: true })), ...POPULAR.filter(c => !favorites.some(f => f.ticker === c.ticker)).map(c => ({ ...c, favorite: false }))].slice(0, Math.max(POPULAR.length, favorites.length));
   if (symbol) return <AssetPage symbol={symbol} onBack={() => setSymbol(null)} backLabel={en ? "Home" : "Início"} onOpenAnalysis={onOpenAnalysis} onNewAnalysis={onNewAnalysis} onUpgrade={onUpgrade} onUsageChange={onUsageChange} />;
 
   return <section className={styles.home}>
@@ -82,8 +99,8 @@ export default function Home({ onOpenAnalysis, onNewAnalysis, onUpgrade, onUsage
       </div>}
     </form>
     <div className={styles.popular}>
-      <p className={styles.popularTitle}>{en ? "Popular with investors" : "Populares entre investidores"}</p>
-      <div className={styles.chips}>{POPULAR.map(c => <button key={c.ticker} type="button" className={styles.chip} onClick={() => choose(c.ticker)} aria-label={`${c.name} (${c.ticker})`}><Avatar symbol={c.ticker} />{c.name}</button>)}</div>
+      <p className={styles.popularTitle}>{favorites.length ? (en ? "Your favorites and popular companies" : "Suas favoritas e populares") : (en ? "Popular with investors" : "Populares entre investidores")}</p>
+      <div className={styles.chips}>{chips.map(c => <button key={c.ticker} type="button" className={styles.chip} onClick={() => choose(c.ticker)} aria-label={`${c.name} (${c.ticker})${c.favorite ? (en ? ", favorite" : ", favorita") : ""}`}><Avatar symbol={c.ticker} />{c.name}{c.favorite && <Heart size={13} aria-hidden="true" className="text-[#e0457b]" fill="#e0457b" />}</button>)}</div>
     </div>
   </section>;
 }

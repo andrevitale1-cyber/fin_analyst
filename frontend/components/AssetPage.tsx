@@ -3,9 +3,10 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useAuth, useUser } from "@clerk/nextjs";
 import { useLocale } from "next-intl";
-import { AlertTriangle, ArrowLeft, BookOpen, Building2, CalendarDays, ChevronRight, ExternalLink, Globe2, Landmark, MapPin, Plus, ScrollText, Star, Table2, UserRound, Users, Coins, DollarSign, Download, FileText, LayoutGrid, Loader2, Mic, Percent as PercentIcon, Sparkles, TrendingUp, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Heart, BookOpen, Building2, CalendarDays, ChevronRight, ExternalLink, Globe2, Landmark, MapPin, Plus, ScrollText, Star, Table2, UserRound, Users, Coins, DollarSign, Download, FileText, LayoutGrid, Loader2, Mic, Percent as PercentIcon, Sparkles, TrendingUp, X } from "lucide-react";
 import { Avatar, Card, Money, Pill, message } from "./Portfolio";
 import styles from "./AssetPage.module.css";
+import CompanyLogo from "./CompanyLogo";
 import { publishedReportForCompany } from "../lib/publishedReports";
 import { reportMatches } from "../lib/reportMatch";
 
@@ -16,7 +17,7 @@ type ResultsHighlights = { score: number | null; points: string[]; verdict: stri
 type CallHighlights = { tone: string | null; points: string[] };
 type Quarter = { year: number; quarter: number; released: boolean; releaseUrl: string | null; results: Saved<ResultsHighlights>; call: Saved<CallHighlights> };
 type Point = { time: string; close: number };
-type Metric = "marketCap" | "pe" | "pb" | "evEbitda" | "evEbit" | "pEbit" | "pAssets" | "psr" | "eps" | "bvps" | "dividendYield" | "payout" | "roe" | "roic" | "roa" | "grossMargin" | "ebitdaMargin" | "netMargin" | "netDebtEbitda" | "netDebtEquity" | "currentRatio" | "cagrRevenue5y" | "cagrProfit5y";
+type Metric = "marketCap" | "pe" | "pb" | "psr" | "pEbitda" | "pEbit" | "pFco" | "pFcl" | "pAssets" | "evRevenue" | "evEbitda" | "evEbit" | "eps" | "bvps" | "dps" | "dividendYield" | "buybackYield" | "totalYield" | "dividendYield5y" | "payout" | "retainedEarnings" | "grossMargin" | "ebitdaMargin" | "ebitMargin" | "netMargin" | "daEbitda" | "rndRevenue" | "capexRevenue" | "capexDa" | "capexFco" | "sbcFco" | "ppeAssets" | "goodwillAssets" | "roe" | "roic" | "roa" | "cagrRevenue5y" | "cagrEbit5y" | "cagrProfit5y" | "cagrEps5y" | "cagrFco5y" | "netDebtEbitda" | "netDebtEquity" | "debtEquity" | "currentRatio" | "quickRatio" | "interestCoverage";
 type Asset = {
   symbol: string;
   quote: { price: number | null; changePercent: number | null; currency: string; asOf: string | number | null; source: string | null; points: Point[] };
@@ -26,7 +27,7 @@ type Asset = {
 };
 type Profile = { name: string | null; sector: string | null; industry: string | null; website: string | null; about: string | null; source: { name: string; url: string | null } | null;
   founded?: number | null; headquarters?: string | null; employees?: number | null; ceo?: string | null; segment?: string | null; registrar?: string | null };
-type StatementRow = { end: string; ttm?: boolean } & Partial<Record<"revenue" | "ebitda" | "ebitdaMargin" | "ebit" | "financialResult" | "taxes" | "discontinued" | "netIncome" | "netMargin" | "equity" | "roe" | "cash" | "debt" | "debtWithLeases" | "freeCash" | "dividends" | "payout" | "dy", number | null>>;
+type StatementRow = { end: string; ttm?: boolean } & Partial<Record<"revenue" | "ebitda" | "ebitdaMargin" | "da" | "ebit" | "financialResult" | "taxes" | "discontinued" | "netIncome" | "netMargin" | "equity" | "roe" | "cash" | "debt" | "debtWithLeases" | "netDebtEbitda" | "operatingCash" | "freeCash" | "dividends" | "payout" | "dy", number | null>>;
 type NewAnalysis = (company: { name: string; ticker: string; market: string }) => void;
 type Job = { key: string; kind: "results" | "call" | "transcript" | "release" };
 type Authorized = (path: string, init?: RequestInit) => Promise<Response>;
@@ -133,39 +134,63 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
 }
 
 // Multiples: every figure is a button; the selected one opens its quarterly history over the page.
-const MULTIPLE_KIND: Record<Metric, "x" | "pct" | "money" | "num"> = { pe: "x", pb: "x", evEbitda: "x", dividendYield: "pct", marketCap: "money", evEbit: "x", pEbit: "x", pAssets: "x", psr: "x", payout: "pct", roe: "pct", roic: "pct", roa: "pct", grossMargin: "pct", ebitdaMargin: "pct", netMargin: "pct", netDebtEbitda: "x", netDebtEquity: "x", currentRatio: "num", eps: "num", bvps: "num", cagrRevenue5y: "pct", cagrProfit5y: "pct" };
-const NAMES = (en: boolean): Record<Metric, string> => ({ pe: en ? "P/E" : "P/L", pb: en ? "P/B" : "P/VP", evEbitda: "EV/EBITDA", dividendYield: "Dividend yield 12m", marketCap: en ? "Market value" : "Valor de mercado", evEbit: "EV/EBIT", pEbit: "P/EBIT", pAssets: en ? "P/Assets" : "P/Ativo", psr: "PSR", payout: "Payout", roe: "ROE", roic: "ROIC", roa: "ROA", grossMargin: en ? "Gross margin" : "Margem bruta", ebitdaMargin: en ? "EBITDA margin" : "Margem EBITDA", netMargin: en ? "Net margin" : "Margem líquida", netDebtEbitda: en ? "Net debt/EBITDA" : "Dív. líq./EBITDA", netDebtEquity: en ? "Net debt/Equity" : "Dív. líq./PL", currentRatio: en ? "Current ratio" : "Liquidez corrente", eps: en ? "EPS" : "LPA", bvps: en ? "Book value/share" : "VPA", cagrRevenue5y: en ? "Revenue CAGR 5y" : "CAGR receita 5a", cagrProfit5y: en ? "Earnings CAGR 5y" : "CAGR lucro 5a" });
+const MULTIPLE_KIND: Record<Metric, "x" | "pct" | "money" | "num"> = { marketCap: "money", pe: "x", pb: "x", psr: "x", pEbitda: "x", pEbit: "x", pFco: "x", pFcl: "x", pAssets: "x", evRevenue: "x", evEbitda: "x", evEbit: "x", eps: "num", bvps: "num", dps: "num", dividendYield: "pct", buybackYield: "pct", totalYield: "pct", dividendYield5y: "pct", payout: "pct", retainedEarnings: "money", grossMargin: "pct", ebitdaMargin: "pct", ebitMargin: "pct", netMargin: "pct", daEbitda: "pct", rndRevenue: "pct", capexRevenue: "pct", capexDa: "pct", capexFco: "pct", sbcFco: "pct", ppeAssets: "pct", goodwillAssets: "pct", roe: "pct", roic: "pct", roa: "pct", cagrRevenue5y: "pct", cagrEbit5y: "pct", cagrProfit5y: "pct", cagrEps5y: "pct", cagrFco5y: "pct", netDebtEbitda: "x", netDebtEquity: "x", debtEquity: "x", currentRatio: "num", quickRatio: "num", interestCoverage: "x" };
+const NAMES = (en: boolean): Record<Metric, string> => ({ marketCap: en ? "Market value" : "Valor de mercado", pe: en ? "P/E" : "P/L", pb: en ? "P/B" : "P/VPA", psr: en ? "P/Sales" : "P/Receita", pEbitda: en ? "P/EBITDA" : "P/EBITDA", pEbit: en ? "P/EBIT" : "P/EBIT", pFco: en ? "P/OCF" : "P/FCO", pFcl: en ? "P/FCF" : "P/FCL", pAssets: en ? "P/Assets" : "P/Ativo", evRevenue: en ? "EV/Sales" : "EV/Receita", evEbitda: en ? "EV/EBITDA" : "EV/EBITDA", evEbit: en ? "EV/EBIT" : "EV/EBIT", eps: en ? "EPS" : "LPA", bvps: en ? "Book value/share" : "VPA", dps: en ? "Dividend per share" : "Dividendo por ação", dividendYield: en ? "Dividend yield" : "Dividend yield", buybackYield: en ? "Buyback yield" : "Buyback yield", totalYield: en ? "Total yield" : "Total yield", dividendYield5y: en ? "Dividend yield 5y" : "Dividend yield 5 anos", payout: en ? "Payout" : "Payout", retainedEarnings: en ? "Retained earnings" : "Lucros retidos", grossMargin: en ? "Gross margin" : "Margem bruta", ebitdaMargin: en ? "EBITDA margin" : "Margem EBITDA", ebitMargin: en ? "EBIT margin" : "Margem EBIT", netMargin: en ? "Net margin" : "Margem líquida", daEbitda: en ? "D&A/EBITDA" : "D&A/EBITDA", rndRevenue: en ? "R&D/Sales" : "P&D/Receita", capexRevenue: en ? "Capex/Sales" : "Capex/Receita", capexDa: en ? "Capex/D&A" : "Capex/D&A", capexFco: en ? "Capex/OCF" : "Capex/FCO", sbcFco: en ? "SBC/OCF" : "SBC/FCO", ppeAssets: en ? "% Fixed assets" : "% Imobilizado", goodwillAssets: en ? "% Goodwill" : "% Goodwill", roe: en ? "ROE" : "ROE", roic: en ? "ROIC" : "ROIC", roa: en ? "ROA" : "ROA", cagrRevenue5y: en ? "Revenue CAGR 5y" : "CAGR receita 5 anos", cagrEbit5y: en ? "EBIT CAGR 5y" : "CAGR lucro op. 5 anos", cagrProfit5y: en ? "Earnings CAGR 5y" : "CAGR lucro líq. 5 anos", cagrEps5y: en ? "EPS CAGR 5y" : "CAGR LPA 5 anos", cagrFco5y: en ? "OCF CAGR 5y" : "CAGR FCO 5 anos", netDebtEbitda: en ? "Net debt/EBITDA" : "Dív. líq./EBITDA", netDebtEquity: en ? "Net debt/Equity" : "Dív. líq./PL", debtEquity: en ? "Debt/Equity" : "Dívida/PL", currentRatio: en ? "Current ratio" : "Liquidez corrente", quickRatio: en ? "Quick ratio" : "Liquidez seca", interestCoverage: en ? "Interest coverage" : "Cobertura de juros" });
 const HELP: Record<Metric, [string, string]> = {
   marketCap: ["Quanto a empresa vale pelo último preço negociado.", "What the company is worth at the last traded price."],
   pe: ["Preço dividido pelo lucro por ação: quantos anos de lucro o mercado paga.", "Price over earnings per share: years of profit the market pays for."],
   pb: ["Preço dividido pelo patrimônio líquido por ação.", "Price over book value per share."],
+  psr: ["Valor de mercado dividido pela receita líquida dos últimos 12 meses.", "Market value over net revenue of the last 12 months."],
+  pEbitda: ["Valor de mercado dividido pelo EBITDA, como o P/L usando o EBITDA no lugar do lucro.", "Market value over EBITDA, like P/E with EBITDA in place of profit."],
+  pEbit: ["Valor de mercado dividido pelo EBIT, o lucro operacional.", "Market value over EBIT, the operating profit."],
+  pFco: ["Valor de mercado dividido pelo fluxo de caixa operacional.", "Market value over operating cash flow."],
+  pFcl: ["Valor de mercado dividido pelo fluxo de caixa livre.", "Market value over free cash flow."],
+  pAssets: ["Valor de mercado dividido pelo ativo total.", "Market value over total assets."],
+  evRevenue: ["Valor da firma dividido pela receita líquida. Dívida sem leasing.", "Enterprise value over net revenue. Debt excludes leases."],
   evEbitda: ["Valor da firma dividido pelo EBITDA, a geração operacional de caixa. Dívida sem leasing.", "Enterprise value over EBITDA, the operating cash generation. Debt excludes leases."],
   evEbit: ["Valor da firma dividido pelo EBIT, o lucro operacional. Dívida sem leasing.", "Enterprise value over EBIT, the operating profit. Debt excludes leases."],
-  pEbit: ["Preço da ação dividido pelo EBIT por ação.", "Share price over EBIT per share."],
-  pAssets: ["Valor de mercado dividido pelo ativo total.", "Market value over total assets."],
-  psr: ["Valor de mercado dividido pela receita líquida.", "Market value over net revenue."],
   eps: ["Lucro líquido por ação nos últimos 12 meses.", "Net income per share over the last 12 months."],
   bvps: ["Patrimônio líquido por ação.", "Book value per share."],
+  dps: ["Proventos pagos por ação nos últimos 12 meses.", "Payouts per share over the last 12 months."],
   dividendYield: ["Proventos dos últimos 12 meses sobre o preço atual.", "Payouts of the last 12 months over the current price."],
+  buybackYield: ["Recompras de ações dos últimos 12 meses sobre o valor de mercado.", "Share buybacks of the last 12 months over market value."],
+  totalYield: ["Dividend yield somado ao buyback yield: o retorno total pago ao acionista.", "Dividend yield plus buyback yield: the total paid back to shareholders."],
+  dividendYield5y: ["Média do dividend yield de cada um dos últimos 5 anos.", "Average dividend yield of each of the last 5 years."],
   payout: ["Parcela do lucro distribuída em proventos.", "Share of profit paid out to shareholders."],
+  retainedEarnings: ["Reservas de lucros e lucros ou prejuízos acumulados no patrimônio.", "Earnings reserves and accumulated profit or loss in equity."],
+  grossMargin: ["Quanto sobra da receita depois dos custos dos produtos e serviços.", "What is left of revenue after cost of goods and services."],
+  ebitdaMargin: ["EBITDA sobre a receita líquida.", "EBITDA over net revenue."],
+  ebitMargin: ["Lucro operacional sobre a receita líquida.", "Operating profit over net revenue."],
+  netMargin: ["Lucro líquido sobre a receita líquida.", "Net income over net revenue."],
+  daEbitda: ["Quanto do EBITDA é depreciação e amortização.", "How much of EBITDA is depreciation and amortization."],
+  rndRevenue: ["Gasto com pesquisa e desenvolvimento sobre a receita. Só para empresas dos EUA, que informam essa linha.", "Research and development spending over revenue. US companies only, which report this line."],
+  capexRevenue: ["Investimento em imobilizado e intangível sobre a receita.", "Investment in fixed and intangible assets over revenue."],
+  capexDa: ["Investimento comparado à depreciação e amortização: acima de 100% a empresa investe mais do que desgasta.", "Investment against depreciation and amortization: above 100% the company invests more than it wears out."],
+  capexFco: ["Parcela do fluxo de caixa operacional usada em investimento.", "Share of operating cash flow spent on investment."],
+  sbcFco: ["Remuneração em ações sobre o fluxo de caixa operacional.", "Stock-based compensation over operating cash flow."],
+  ppeAssets: ["Imobilizado sobre o ativo total.", "Fixed assets over total assets."],
+  goodwillAssets: ["Ágio de aquisições (goodwill) sobre o ativo total.", "Goodwill from acquisitions over total assets."],
   roe: ["Lucro líquido sobre o patrimônio líquido.", "Net income over shareholders' equity."],
   roic: ["Retorno sobre o capital investido no negócio.", "Return on the capital invested in the business."],
   roa: ["Lucro líquido sobre o ativo total.", "Net income over total assets."],
-  grossMargin: ["Quanto sobra da receita depois dos custos dos produtos.", "What is left of revenue after cost of goods."],
-  ebitdaMargin: ["EBITDA sobre a receita líquida.", "EBITDA over net revenue."],
-  netMargin: ["Lucro líquido sobre a receita líquida.", "Net income over net revenue."],
   cagrRevenue5y: ["Crescimento anual composto da receita em 5 anos.", "Compound annual revenue growth over 5 years."],
-  cagrProfit5y: ["Crescimento anual composto do lucro em 5 anos.", "Compound annual earnings growth over 5 years."],
+  cagrEbit5y: ["Crescimento anual composto do lucro operacional (EBIT) em 5 anos.", "Compound annual growth of operating profit (EBIT) over 5 years."],
+  cagrProfit5y: ["Crescimento anual composto do lucro líquido em 5 anos.", "Compound annual net income growth over 5 years."],
+  cagrEps5y: ["Crescimento anual composto do lucro por ação em 5 anos.", "Compound annual growth of earnings per share over 5 years."],
+  cagrFco5y: ["Crescimento anual composto do fluxo de caixa operacional em 5 anos.", "Compound annual growth of operating cash flow over 5 years."],
   netDebtEbitda: ["Anos de EBITDA necessários para quitar a dívida líquida, sem leasing.", "Years of EBITDA needed to repay net debt, excluding leases."],
   netDebtEquity: ["Dívida líquida, sem leasing, em proporção ao patrimônio líquido.", "Net debt, excluding leases, relative to shareholders' equity."],
-  currentRatio: ["Capacidade de pagar as dívidas de curto prazo.", "Ability to pay short-term obligations."],
+  debtEquity: ["Dívida bruta, sem leasing, em proporção ao patrimônio líquido.", "Gross debt, excluding leases, relative to shareholders' equity."],
+  currentRatio: ["Ativo circulante sobre o passivo circulante: capacidade de pagar as dívidas de curto prazo.", "Current assets over current liabilities: ability to pay short-term obligations."],
+  quickRatio: ["Liquidez corrente sem os estoques.", "Current ratio without inventories."],
+  interestCoverage: ["Lucro operacional sobre as despesas financeiras: quantas vezes o EBIT paga os juros.", "Operating profit over financial expenses: how many times EBIT pays the interest."],
 };
 const TABS: [string, string, string, typeof DollarSign, Metric[]][] = [
-  ["valuation", "Valuation", "Valuation", DollarSign, ["marketCap", "pe", "pb", "evEbitda", "evEbit", "pEbit", "pAssets", "psr", "eps", "bvps"]],
-  ["dividends", "Proventos", "Dividends", Coins, ["dividendYield", "payout"]],
-  ["profit", "Rentabilidade", "Profitability", PercentIcon, ["roe", "roic", "roa", "grossMargin", "ebitdaMargin", "netMargin"]],
-  ["growth", "Crescimento", "Growth", TrendingUp, ["cagrRevenue5y", "cagrProfit5y"]],
-  ["debt", "Endividamento", "Leverage", AlertTriangle, ["netDebtEbitda", "netDebtEquity", "currentRatio"]],
+  ["valuation", "Valuation", "Valuation", DollarSign, ["marketCap", "pe", "pb", "psr", "pEbitda", "pEbit", "pFco", "pFcl", "evRevenue", "evEbitda", "evEbit", "pAssets", "eps", "bvps"]],
+  ["dividends", "Proventos", "Dividends", Coins, ["dps", "dividendYield", "buybackYield", "totalYield", "dividendYield5y", "payout", "retainedEarnings"]],
+  ["profit", "Lucratividade", "Profitability", PercentIcon, ["grossMargin", "ebitdaMargin", "ebitMargin", "netMargin", "daEbitda", "rndRevenue", "capexRevenue", "capexDa", "capexFco", "sbcFco", "ppeAssets", "goodwillAssets", "roe", "roic", "roa"]],
+  ["growth", "Crescimento", "Growth", TrendingUp, ["cagrRevenue5y", "cagrEbit5y", "cagrProfit5y", "cagrEps5y", "cagrFco5y"]],
+  ["debt", "Alavancagem", "Leverage", AlertTriangle, ["netDebtEbitda", "netDebtEquity", "debtEquity", "currentRatio", "quickRatio", "interestCoverage"]],
 ];
 
 function formatMetric(id: Metric, v: number | null | undefined, en: boolean, currency: string) {
@@ -181,30 +206,32 @@ function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbo
   const auth = useRef(authorized);
   useEffect(() => { auth.current = authorized; }, [authorized]);
   useEffect(() => {
-    let live = true;
-    auth.current(`/api/assets/${encodeURIComponent(symbol)}/multiples-history?metric=${id}`)
+    let live = true, tries = 0, timer = 0;
+    // CVM's annual filings are read in the background on a first visit: ask again while they are.
+    const ask = () => auth.current(`/api/assets/${encodeURIComponent(symbol)}/multiples-history?metric=${id}`)
       .then(r => { if (!r.ok) throw new Error("multiples"); return r.json(); })
-      .then(b => { if (live) setPoints(b.points); })
+      .then(b => { if (!live) return; if (b.pending && ++tries <= 60) { timer = window.setTimeout(ask, 6000); return; } setPoints(b.points ?? []); })
       .catch(() => { if (live) setFailed(true); });
-    return () => { live = false; };
+    ask();
+    return () => { live = false; window.clearTimeout(timer); };
   }, [symbol, id]);
   const show = (v: number | null) => formatMetric(id, v, en, currency);
   const values = (points ?? []).map(p => p.value), min = Math.min(...values), max = Math.max(...values), mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null, span = max - min || 1;
   const y = (v: number) => (38 - (v - min) / span * 36).toFixed(2);
-  const date = (t: string) => { const d = new Date(t); return String(d.getUTCMonth() + 1).padStart(2, "0") + "/" + String(d.getUTCFullYear()).slice(2); };
+  const date = (t: string) => t.slice(5, 7) === "12" ? t.slice(0, 4) : `${t.slice(5, 7)}/${t.slice(0, 4)}`;
   return <div>
-    <p className="text-sm text-[#70707d]">{en ? "Quarterly history" : "Série histórica trimestral"}</p>
+    <p className="text-sm text-[#70707d]">{en ? "Yearly history, last 10 years" : "Série histórica anual, últimos 10 anos"}</p>
     {failed ? <p className="mt-2 text-sm text-[#70707d]">{en ? "Could not load the history." : "Não foi possível carregar a série histórica."}</p>
       : !points ? <p className="mt-2 text-sm text-[#70707d]">{en ? "Loading…" : "Carregando…"}</p>
-        : values.length < 2 ? <p className="mt-2 text-sm text-[#70707d]">{id === "dividendYield" || id === "payout" ? (en ? "This indicator shows today's value only for now." : "Por enquanto este indicador mostra só o valor de hoje.") : (en ? "Not enough history yet." : "Ainda não há histórico suficiente.")}</p>
+        : values.length < 2 ? <p className="mt-2 text-sm text-[#70707d]">{["dividendYield", "payout", "dps", "totalYield", "dividendYield5y"].includes(id) ? (en ? "This indicator shows today's value only for now." : "Por enquanto este indicador mostra só o valor de hoje.") : (en ? "Not enough history yet." : "Ainda não há histórico suficiente.")}</p>
           : <>
             <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="mt-3 h-36 w-full" role="img" aria-label={`${name} ${en ? "history" : "série histórica"}`}>
               {mean != null && <line x1="0" x2="100" y1={y(mean)} y2={y(mean)} stroke="#b9bfe9" strokeWidth="1" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
               <polyline points={values.map((v, i) => `${(i / (values.length - 1) * 100).toFixed(2)},${y(v)}`).join(" ")} fill="none" stroke="#5266eb" strokeWidth="1.75" vectorEffect="non-scaling-stroke" />
             </svg>
-            <p aria-hidden="true" className="mt-1 flex justify-between text-xs tabular-nums text-[#70707d]">{[0, 0.25, 0.5, 0.75, 1].map(f => Math.round(f * (points.length - 1))).filter((v, i, a) => a.indexOf(v) === i).map(i => <span key={i}>{date(points[i].time)}</span>)}</p>
+            <p aria-hidden="true" className="mt-1 flex justify-between text-xs tabular-nums text-[#70707d]">{(points.length <= 6 ? points.map((_, i) => i) : [0, 0.25, 0.5, 0.75, 1].map(f => Math.round(f * (points.length - 1)))).filter((v, i, a) => a.indexOf(v) === i).map(i => <span key={i}>{date(points[i].time)}</span>)}</p>
             <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">{([[en ? "Current" : "Atual", values[values.length - 1]], [en ? "Minimum" : "Mínimo", min], [en ? "Average" : "Média", mean], [en ? "Maximum" : "Máximo", max]] as [string, number | null][]).map(([label, v]) => <div key={label}><dt className="text-xs text-[#70707d]">{label}</dt><dd className="tabular-nums">{show(v)}</dd></div>)}</dl>
-            <p className="mt-3 text-xs text-[#70707d]">{en ? "Each quarter uses the last 12 months of results and that day's closing price. The dashed line is the average." : "Cada trimestre usa os resultados dos últimos 12 meses e o preço de fechamento do dia. A linha tracejada é a média."}</p>
+            <p className="mt-3 text-xs text-[#70707d]">{en ? "Each point uses that fiscal year's results and the closing price at its end. The dashed line is the average." : "Cada ponto usa os resultados do ano fiscal e o preço de fechamento no fim dele. A linha tracejada é a média."}</p>
           </>}
   </div>;
 }
@@ -248,7 +275,7 @@ function MultiplesCard({ asset, symbol, authorized, en }: { asset: Asset; symbol
       </button>; })}
     </div>
     {asset.multiplesPending && <p className="mt-3 flex items-center gap-2 text-xs text-[#70707d]"><Loader2 size={14} className="animate-spin" aria-hidden="true" />{en ? "Reading the latest statements filed with CVM. The figures fill in on their own." : "Lendo os últimos balanços entregues à CVM. Os números aparecem sozinhos."}</p>}
-    <p className="mt-3 text-xs text-[#70707d]">{en ? "Values at today's price over the last 12 months of results; a dash means the source has no value now. Tap a figure to see its history." : "Valores pelo preço de hoje sobre os resultados dos últimos 12 meses; traço quando a fonte não tem o valor agora. Toque num número para ver o histórico."}</p>
+    <p className="mt-3 text-xs text-[#70707d]">{en ? "Values at today's price over the last 12 months of results, or the last fiscal year where the quarter lacks the line; growth spans the last 5 fiscal years. A dash means the filings don't give the figure. Tap a figure to see the last 10 years." : "Valores pelo preço de hoje sobre os resultados dos últimos 12 meses, ou o último ano fiscal quando o trimestre não traz a linha; o crescimento cobre os últimos 5 anos fiscais. Traço quando os balanços não trazem o dado. Toque num número para ver os últimos 10 anos."}</p>
     {metric && current[4].includes(metric) && <MultipleSheet name={names[metric]} help={HELP[metric][en ? 1 : 0]} en={en} onClose={() => setMetric(null)}><MultipleHistory key={metric} symbol={symbol} id={metric} name={names[metric]} authorized={authorized} en={en} currency={asset.quote.currency} /></MultipleSheet>}
   </div>;
 }
@@ -320,11 +347,11 @@ function UserRating({ symbol, authorized, en }: { symbol: string; authorized: Au
       .finally(() => setBusy(false));
   };
   const locale = en ? "en-US" : "pt-BR", shown = hover || state?.mine || 0;
-  return <div className="w-full rounded-xl border border-[#ededf0] px-3 py-2 sm:w-auto sm:text-right">
+  return <div className="rounded-xl border border-[#e6e6eb] bg-white px-3 py-1.5 text-center">
     {state && state.count > 0 && state.average != null
       ? <><Stars value={state.average} en={en} size={16} /><span className="mt-0.5 block text-[11px] text-[#70707d]">{en ? "Users' rating" : "Nota dos usuários"} · {state.count.toLocaleString(locale)} {state.count === 1 ? (en ? "vote" : "voto") : (en ? "votes" : "votos")}</span></>
       : <span className="block text-[11px] text-[#70707d]">{state ? (en ? "No user has rated it yet" : "Nenhum usuário avaliou ainda") : loadFailed ? (en ? "Could not load the ratings right now." : "Não foi possível carregar as notas agora.") : (en ? "Loading ratings…" : "Carregando notas…")}</span>}
-    <div className="mt-2 flex items-center gap-2 sm:justify-end">
+    <div className="mt-1 flex items-center justify-center gap-2">
       <span className="text-[11px] text-[#70707d]">{en ? "Your rating" : "Sua nota"}</span>
       <div role="radiogroup" aria-label={en ? "Your rating" : "Sua nota"} className="inline-flex" onMouseLeave={() => setHover(0)}>
         {[1, 2, 3, 4, 5].map(n => <button key={n} type="button" role="radio" aria-checked={state?.mine === n} aria-label={`${n} ${n === 1 ? (en ? "star" : "estrela") : (en ? "stars" : "estrelas")}`} disabled={busy || !state}
@@ -355,10 +382,21 @@ export function Stars({ value, en, size = 14, label = true }: { value: number | 
 }
 
 // What the company does, the facts an investor looks up first, and what users rate it.
-function About({ profile, en, marketCap, currency, rating }: { profile: Profile | null | undefined; en: boolean; marketCap: number | null | undefined; currency: string; rating: ReactNode }) {
+// "MICROSOFT CORP" reads as "Microsoft": registry names come in capitals with the legal suffix.
+export function displayName(name: string | null | undefined) {
+  const raw = (name || "").trim();
+  if (!raw || raw !== raw.toUpperCase()) return raw;
+  const words = raw.split(/\s+/);
+  while (words.length > 1 && /^(CORP\.?|CORPORATION|INC\.?|CO\.?|LTD\.?|PLC|S\.?A\.?|S\/A|N\.?V\.?|AG|SE)$/.test(words[words.length - 1])) words.pop();
+  return words.map(w => w.length <= 2 || /[.&/]/.test(w) ? w : w[0] + w.slice(1).toLowerCase()).join(" ");
+}
+
+// What the company does, the facts an investor looks up first, what users rate it and whether it is a favorite.
+function About({ symbol, profile, en, marketCap, currency, rating, favorite }: { symbol: string; profile: Profile | null | undefined; en: boolean; marketCap: number | null | undefined; currency: string; rating: ReactNode; favorite: ReactNode }) {
+  const [more, setMore] = useState(false);
   if (profile === undefined) return <p className="flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>;
-  const locale = en ? "en-US" : "pt-BR", year = new Date().getFullYear();
-  const tags = [profile?.sector, profile?.industry && profile.industry !== profile.sector ? profile.industry : null].filter(Boolean) as string[];
+  const locale = en ? "en-US" : "pt-BR", year = new Date().getFullYear(), name = displayName(profile?.name) || symbol;
+  const kinds = [profile?.sector, profile?.industry && profile.industry !== profile.sector ? profile.industry : null].filter(Boolean) as string[];
   const facts: [typeof Landmark, string, string, string | null][] = [];
   if (marketCap != null && Number.isFinite(marketCap)) facts.push([DollarSign, new Intl.NumberFormat(locale, { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }).format(marketCap), en ? "Market value" : "Valor de mercado", new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date())]);
   if (profile?.segment) facts.push([Landmark, profile.segment, en ? "Listing" : "Segmento de listagem", null]);
@@ -367,36 +405,69 @@ function About({ profile, en, marketCap, currency, rating }: { profile: Profile 
   if (profile?.registrar) facts.push([ScrollText, profile.registrar, en ? "Share registrar" : "Escriturador", null]);
   if (profile?.employees) facts.push([Users, new Intl.NumberFormat(locale).format(profile.employees), en ? "Employees" : "Funcionários", null]);
   if (profile?.ceo) facts.push([UserRound, profile.ceo, "CEO", null]);
+  const filings = /^[A-Z]{4}\d{1,2}$/.test(symbol) ? null : `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(symbol)}&type=10-K`;
+  const link = "inline-flex items-center gap-1 text-sm font-medium text-[#5266eb] hover:underline focus-visible:outline-2 focus-visible:outline-[#5266eb]";
+  const paragraphs = (profile?.about || "").split(/\n+/).filter(Boolean), long = (profile?.about || "").length > 420;
   return <div>
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0">
-        {profile?.name && <p className="text-lg font-medium">{profile.name}</p>}
-        {tags.length > 0 && <div className="mt-2 flex flex-wrap gap-2">{tags.map(t => <span key={t} className="rounded-full bg-[#f0f0f3] px-2.5 py-1 text-xs text-[#4a4a57]">{t}</span>)}</div>}
-      </div>
-      {rating}
+    <div className="flex flex-col items-center text-center">
+      <span className="grid h-[72px] w-[72px] place-items-center rounded-2xl border border-[#ededf0] bg-white shadow-sm"><CompanyLogo symbol={symbol} company={profile?.name || symbol} className="h-12 w-12" /></span>
+      <h3 className="mt-3 text-2xl font-semibold tracking-tight text-[#1e1e2a] sm:text-[28px]">{name}</h3>
+      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">{favorite}{rating}</div>
+      {kinds.length > 0 && <p className="mt-3 text-[15px] font-medium text-[#5266eb]">{kinds.join(" · ")}</p>}
+      {(profile?.website || filings) && <div className="mt-2 flex flex-wrap justify-center gap-x-5 gap-y-1">
+        {profile?.website && <a href={profile.website} target="_blank" rel="noopener noreferrer" className={link}><Globe2 size={14} aria-hidden="true" />{en ? "Website" : "Site"}</a>}
+        {filings && <a href={filings} target="_blank" rel="noopener noreferrer" className={link}><ScrollText size={14} aria-hidden="true" />SEC</a>}
+      </div>}
     </div>
-    {facts.length > 0 && <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">{facts.map(([Icon, value, name, sub]) => <div key={name} className="min-w-0 rounded-xl border border-[#ededf0] p-3 sm:p-4">
+    {paragraphs.length > 0 ? <div className="mx-auto mt-5 max-w-2xl text-center">
+      <div className={`space-y-3 text-sm leading-6 text-[#2c2c38] ${long && !more ? "line-clamp-6" : ""}`}>{paragraphs.map((p, i) => <p key={i}>{p}</p>)}</div>
+      {long && <button type="button" onClick={() => setMore(m => !m)} aria-expanded={more} className="mt-2 text-sm text-[#5266eb] hover:underline focus-visible:outline-2 focus-visible:outline-[#5266eb]">{more ? (en ? "Show less" : "Ver menos") : (en ? "Read more" : "Ver tudo")}</button>}
+      {profile?.source && <p className="mt-2 text-xs text-[#70707d]">{en ? "Source" : "Fonte"}: {profile.source.url?.startsWith("https://") ? <a href={profile.source.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#5266eb] hover:underline">{profile.source.name}<ExternalLink size={11} aria-hidden="true" /></a> : profile.source.name}</p>}
+    </div> : <p className="mt-5 text-center text-sm text-[#70707d]">{en ? "No description of this company is available right now." : "Ainda não há uma descrição desta empresa disponível."}</p>}
+    {facts.length > 0 && <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">{facts.map(([Icon, value, label, sub]) => <div key={label} className="min-w-0 rounded-xl border border-[#ededf0] p-3 sm:p-4">
       <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-lg bg-[#f3f4fe] text-[#5266eb]"><Icon size={16} /></span>
       <span className="mt-2 block text-base font-medium leading-6 [overflow-wrap:anywhere] sm:text-lg">{value}</span>
-      <span className="block text-xs leading-5 text-[#70707d]">{name}{sub ? ` · ${sub}` : ""}</span>
+      <span className="block text-xs leading-5 text-[#70707d]">{label}{sub ? ` · ${sub}` : ""}</span>
     </div>)}</div>}
-    {profile?.about ? <div className="mt-4 space-y-3 text-sm leading-6 text-[#2c2c38]">{profile.about.split(/\n+/).map((p, i) => <p key={i}>{p}</p>)}</div>
-      : <p className="mt-4 text-sm text-[#70707d]">{en ? "No description of this company is available right now." : "Ainda não há uma descrição desta empresa disponível."}</p>}
-    <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#70707d]">
-      {profile?.source && (profile.source.url?.startsWith("https://") ? <a href={profile.source.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#5266eb] hover:underline">{en ? "Source" : "Fonte"}: {profile.source.name}<ExternalLink size={12} aria-hidden="true" /></a> : <span>{en ? "Source" : "Fonte"}: {profile.source.name}</span>)}
-      {profile?.website && <a href={profile.website} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#5266eb] hover:underline"><Globe2 size={12} aria-hidden="true" />{en ? "Company website" : "Site da empresa"}<ExternalLink size={12} aria-hidden="true" /></a>}
-    </div>
   </div>;
 }
 
+// Marks the company as a favorite; the Home page shows favorites first.
+function FavoriteButton({ symbol, name, authorized, en }: { symbol: string; name: string; authorized: Authorized; en: boolean }) {
+  const [on, setOn] = useState<boolean | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const path = `/api/assets/${encodeURIComponent(symbol)}/favorite`;
+  useEffect(() => {
+    let live = true;
+    authorized(path).then(r => r.ok ? r.json() : Promise.reject(new Error("favorite"))).then(b => { if (live) setOn(!!b.favorite); }).catch(() => { if (live) setError(en ? "Could not load" : "Não carregou"); });
+    return () => { live = false; };
+  }, [authorized, path, en]);
+  const toggle = () => {
+    setBusy(true); setError("");
+    authorized(path, on ? { method: "DELETE" } : { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) })
+      .then(r => r.ok ? r.json() : Promise.reject(new Error("favorite"))).then(() => setOn(!on))
+      .catch(() => setError(en ? "Could not save. Try again." : "Não foi possível salvar. Tente de novo."))
+      .finally(() => setBusy(false));
+  };
+  return <span className="inline-flex flex-col items-center">
+    <button type="button" onClick={toggle} disabled={busy || on === null} aria-pressed={!!on}
+      className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-medium transition disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5266eb] ${on ? "border-[#f2b441] bg-[#fff7e6] text-[#7a5200]" : "border-[#e6e6eb] bg-white text-[#1e1e2a] hover:bg-[#f7f7f9]"}`}>
+      <Heart size={16} aria-hidden="true" className={on ? "text-[#e0457b]" : "text-[#70707d]"} fill={on ? "#e0457b" : "none"} />{on ? (en ? "Favorite" : "Favorita") : (en ? "Add to favorites" : "Favoritar")}
+    </button>
+    {error && <span role="alert" className="mt-1 text-[11px] text-[#a12b2b]">{error}</span>}
+  </span>;
+}
+
 // Results by year (with the last twelve months) or by quarter, in millions, like the statements tables investors read.
-const COLUMNS: [keyof StatementRow, string, string, "m" | "pct"][] = [
-  ["revenue", "Receita líq.", "Net revenue", "m"], ["ebitda", "EBITDA", "EBITDA", "m"], ["ebitdaMargin", "Mrg. EBITDA", "EBITDA mrg.", "pct"],
-  ["ebit", "EBIT", "EBIT", "m"], ["financialResult", "Res. fin.", "Fin. result", "m"], ["taxes", "Impostos", "Taxes", "m"],
-  ["discontinued", "Op. desc.", "Discont. ops", "m"], ["netIncome", "Lucro líq.", "Net income", "m"], ["netMargin", "Mrg. líq.", "Net mrg.", "pct"],
-  ["equity", "Patrimônio", "Equity", "m"], ["roe", "ROE", "ROE", "pct"], ["cash", "Caixa & inv.", "Cash & inv.", "m"],
-  ["debt", "Dívida", "Debt", "m"], ["debtWithLeases", "Dívida c/ leasing", "Debt incl. leases", "m"], ["freeCash", "FCL", "FCF", "m"],
-  ["dividends", "Proventos", "Dividends", "m"], ["payout", "Payout", "Payout", "pct"], ["dy", "DY", "DY", "pct"],
+// Each group of columns has its own color: results, D&A and cash flow, balance sheet, payouts.
+const GROUP_COLOR = { result: "text-[#1f8a4c]", cash: "text-[#3b5bdb]", balance: "text-[#c2452d]", payout: "text-[#a86b00]" } as const;
+const COLUMNS: [keyof StatementRow, string, string, "m" | "pct" | "x", keyof typeof GROUP_COLOR][] = [
+  ["revenue", "Receita líq.", "Net revenue", "m", "result"], ["ebitda", "EBITDA", "EBITDA", "m", "result"], ["ebitdaMargin", "Mrg. EBITDA", "EBITDA mrg.", "pct", "result"],
+  ["da", "D&A", "D&A", "m", "cash"], ["ebit", "EBIT", "EBIT", "m", "result"], ["financialResult", "Res. fin.", "Fin. result", "m", "result"],
+  ["taxes", "Impostos", "Taxes", "m", "result"], ["discontinued", "Op. desc.", "Discont. ops", "m", "result"], ["netIncome", "Lucro líq.", "Net income", "m", "result"],
+  ["netMargin", "Mrg. líq.", "Net mrg.", "pct", "result"], ["equity", "Patrimônio", "Equity", "m", "balance"], ["roe", "ROE", "ROE", "pct", "balance"],
+  ["cash", "Caixa & inv.", "Cash & inv.", "m", "balance"], ["debt", "Dívida", "Debt", "m", "balance"], ["debtWithLeases", "Dívida c/ leasing", "Debt incl. leases", "m", "balance"],
+  ["netDebtEbitda", "DL/EBITDA", "ND/EBITDA", "x", "balance"], ["operatingCash", "FCO", "OCF", "m", "cash"], ["freeCash", "FCL", "FCF", "m", "cash"],
+  ["dividends", "Proventos", "Dividends", "m", "payout"], ["payout", "Payout", "Payout", "pct", "payout"], ["dy", "DY", "DY", "pct", "payout"],
 ];
 
 function StatementsTable({ symbol, authorized, en }: { symbol: string; authorized: Authorized; en: boolean }) {
@@ -417,10 +488,14 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
   }, [authorized, symbol, period, key]);
   const data = got?.key === key ? got : null, locale = en ? "en-US" : "pt-BR";
   const columns = COLUMNS.filter(([id]) => id !== "debtWithLeases" || leases);
-  const label = (row: StatementRow) => row.ttm ? (en ? "LTM" : "12m") : period === "annual" ? row.end.slice(0, 4) : `${row.end.slice(5, 7)}/${row.end.slice(2, 4)}`;
-  const cell = (v: number | null | undefined, kind: "m" | "pct") => v == null || !Number.isFinite(v) ? "—"
+  // Months show the fiscal year's end, as companies like Microsoft close theirs in June.
+  const label = (row: StatementRow) => row.ttm ? `${row.end.slice(5, 7)}/${row.end.slice(2, 4)} ${en ? "LTM" : "12m"}` : period === "annual" ? `${row.end.slice(5, 7)}/${row.end.slice(0, 4)}` : `${row.end.slice(5, 7)}/${row.end.slice(2, 4)}`;
+  const cell = (v: number | null | undefined, kind: "m" | "pct" | "x") => v == null || !Number.isFinite(v) ? "—"
     : kind === "pct" ? `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(v)}%`
+    : kind === "x" ? new Intl.NumberFormat(locale, { maximumFractionDigits: 2, minimumFractionDigits: 2 }).format(v)
     : new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(v / 1e6);
+  // Amounts in green when positive and red when negative; ratios stay neutral and turn red only below zero.
+  const tone = (v: number | null | undefined, kind: "m" | "pct" | "x") => v == null || !Number.isFinite(v) || v === 0 ? "text-[#70707d]" : v < 0 ? "text-[#b83535]" : kind === "m" ? "text-[#1f8a4c]" : "text-[#2c2c38]";
   const seg = "inline-flex h-8 items-center rounded-md px-3 text-sm transition focus-visible:outline-2 focus-visible:outline-[#5266eb]";
   return <div>
     <div className="flex flex-wrap items-center gap-3">
@@ -432,15 +507,15 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
     {!data || (data.pending && data.rows.length === 0) ? <p className="mt-4 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{data?.pending ? (en ? "Reading the statements filed with CVM. The table fills in on its own." : "Lendo os balanços entregues à CVM. A tabela aparece sozinha.") : (en ? "Loading…" : "Carregando…")}</p>
       : data.rows.length === 0 ? <p className="mt-4 text-sm text-[#70707d]">{data.stalled ? (en ? "Reading CVM's statements is taking longer than usual. Open the page again in a few minutes." : "A leitura dos balanços na CVM está demorando mais que o normal. Abra a página de novo em alguns minutos.") : data.failed ? (en ? "Could not load the results table right now." : "Não foi possível carregar a tabela agora.") : (en ? "No statements available for this company yet." : "Ainda não há demonstrativos disponíveis desta empresa.")}</p>
       : <>
-        <div className="mt-4 -mx-5 overflow-x-auto px-5 no-scrollbar sm:mx-0 sm:px-0">
+        <div className="mt-4 overflow-x-auto no-scrollbar">
           <table className="w-full border-separate border-spacing-0 text-right text-sm tabular-nums">
             <thead><tr>
-              <th scope="col" className="sticky left-0 z-10 border-b border-[#ededf0] bg-white px-3 py-2 text-left text-xs font-medium text-[#70707d]">{period === "annual" ? (en ? "Year" : "Ano") : (en ? "Quarter" : "Trimestre")}</th>
-              {columns.map(([id, pt, enName]) => <th key={id} scope="col" className="whitespace-nowrap border-b border-[#ededf0] px-3 py-2 text-xs font-medium text-[#70707d]">{en ? enName : pt}</th>)}
+              <th scope="col" className="sticky left-0 z-10 border-b border-r border-[#ededf0] bg-white px-3 py-2 text-left text-xs font-medium text-[#70707d]">{period === "annual" ? (en ? "Year" : "Ano") : (en ? "Quarter" : "Trimestre")}</th>
+              {columns.map(([id, pt, enName, , group]) => <th key={id} scope="col" className={`whitespace-nowrap border-b border-[#ededf0] px-3 py-2 text-xs font-semibold ${GROUP_COLOR[group]}`}>{en ? enName : pt}</th>)}
             </tr></thead>
-            <tbody>{[...data.rows].reverse().map(row => <tr key={`${row.end}-${row.ttm ? "ttm" : ""}`} className="group">
-              <th scope="row" className="sticky left-0 z-10 whitespace-nowrap border-b border-[#f4f4f7] bg-white px-3 py-2 text-left font-medium group-hover:bg-[#fafafb]">{label(row)}</th>
-              {columns.map(([id, , , kind]) => { const v = row[id] as number | null | undefined; return <td key={id} className={`whitespace-nowrap border-b border-[#f4f4f7] px-3 py-2 group-hover:bg-[#fafafb] ${v != null && v < 0 ? "text-[#b83535]" : ""}`}>{cell(v, kind)}</td>; })}
+            <tbody>{data.rows.map(row => <tr key={`${row.end}-${row.ttm ? "ttm" : ""}`} className="group">
+              <th scope="row" className="sticky left-0 z-10 whitespace-nowrap border-b border-r border-[#f4f4f7] border-r-[#ededf0] bg-white px-3 py-2 text-left font-medium group-hover:bg-[#fafafb]">{label(row)}</th>
+              {columns.map(([id, , , kind]) => { const v = row[id] as number | null | undefined; return <td key={id} className={`whitespace-nowrap border-b border-[#f4f4f7] px-3 py-2 group-hover:bg-[#fafafb] ${tone(v, kind)}`}>{cell(v, kind)}</td>; })}
             </tr>)}</tbody>
           </table>
         </div>
@@ -617,7 +692,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
       {!asset && !error && <p className="mt-10 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>}
 
       {asset && <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6">
-        <div id="sec-about" className="scroll-mt-24"><Card title={en ? "About" : "Sobre"}><About profile={profile} en={en} marketCap={asset.multiples.marketCap} currency={asset.quote.currency} rating={<UserRating key={symbol} symbol={symbol} authorized={authorized} en={en} />} /></Card></div>
+        <div id="sec-about" className="scroll-mt-24"><Card title={en ? "About" : "Sobre"}><About symbol={symbol} profile={profile} en={en} marketCap={asset.multiples.marketCap} currency={asset.quote.currency} rating={<UserRating key={symbol} symbol={symbol} authorized={authorized} en={en} />} favorite={<FavoriteButton key={symbol} symbol={symbol} name={displayName(profile?.name) || symbol} authorized={authorized} en={en} />} /></Card></div>
 
         <div id="sec-quote" className="scroll-mt-24"><Card title={en ? "Quote" : "Cotação"}>
           <p className="flex flex-wrap items-baseline gap-x-3 text-[34px] leading-tight"><Money value={asset.quote.price} currency={asset.quote.currency} /><Pill value={view && view.change != null ? view.change : asset.quote.changePercent} /></p>

@@ -58,6 +58,8 @@ def _field(statement, code, desc):
             return 'taxes'
         if level == 1 and 'OPERACOES DESCONTINUADAS' in desc and not desc.startswith('RESULTADO LIQUIDO DAS OPERACOES CONTINUADAS'):
             return 'discontinued'
+        if level == 2 and code.startswith('3.06.') and desc.startswith('DESPESAS FINANCEIRAS'):
+            return 'interestExpense'
     elif statement == 'BPA':
         if code == '1':
             return 'assets'
@@ -65,6 +67,12 @@ def _field(statement, code, desc):
             return 'currentAssets'
         if code == '1.01.01' and 'CAIXA' in desc:
             return 'cash'
+        if code == '1.01.04' and 'ESTOQUE' in desc:
+            return 'inventories'
+        if code == '1.02.03' and 'IMOBILIZADO' in desc:
+            return 'ppe'
+        if code.startswith('1.02.04.') and level == 3 and re.search(r'GOODWILL|AGIO', desc):
+            return 'goodwill'
     elif statement == 'BPP':
         if level == 1 and 'PATRIMONIO LIQUIDO' in desc:
             return 'equityTotal'
@@ -74,6 +82,8 @@ def _field(statement, code, desc):
             return 'currentLiabilities'
         if level == 2 and code.startswith(('2.01.', '2.02.')) and 'EMPRESTIMOS E FINANCIAMENTOS' in desc:
             return 'debt'
+        if level == 2 and code.startswith(('2.03.', '2.07.', '2.08.')) and re.search(r'RESERVAS? DE LUCRO|LUCROS?( OU |/)PREJUIZOS? ACUMULADOS', desc):
+            return 'retained'
     elif statement == 'DFC_MI':
         if level == 3 and code.startswith('6.01.01.') and ('DEPRECIA' in desc or 'AMORTIZA' in desc) and 'AMORTIZACAO DE' not in desc:
             return 'da'
@@ -83,13 +93,17 @@ def _field(statement, code, desc):
             return 'capex'
         if level == 2 and code.startswith('6.03.') and re.search(r'DIVIDENDO|JUROS SOBRE (O )?CAPITAL', desc):
             return 'dividends'
+        if level == 2 and code.startswith('6.03.') and re.search(r'TESOURARIA|RECOMPRA|AQUISICAO DE ACOES PROPRIAS', desc):
+            return 'buyback'
+        if level == 3 and code.startswith('6.01.01.') and re.search(r'BASEAD[OA]S? EM ACOES|OPCO(ES|OES) DE (COMPRA DE )?ACOES|PLANO DE (OPCOES|ACOES)|STOCK OPTION', desc):
+            return 'sbc'
     return None
 
 
 FLOWS = ('revenue', 'grossProfit', 'ebit', 'netTotal', 'netParent', 'da', 'financialResult', 'taxes', 'discontinued',
-         'operatingCash', 'capex', 'dividends')
-SUMMED = ('debt', 'da', 'capex', 'dividends')
-OPTIONAL = ('capex', 'dividends', 'discontinued')
+         'operatingCash', 'capex', 'dividends', 'interestExpense', 'buyback', 'sbc')
+SUMMED = ('debt', 'da', 'capex', 'dividends', 'buyback', 'sbc', 'goodwill', 'retained')
+OPTIONAL = ('capex', 'dividends', 'discontinued', 'buyback', 'sbc')
 
 
 def _rows(zipped, name):
@@ -106,7 +120,11 @@ def _ours(row, digits, code):
     return bool(code and raw.isdigit() and int(raw) == code)
 
 
-def _read(zipped, kind, year, digits, code, ytd, stocks, shares):
+def _read(zipped, kind, year, digits, code, ytd, stocks, shares, earlier=None):
+    """Read one archive's filings of the issuer into the given dicts.
+
+    With earlier (a pair of dicts), an annual filing's comparative year, the year before it, is kept there too, so
+    one archive gives two years."""
     prefix = f'{kind}_cia_aberta'
     filings = {}
     for row in _rows(zipped, f'{prefix}_{year}.csv'):
@@ -120,22 +138,28 @@ def _read(zipped, kind, year, digits, code, ytd, stocks, shares):
             seen = False
             for row in _rows(zipped, f'{prefix}_{statement}_{scope}_{year}.csv'):
                 ref, end = row.get('DT_REFER', ''), row.get('DT_FIM_EXERC', '')
-                if not _ours(row, digits, code) or filings.get(ref) != int(row.get('VERSAO') or 0) or end != ref:
+                if not _ours(row, digits, code) or filings.get(ref) != int(row.get('VERSAO') or 0):
+                    continue
+                if end == ref:
+                    flows_to, stocks_to = ytd, stocks
+                elif earlier is not None and ref[4:] == '-12-31' and end == f'{int(ref[:4]) - 1}-12-31':
+                    flows_to, stocks_to = earlier
+                else:
                     continue  # comparatives from other periods come from those periods' own filings
                 seen = True
                 if statement in ('DRE', 'DFC_MI') and row.get('DT_INI_EXERC', '') != end[:4] + '-01-01':
                     continue  # flows are read year to date and turned into quarters below
-                code, desc = row.get('CD_CONTA', ''), _plain(row.get('DS_CONTA'))
-                if statement == 'BPP' and code.startswith(('2.01.', '2.02.')) and 'ARRENDAMENTO' in desc and _number(row) is not None:
+                account, desc = row.get('CD_CONTA', ''), _plain(row.get('DS_CONTA'))
+                if statement == 'BPP' and account.startswith(('2.01.', '2.02.')) and 'ARRENDAMENTO' in desc and _number(row) is not None:
                     # Lease liabilities, kept by account so the debt can be shown with and without them.
-                    stocks.setdefault(end, {}).setdefault('_leases', {})[code] = _number(row)
-                field = _field(statement, code, desc)
+                    stocks_to.setdefault(end, {}).setdefault('_leases', {})[account] = _number(row)
+                field = _field(statement, account, desc)
                 value = _number(row) if field != 'eps' else _eps(row)
                 if not field or value is None:
                     continue
-                bucket = (ytd if statement in ('DRE', 'DFC_MI') else stocks).setdefault(end, {})
+                bucket = (flows_to if statement in ('DRE', 'DFC_MI') else stocks_to).setdefault(end, {})
                 if field == 'debt':
-                    bucket.setdefault('_debtLines', {})[code] = value
+                    bucket.setdefault('_debtLines', {})[account] = value
                 if field in SUMMED:
                     bucket[field] = bucket.get(field, 0) + value
                 elif field == 'eps':
@@ -258,14 +282,19 @@ def _build(flows, stocks, shares):
         capex = abs(f['capex']) if f.get('capex') is not None else None
         rows.append({'end': date.fromisoformat(end), 'revenue': f.get('revenue'), 'grossProfit': f.get('grossProfit'),
                      'ebit': f.get('ebit'), 'ebitda': ebitda, 'netIncome': net,
-                     'eps': net / count if net is not None and count else None,
+                     # A comparative year has no share count of its own: its reported earnings per share stand in.
+                     'eps': net / count if net is not None and count else f.get('_eps'),
                      'financialResult': f.get('financialResult'), 'taxes': f.get('taxes'), 'discontinued': f.get('discontinued'),
                      'operatingCash': f.get('operatingCash'), 'capex': capex,
                      'freeCash': f['operatingCash'] - capex if f.get('operatingCash') is not None and capex is not None else None,
                      'dividends': abs(f['dividends']) if f.get('dividends') is not None else None,
                      'assets': s.get('assets'), 'equity': equity, 'currentAssets': s.get('currentAssets'),
                      'currentLiabilities': s.get('currentLiabilities'), 'cash': s.get('cash'), 'debt': debt,
-                     'debtWithLeases': debt_with_leases, 'shares': count, 'sharesOn': classes.get('on'), 'sharesPn': classes.get('pn')})
+                     'debtWithLeases': debt_with_leases, 'inventories': s.get('inventories'), 'ppe': s.get('ppe'),
+                     'goodwill': s.get('goodwill'), 'retained': s.get('retained'),
+                     'interestExpense': abs(f['interestExpense']) if f.get('interestExpense') is not None else None,
+                     'buyback': abs(f['buyback']) if f.get('buyback') is not None else None, 'sbc': f.get('sbc'), 'rnd': None,
+                     'shares': count, 'sharesOn': classes.get('on'), 'sharesPn': classes.get('pn')})
     return rows
 
 
@@ -279,21 +308,44 @@ def quarters(cvm_code, cnpj, today=None):
     return _build(_quarterly(ytd), stocks, shares), complete
 
 
-YEARS = 6
+YEARS = 10
 
 
 def years(cvm_code, cnpj, today=None):
-    """Full-year rows, oldest first, from the last six annual (DFP) filings."""
+    """Full-year rows, oldest first, for the last ten years.
+
+    Each annual filing (DFP) also states the year before it, so every other archive is read: five downloads for ten
+    years. A year's own filing wins over the comparative in the next one when both are read."""
+    import cvm_financials
     today = today or date.today()
     issuer = _issuer(cvm_code, cnpj)
     if not issuer:
         return [], True
-    ytd, stocks, shares, complete = _collect(issuer, [('dfp', y) for y in range(today.year - YEARS, today.year + 1)])
-    december = lambda d: {k: v for k, v in d.items() if k.endswith('-12-31')}
+    ytd, stocks, shares, earlier_flows, earlier_stocks, complete = {}, {}, {}, {}, {}, True
+    year, oldest = today.year, today.year - YEARS
+    while year > oldest:
+        try:
+            with cvm_financials.archive(year) as zipped:
+                _read(zipped, 'dfp', year, issuer[0], issuer[1], ytd, stocks, shares, (earlier_flows, earlier_stocks))
+        except (requests.RequestException, ValueError, OSError, zipfile.BadZipFile, csv.Error) as exc:
+            status = getattr(getattr(exc, 'response', None), 'status_code', None)
+            logger.info('cvm_fundamentals kind=dfp year=%s outcome=unavailable reason=%s', year, status or type(exc).__name__)
+            if status == 404 and year == today.year:
+                year -= 1  # this year's filing isn't out yet: start from last year's
+                continue
+            complete = False
+            year -= 1  # read the year before on its own, so the gap is one year at most
+            continue
+        year -= 2
+    for end, values in earlier_flows.items():
+        ytd.setdefault(end, values)
+    for end, values in earlier_stocks.items():
+        stocks.setdefault(end, values)
+    december = lambda d: {k: v for k, v in d.items() if k.endswith('-12-31') and int(k[:4]) > oldest - 1}
     flows = {end: dict(v) for end, v in december(ytd).items()}
     for v in flows.values():
         if 'eps' in v:
-            v['_ytdEps'], v['_ytdNet'] = v['eps'], v.get('netParent', v.get('netTotal'))
+            v['_ytdEps'], v['_ytdNet'], v['_eps'] = v['eps'], v.get('netParent', v.get('netTotal')), v['eps']
     return _build(flows, december(stocks), shares), complete
 
 

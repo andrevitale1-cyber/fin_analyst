@@ -59,6 +59,10 @@ def create_tables(cur):
         user_id TEXT NOT NULL, symbol TEXT NOT NULL, stars SMALLINT NOT NULL CHECK(stars BETWEEN 1 AND 5),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(user_id,symbol))''')
     cur.execute('CREATE INDEX IF NOT EXISTS asset_ratings_symbol ON asset_ratings(symbol)')
+    # Companies each user marked as favorite, shown first on the Home page.
+    cur.execute('''CREATE TABLE IF NOT EXISTS asset_favorites (
+        user_id TEXT NOT NULL, symbol TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(user_id,symbol))''')
 
 
 def checked_symbol(symbol):
@@ -325,6 +329,7 @@ def multiples(symbol, price):
     year_ago = date.today() - timedelta(days=365)
     paid = sum(amount for day, amount in portfolio.dividends(symbol) if day > year_ago)
     found['dividendYield'] = paid / price * 100 if price and paid else None
+    found['dps'] = paid or None
     # The rest come from the latest quarterly statements at today's price; the provider's own figures win where both exist.
     from_provider = any(found.get(k) is not None for k in ('pe', 'pb', 'evEbitda', 'marketCap'))
     statements = asset_market.latest_multiples(symbol, price, shares)
@@ -407,9 +412,12 @@ def build(user, symbol, today=None):
     }
 
 
-MULTIPLES = frozenset(('marketCap', 'pe', 'pb', 'evEbitda', 'evEbit', 'pEbit', 'pAssets', 'psr', 'eps', 'bvps', 'dividendYield', 'payout',
-                       'roe', 'roic', 'roa', 'grossMargin', 'ebitdaMargin', 'netMargin', 'netDebtEbitda', 'netDebtEquity',
-                       'currentRatio', 'cagrRevenue5y', 'cagrProfit5y'))
+MULTIPLES = frozenset(('marketCap', 'pe', 'pb', 'psr', 'pEbitda', 'pEbit', 'pFco', 'pFcl', 'pAssets', 'evRevenue', 'evEbitda', 'evEbit',
+                       'eps', 'bvps', 'dps', 'dividendYield', 'buybackYield', 'totalYield', 'dividendYield5y', 'payout',
+                       'retainedEarnings', 'grossMargin', 'ebitdaMargin', 'ebitMargin', 'netMargin', 'daEbitda', 'rndRevenue',
+                       'capexRevenue', 'capexDa', 'capexFco', 'sbcFco', 'ppeAssets', 'goodwillAssets', 'roe', 'roa', 'roic',
+                       'cagrRevenue5y', 'cagrEbit5y', 'cagrProfit5y', 'cagrEps5y', 'cagrFco5y', 'netDebtEbitda', 'netDebtEquity',
+                       'debtEquity', 'currentRatio', 'quickRatio', 'interestCoverage'))
 
 
 @router.get('/{symbol}/history')
@@ -423,7 +431,8 @@ async def price_history(symbol: str, range: str = '1y', compare: str = '', user:
 def metric_history(symbol, metric):
     found = provider_multiples(symbol)
     price = market_data.number(market_data.market_snapshot(symbol, '1d', quote_only=True).get('price'))
-    return {'metric': metric, 'points': asset_market.multiples_history(symbol, metric, shares_of(found, price) or cvm_shares(symbol, price))}
+    points = asset_market.multiples_history(symbol, metric, shares_of(found, price) or cvm_shares(symbol, price))
+    return {'metric': metric, 'points': points or [], 'pending': points is None}
 
 
 def current_multiples(symbol):
@@ -459,6 +468,63 @@ async def multiples_history(symbol: str, metric: str, user: str = Depends(requir
     if metric not in MULTIPLES:
         raise HTTPException(400, 'Múltiplo inválido. / Invalid multiple.')
     return await asyncio.to_thread(metric_history, symbol, metric)
+
+
+MAX_FAVORITES = 50
+
+
+class Favorite(BaseModel):
+    name: str = Field('', max_length=120)
+
+
+def favorites(user, symbol=None, add=None, remove=False):
+    """The user's favorite companies, newest first, after any change; with a symbol, whether that one is among them."""
+    conn = connection()
+    try:
+        with conn.cursor() as cur:
+            if remove:
+                cur.execute('DELETE FROM asset_favorites WHERE user_id=%s AND symbol=%s', (user, symbol))
+            elif add is not None:
+                cur.execute('SELECT COUNT(*) FROM asset_favorites WHERE user_id=%s AND symbol<>%s', (user, symbol))
+                if cur.fetchone()[0] >= MAX_FAVORITES:
+                    raise HTTPException(409, f'Limite de {MAX_FAVORITES} favoritas. / Up to {MAX_FAVORITES} favorites.')
+                cur.execute('''INSERT INTO asset_favorites(user_id,symbol,name) VALUES (%s,%s,%s)
+                    ON CONFLICT (user_id,symbol) DO UPDATE SET name=EXCLUDED.name''', (user, symbol, add.strip()))
+            cur.execute('SELECT symbol,name FROM asset_favorites WHERE user_id=%s ORDER BY created_at DESC, symbol', (user,))
+            rows = cur.fetchall()
+        conn.commit()
+    finally:
+        conn.close()
+    listed = [{'symbol': s, 'name': n or s} for s, n in rows]
+    return {'favorite': any(f['symbol'] == symbol for f in listed)} if symbol else {'favorites': listed}
+
+
+async def _favorites(user, symbol=None, **change):
+    try:
+        return await asyncio.to_thread(favorites, user, symbol, **change)
+    except DatabaseError:
+        logger.exception('asset_page outcome=favorites_database_error')
+        raise HTTPException(503, 'Não foi possível salvar a favorita agora. / Could not save the favorite right now.') from None
+
+
+@router.get('/favorites')
+async def list_favorites(user: str = Depends(require_active_user)):
+    return await _favorites(user)
+
+
+@router.get('/{symbol}/favorite')
+async def get_favorite(symbol: str, user: str = Depends(require_active_user)):
+    return await _favorites(user, checked_symbol(symbol))
+
+
+@router.put('/{symbol}/favorite')
+async def put_favorite(symbol: str, body: Favorite, user: str = Depends(require_active_user)):
+    return await _favorites(user, checked_symbol(symbol), add=body.name)
+
+
+@router.delete('/{symbol}/favorite')
+async def delete_favorite(symbol: str, user: str = Depends(require_active_user)):
+    return await _favorites(user, checked_symbol(symbol), remove=True)
 
 
 @router.get('/sectors')

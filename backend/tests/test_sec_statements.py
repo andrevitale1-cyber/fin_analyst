@@ -43,3 +43,8 @@ def test_debt_counts_short_term_borrowings_and_total_long_term_debt():
     assert sec_statements._debt(10, 5, 100, None) == 115
     assert sec_statements._debt(None, 5, None, 120) == 125
     assert sec_statements._debt(None, None, None, None) is None
+
+
+def test_microsofts_depreciation_line_gives_ebitda():
+    facts = {'DepreciationAmortizationAndOther': {'units': {'USD': [entry('2025-07-01', '2026-06-30', 34000, '10-K')]}}}
+    assert sec_statements._series(facts, sec_statements.FLOW_TAGS['da'], False) == {('2025-07-01', '2026-06-30'): 34000.0}
