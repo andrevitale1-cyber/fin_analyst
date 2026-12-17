@@ -305,11 +305,11 @@ type RatingState = { average: number | null; count: number; mine: number | null 
 
 // What the people using FinAnalyser think of the company: the average of their 1 to 5 stars, and the user's own vote.
 function UserRating({ symbol, authorized, en }: { symbol: string; authorized: Authorized; en: boolean }) {
-  const [state, setState] = useState<RatingState | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(""), [hover, setHover] = useState(0);
+  const [state, setState] = useState<RatingState | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(""), [hover, setHover] = useState(0), [loadFailed, setLoadFailed] = useState(false);
   const path = `/api/assets/${encodeURIComponent(symbol)}/rating`;
   useEffect(() => {
     let live = true;
-    authorized(path).then(r => r.ok ? r.json() : Promise.reject(new Error("rating"))).then(body => { if (live) setState(body); }).catch(() => { if (live) setState({ average: null, count: 0, mine: null }); });
+    authorized(path).then(r => r.ok ? r.json() : Promise.reject(new Error("rating"))).then(body => { if (live) setState(body); }).catch(() => { if (live) setLoadFailed(true); });
     return () => { live = false; };
   }, [authorized, path]);
   const send = (stars: number | null) => {
@@ -323,7 +323,7 @@ function UserRating({ symbol, authorized, en }: { symbol: string; authorized: Au
   return <div className="w-full rounded-xl border border-[#ededf0] px-3 py-2 sm:w-auto sm:text-right">
     {state && state.count > 0 && state.average != null
       ? <><Stars value={state.average} en={en} size={16} /><span className="mt-0.5 block text-[11px] text-[#70707d]">{en ? "Users' rating" : "Nota dos usuários"} · {state.count.toLocaleString(locale)} {state.count === 1 ? (en ? "vote" : "voto") : (en ? "votes" : "votos")}</span></>
-      : <span className="block text-[11px] text-[#70707d]">{state ? (en ? "No user has rated it yet" : "Nenhum usuário avaliou ainda") : (en ? "Loading ratings…" : "Carregando notas…")}</span>}
+      : <span className="block text-[11px] text-[#70707d]">{state ? (en ? "No user has rated it yet" : "Nenhum usuário avaliou ainda") : loadFailed ? (en ? "Could not load the ratings right now." : "Não foi possível carregar as notas agora.") : (en ? "Loading ratings…" : "Carregando notas…")}</span>}
     <div className="mt-2 flex items-center gap-2 sm:justify-end">
       <span className="text-[11px] text-[#70707d]">{en ? "Your rating" : "Sua nota"}</span>
       <div role="radiogroup" aria-label={en ? "Your rating" : "Sua nota"} className="inline-flex" onMouseLeave={() => setHover(0)}>
