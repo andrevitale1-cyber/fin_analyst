@@ -211,7 +211,7 @@ def wikidata(item, lang):
         out['founded'] = int(year.group(1))
     # The headcount with the latest date, the preferred one when the item marks one.
     counts = [c for c in (entity.get('claims') or {}).get('P1128', []) if isinstance(c, dict) and c.get('rank') != 'deprecated'
-              and isinstance(((c.get('mainsnak') or {}).get('datavalue') or {}).get('value'), dict)]
+              and not (c.get('qualifiers') or {}).get('P582') and isinstance(((c.get('mainsnak') or {}).get('datavalue') or {}).get('value'), dict)]
     if counts:
         best = max(counts, key=lambda c: (c.get('rank') == 'preferred', _point_in_time(c)))
         try:

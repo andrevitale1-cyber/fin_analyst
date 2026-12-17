@@ -40,7 +40,6 @@ def test_later_tags_fill_the_periods_the_first_tag_lacks():
 
 
 def test_debt_counts_short_term_borrowings_and_total_long_term_debt():
-    assert sec_statements._debt(None, 10, 5, 100, None) == 115
-    assert sec_statements._debt(40, 10, 5, 100, None) == 140
-    assert sec_statements._debt(None, None, 5, None, 120) == 125
-    assert sec_statements._debt(None, None, None, None, None) is None
+    assert sec_statements._debt(10, 5, 100, None) == 115
+    assert sec_statements._debt(None, 5, None, 120) == 125
+    assert sec_statements._debt(None, None, None, None) is None

@@ -37,7 +37,6 @@ STOCK_TAGS = {
     'currentLiabilities': ('LiabilitiesCurrent',),
     'cash': ('CashAndCashEquivalentsAtCarryingValue',),
     'investments': ('ShortTermInvestments', 'MarketableSecuritiesCurrent', 'AvailableForSaleSecuritiesDebtSecuritiesCurrent'),
-    'debtCurrentTotal': ('DebtCurrent',),
     'debtCurrent': ('LongTermDebtCurrent',),
     'borrowings': ('ShortTermBorrowings', 'CommercialPaper'),
     'debtNoncurrent': ('LongTermDebtNoncurrent',),
@@ -144,11 +143,11 @@ def _facts(cik):
     return facts
 
 
-def _debt(current_total, long_current, borrowings, noncurrent, long_total):
-    """Borrowings without leases: the current part (all of it when the company reports it, else the long-term debt due
-    within a year plus short-term borrowings) and the long-term part (the noncurrent line, else total long-term debt)."""
+def _debt(long_current, borrowings, noncurrent, long_total):
+    """Borrowings without leases: long-term debt due within a year plus short-term borrowings, and the long-term part
+    (the noncurrent line, else total long-term debt). DebtCurrent is left out because it holds lease obligations."""
     parts = [x for x in (long_current, borrowings) if x is not None]
-    current = current_total if current_total is not None else (sum(parts) if parts else None)
+    current = sum(parts) if parts else None
     if noncurrent is not None:
         return (current or 0) + noncurrent
     if long_total is not None:
@@ -187,7 +186,7 @@ def rows(symbol, period):
             row['taxes'] = -row['taxes']  # an expense, shown as it reduces profit
         if row['investments'] is not None and row['cash'] is not None:
             row['cash'] += row['investments']
-        row['debt'] = _debt(row.pop('debtCurrentTotal'), row.pop('debtCurrent'), row.pop('borrowings'),
+        row['debt'] = _debt(row.pop('debtCurrent'), row.pop('borrowings'),
                             row.pop('debtNoncurrent'), row.pop('debtTotal'))
         leases = [row.pop('operatingLeases'), row.pop('financeLeases')]
         row['debtWithLeases'] = (row['debt'] or 0) + sum(x for x in leases if x is not None) if row['debt'] is not None or any(x is not None for x in leases) else None
