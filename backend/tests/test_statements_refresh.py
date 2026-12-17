@@ -28,7 +28,9 @@ class Db:
         self.closed = True
 
 
-def test_due_at_night_once_a_day_or_when_stale():
+def test_due_at_night_once_a_day_or_when_stale(monkeypatch):
+    import cvm_fundamentals
+    monkeypatch.setattr(cvm_fundamentals, 'RULES_CHANGED_AT', '2026-12-01T00:00:00+00:00')
     night = datetime(2026, 12, 18, 6, 30, tzinfo=timezone.utc)  # 3:30 in Brasília
     assert job.due(None, night)
     assert job.due(datetime(2026, 12, 17, 6, 0, tzinfo=timezone.utc), night)  # yesterday's night
@@ -74,6 +76,8 @@ def test_another_server_already_refreshing(monkeypatch):
 
 
 def test_not_due_reads_nothing(monkeypatch):
+    import cvm_fundamentals
+    monkeypatch.setattr(cvm_fundamentals, 'RULES_CHANGED_AT', '2026-01-01T00:00:00+00:00')
     db = Db(last=datetime.now(timezone.utc))
     monkeypatch.setattr(job, 'listed', lambda: (_ for _ in ()).throw(AssertionError('must not read CVM')))
     assert job.refresh_once(lambda: db, now=datetime.now(timezone.utc)) == 0
@@ -85,3 +89,11 @@ def test_only_traded_shares_with_a_cnpj(monkeypatch):
         'WEGE3': {'cnpj': '84.429.695/0001-11'}, 'WEGE11': {'cnpj': '84.429.695/0001-11'},
         'WEGEA1': {'cnpj': '84.429.695/0001-11'}, 'XPTO3': {'cnpj': ''}})
     assert job.listed() == {'84429695000111': ['WEGE3', 'WEGE11']}
+
+
+def test_a_change_in_the_reading_rules_reads_again_at_once(monkeypatch):
+    import cvm_fundamentals
+    monkeypatch.setattr(cvm_fundamentals, 'RULES_CHANGED_AT', '2026-12-17T13:40:00+00:00')
+    afternoon = datetime(2026, 12, 17, 14, 0, tzinfo=timezone.utc)
+    assert job.due(datetime(2026, 12, 17, 13, 26, tzinfo=timezone.utc), afternoon)
+    assert not job.due(datetime(2026, 12, 17, 13, 50, tzinfo=timezone.utc), afternoon)

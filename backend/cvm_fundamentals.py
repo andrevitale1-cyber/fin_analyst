@@ -22,6 +22,9 @@ _cache, _running, _partial = {}, set(), set()
 READY_SECONDS, MISS_SECONDS, UNKNOWN_SECONDS = 12 * 3600, 1800, 120
 # Rows kept in the database by the nightly refresh are read again within the hour, so a new night's rows show.
 STORED_SECONDS, STORED_DAYS = 3600, 7
+# When the reading rules last changed: rows kept before it are read again (the nightly refresh runs at once after the
+# deploy), so a fix to how a line is read reaches every company without waiting for the night.
+RULES_CHANGED_AT = '2026-12-17T13:30:00+00:00'
 
 
 def _plain(text):
@@ -93,7 +96,11 @@ def _field(statement, code, desc):
             return 'da'
         if code == '6.01':
             return 'operatingCash'
-        if level == 2 and code.startswith('6.02.') and re.search(r'AQUISI|COMPRA|ADIC|INVESTIMENTO', desc) and re.search(r'IMOBILIZ|INTANG', desc):
+        # Capex: every investing line on fixed or intangible assets, however it is worded ("Aquisição de imobilizado",
+        # "Aplicações no imobilizado", or WEG's bare "Imobilizado"); sales and write-offs stay out, and only outflows
+        # count (see the sign check where the line is read).
+        if level == 2 and code.startswith('6.02.') and re.search(r'IMOBILIZ|INTANG', desc) \
+                and not re.search(r'VENDA|ALIENA|BAIXA|RECEB|RESGATE|DIVIDEND|JUROS|SUBVEN', desc):
             return 'capex'
         if level == 2 and code.startswith('6.03.') and re.search(r'DIVIDENDO|JUROS SOBRE (O )?CAPITAL', desc):
             return 'dividends'
@@ -178,8 +185,8 @@ def _scan(zipped, kind, year, pick, bags):
                     stocks_to.setdefault(end, {}).setdefault('_leases', {})[account] = _number(row)
                 field = _field(statement, account, desc)
                 value = _number(row) if field != 'eps' else _eps(row)
-                if not field or value is None:
-                    continue
+                if not field or value is None or (field == 'capex' and value > 0):
+                    continue  # a capex line with money coming in is a sale, not an investment
                 bucket = (flows_to if statement in ('DRE', 'DFC_MI') else stocks_to).setdefault(end, {})
                 if field == 'debt':
                     bucket.setdefault('_debtLines', {})[account] = value
@@ -450,7 +457,7 @@ def stored(symbol, kind):
         conn = get_db_connection()
         with conn.cursor() as cur:
             cur.execute('''SELECT rows,complete FROM b3_statements WHERE symbol=%s AND kind=%s
-                AND refreshed_at > NOW() - make_interval(days => %s)''', (symbol, kind, STORED_DAYS))
+                AND refreshed_at > GREATEST(NOW() - make_interval(days => %s), %s::timestamptz)''', (symbol, kind, STORED_DAYS, RULES_CHANGED_AT))
             row = cur.fetchone()
         return (_decode(row[0] if isinstance(row[0], list) else json.loads(row[0])), bool(row[1])) if row else None
     except Exception:  # noqa: BLE001 - without the database the page reads CVM as before

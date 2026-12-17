@@ -47,8 +47,9 @@ def mark_run(conn, complete):
 
 
 def due(last, now):
-    if last is None or now - last > STALE:
-        return True
+    import cvm_fundamentals
+    if last is None or now - last > STALE or last < datetime.fromisoformat(cvm_fundamentals.RULES_CHANGED_AT):
+        return True  # never ran, too old, or read under rules that have changed since
     local = now.astimezone(BRASILIA)
     return local.hour in NIGHT and last.astimezone(BRASILIA).date() < local.date()
 
