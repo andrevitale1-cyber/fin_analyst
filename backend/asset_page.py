@@ -8,6 +8,7 @@ import re
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, Field
 from psycopg2 import Error as DatabaseError
 
 from account_limits import require_active_user
@@ -53,6 +54,11 @@ def create_tables(cur):
         analysis_id INTEGER NOT NULL REFERENCES historico(id) ON DELETE CASCADE,
         highlights JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         PRIMARY KEY(user_id,symbol,fiscal_year,fiscal_quarter,kind))''')
+    # Each user's star rating of a company, 1 to 5; the page shows the average and how many rated.
+    cur.execute('''CREATE TABLE IF NOT EXISTS asset_ratings (
+        user_id TEXT NOT NULL, symbol TEXT NOT NULL, stars SMALLINT NOT NULL CHECK(stars BETWEEN 1 AND 5),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(user_id,symbol))''')
+    cur.execute('CREATE INDEX IF NOT EXISTS asset_ratings_symbol ON asset_ratings(symbol)')
 
 
 def checked_symbol(symbol):
@@ -469,6 +475,53 @@ async def about(symbol: str, lang: str = 'pt', user: str = Depends(require_activ
     """What the company does and its sector, for the page's About section."""
     symbol = checked_symbol(symbol)
     return await asyncio.to_thread(company_profile.profile, symbol, 'en' if lang == 'en' else 'pt')
+
+
+class Rating(BaseModel):
+    stars: int = Field(ge=1, le=5)
+
+
+def rating(user, symbol, stars=None, remove=False):
+    """The average of every user's rating of the company, how many rated it and the user's own, after any change."""
+    conn = connection()
+    try:
+        with conn.cursor() as cur:
+            if remove:
+                cur.execute('DELETE FROM asset_ratings WHERE user_id=%s AND symbol=%s', (user, symbol))
+            elif stars is not None:
+                cur.execute('''INSERT INTO asset_ratings(user_id,symbol,stars) VALUES (%s,%s,%s)
+                    ON CONFLICT (user_id,symbol) DO UPDATE SET stars=EXCLUDED.stars, updated_at=NOW()''', (user, symbol, stars))
+            cur.execute('''SELECT AVG(stars), COUNT(*), MAX(CASE WHEN user_id=%s THEN stars END) FROM asset_ratings
+                WHERE symbol=%s''', (user, symbol))
+            average, count, mine = cur.fetchone()
+        conn.commit()
+    finally:
+        conn.close()
+    return {'average': round(float(average), 2) if average is not None else None, 'count': int(count or 0),
+            'mine': int(mine) if mine is not None else None}
+
+
+async def _rating(user, symbol, **change):
+    try:
+        return await asyncio.to_thread(rating, user, symbol, **change)
+    except DatabaseError:
+        logger.exception('asset_page outcome=rating_database_error')
+        raise HTTPException(503, 'Não foi possível salvar a nota agora. / Could not save the rating right now.') from None
+
+
+@router.get('/{symbol}/rating')
+async def get_rating(symbol: str, user: str = Depends(require_active_user)):
+    return await _rating(user, checked_symbol(symbol))
+
+
+@router.put('/{symbol}/rating')
+async def put_rating(symbol: str, body: Rating, user: str = Depends(require_active_user)):
+    return await _rating(user, checked_symbol(symbol), stars=body.stars)
+
+
+@router.delete('/{symbol}/rating')
+async def delete_rating(symbol: str, user: str = Depends(require_active_user)):
+    return await _rating(user, checked_symbol(symbol), remove=True)
 
 
 @router.get('/{symbol}')

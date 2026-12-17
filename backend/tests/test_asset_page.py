@@ -229,3 +229,34 @@ def test_a_visit_whose_wait_runs_out_writes_nothing(monkeypatch):
     db.execute('INSERT INTO historico VALUES (?,?,?,?,?,?)', (1, 'PETR4', '2026', '1T', json.dumps({'data': {}, 'analise_completa': RESULTS}), 'u'))
     asset_page.save_new_highlights(Cursor(), 'u', 'PETR4')
     assert calls == [] and db.execute('SELECT COUNT(*) FROM asset_highlights').fetchone() == (0,)
+
+
+def test_rating_saves_the_users_stars_and_returns_the_average(monkeypatch):
+    calls = []
+
+    class Cursor:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def execute(self, sql, args=()): calls.append((' '.join(sql.split()), args))
+        def fetchone(self): return (4.5, 2, 5)
+
+    class Conn:
+        def cursor(self): return Cursor()
+        def commit(self): calls.append('commit')
+        def close(self): pass
+
+    monkeypatch.setattr(asset_page, 'connection', lambda: Conn())
+    assert asset_page.rating('u', 'WEGE3', stars=5) == {'average': 4.5, 'count': 2, 'mine': 5}
+    assert calls[0][0].startswith('INSERT INTO asset_ratings') and calls[0][1] == ('u', 'WEGE3', 5) and 'commit' in calls
+    calls.clear()
+    asset_page.rating('u', 'WEGE3', remove=True)
+    assert calls[0] == ('DELETE FROM asset_ratings WHERE user_id=%s AND symbol=%s', ('u', 'WEGE3'))
+
+
+def test_rating_rejects_stars_outside_one_to_five():
+    import pytest
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        asset_page.Rating(stars=6)
+    with pytest.raises(ValidationError):
+        asset_page.Rating(stars=0)

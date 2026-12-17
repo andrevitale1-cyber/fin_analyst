@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useAuth, useUser } from "@clerk/nextjs";
 import { useLocale } from "next-intl";
 import { AlertTriangle, ArrowLeft, BookOpen, Building2, CalendarDays, ChevronRight, ExternalLink, Globe2, Landmark, MapPin, Plus, ScrollText, Star, Table2, UserRound, Users, Coins, DollarSign, Download, FileText, LayoutGrid, Loader2, Mic, Percent as PercentIcon, Sparkles, TrendingUp, X } from "lucide-react";
@@ -285,7 +285,7 @@ function ReportsSection({ symbol, authorized, en, locale }: { symbol: string; au
         <BookOpen size={16} aria-hidden="true" className="shrink-0 text-[#70707d]" />
         <span className="min-w-0 flex-1"><span className="block truncate font-medium">{item.company_name || item.company} · {kind(item)}</span>
           <span className="mt-0.5 block text-xs text-[#70707d]">{item.scope === "company" ? "" : `${item.period} · `}{date(item.created_at)} · {item.is_public ? (en ? "Public library" : "Biblioteca pública") : (en ? "Yours" : "Seu")}</span></span>
-        {item.score != null && <span className="shrink-0"><Stars value={item.score} en={en} size={12} /></span>}
+        {item.score != null && <span className="shrink-0"><AiScore value={item.score} en={en} /></span>}
         <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-[#70707d]" />
       </a>
     </li>)}</ul>}
@@ -296,7 +296,50 @@ function ReportsSection({ symbol, authorized, en, locale }: { symbol: string; au
   </div>;
 }
 
-// A 0 to 5 score as five stars, filled in halves; the number stays for screen readers and a quick read.
+// The AI's score of a quarter's results, as a plain badge: stars are kept for the users' own ratings.
+function AiScore({ value, en }: { value: number; en: boolean }) {
+  return <span className="rounded-full bg-[#e8ebfc] px-2 py-0.5 text-xs text-[#3b4bc8]">{en ? "AI score" : "Nota da IA"} {value}/5</span>;
+}
+
+type RatingState = { average: number | null; count: number; mine: number | null };
+
+// What the people using FinAnalyser think of the company: the average of their 1 to 5 stars, and the user's own vote.
+function UserRating({ symbol, authorized, en }: { symbol: string; authorized: Authorized; en: boolean }) {
+  const [state, setState] = useState<RatingState | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(""), [hover, setHover] = useState(0);
+  const path = `/api/assets/${encodeURIComponent(symbol)}/rating`;
+  useEffect(() => {
+    let live = true;
+    authorized(path).then(r => r.ok ? r.json() : Promise.reject(new Error("rating"))).then(body => { if (live) setState(body); }).catch(() => { if (live) setState({ average: null, count: 0, mine: null }); });
+    return () => { live = false; };
+  }, [authorized, path]);
+  const send = (stars: number | null) => {
+    setBusy(true); setError("");
+    authorized(path, stars == null ? { method: "DELETE" } : { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stars }) })
+      .then(r => r.ok ? r.json() : Promise.reject(new Error("rating"))).then(setState)
+      .catch(() => setError(en ? "Could not save your rating. Try again." : "Não foi possível salvar sua nota. Tente de novo."))
+      .finally(() => setBusy(false));
+  };
+  const locale = en ? "en-US" : "pt-BR", shown = hover || state?.mine || 0;
+  return <div className="w-full rounded-xl border border-[#ededf0] px-3 py-2 sm:w-auto sm:text-right">
+    {state && state.count > 0 && state.average != null
+      ? <><Stars value={state.average} en={en} size={16} /><span className="mt-0.5 block text-[11px] text-[#70707d]">{en ? "Users' rating" : "Nota dos usuários"} · {state.count.toLocaleString(locale)} {state.count === 1 ? (en ? "vote" : "voto") : (en ? "votes" : "votos")}</span></>
+      : <span className="block text-[11px] text-[#70707d]">{state ? (en ? "No user has rated it yet" : "Nenhum usuário avaliou ainda") : (en ? "Loading ratings…" : "Carregando notas…")}</span>}
+    <div className="mt-2 flex items-center gap-2 sm:justify-end">
+      <span className="text-[11px] text-[#70707d]">{en ? "Your rating" : "Sua nota"}</span>
+      <div role="radiogroup" aria-label={en ? "Your rating" : "Sua nota"} className="inline-flex" onMouseLeave={() => setHover(0)}>
+        {[1, 2, 3, 4, 5].map(n => <button key={n} type="button" role="radio" aria-checked={state?.mine === n} aria-label={`${n} ${n === 1 ? (en ? "star" : "estrela") : (en ? "stars" : "estrelas")}`} disabled={busy || !state}
+          onMouseEnter={() => setHover(n)} onFocus={() => setHover(n)} onBlur={() => setHover(0)} onClick={() => send(n)}
+          className="grid h-8 w-8 place-items-center rounded-md transition hover:bg-[#fff7e6] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-[#5266eb]">
+          <Star size={18} className={n <= shown ? "text-[#f2b441]" : "text-[#d9d9e0]"} fill={n <= shown ? "#f2b441" : "none"} aria-hidden="true" />
+        </button>)}
+      </div>
+      {state?.mine != null && <button type="button" disabled={busy} onClick={() => send(null)} className="text-[11px] text-[#5266eb] hover:underline disabled:opacity-60">{en ? "Remove" : "Remover"}</button>}
+    </div>
+    {error && <p role="alert" className="mt-1 text-[11px] text-[#a12b2b]">{error}</p>}
+  </div>;
+}
+
+// A 0 to 5 average as five stars, filled in halves; the number stays for screen readers and a quick read.
 export function Stars({ value, en, size = 14, label = true }: { value: number | null | undefined; en: boolean; size?: number; label?: boolean }) {
   if (value == null || !Number.isFinite(value)) return null;
   const score = Math.max(0, Math.min(5, value)), rounded = Math.round(score * 2) / 2;
@@ -311,8 +354,8 @@ export function Stars({ value, en, size = 14, label = true }: { value: number | 
   </span>;
 }
 
-// What the company does, the facts an investor looks up first, and the latest AI score of its results.
-function About({ profile, en, marketCap, currency, score }: { profile: Profile | null | undefined; en: boolean; marketCap: number | null | undefined; currency: string; score: { value: number; label: string } | null }) {
+// What the company does, the facts an investor looks up first, and what users rate it.
+function About({ profile, en, marketCap, currency, rating }: { profile: Profile | null | undefined; en: boolean; marketCap: number | null | undefined; currency: string; rating: ReactNode }) {
   if (profile === undefined) return <p className="flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>;
   const locale = en ? "en-US" : "pt-BR", year = new Date().getFullYear();
   const tags = [profile?.sector, profile?.industry && profile.industry !== profile.sector ? profile.industry : null].filter(Boolean) as string[];
@@ -330,10 +373,7 @@ function About({ profile, en, marketCap, currency, score }: { profile: Profile |
         {profile?.name && <p className="text-lg font-medium">{profile.name}</p>}
         {tags.length > 0 && <div className="mt-2 flex flex-wrap gap-2">{tags.map(t => <span key={t} className="rounded-full bg-[#f0f0f3] px-2.5 py-1 text-xs text-[#4a4a57]">{t}</span>)}</div>}
       </div>
-      {score && <div className="shrink-0 rounded-xl border border-[#ededf0] px-3 py-2 text-right">
-        <Stars value={score.value} en={en} size={16} />
-        <span className="mt-0.5 block text-[11px] text-[#70707d]">{en ? "AI score" : "Nota da IA"} · {score.label}</span>
-      </div>}
+      {rating}
     </div>
     {facts.length > 0 && <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">{facts.map(([Icon, value, name, sub]) => <div key={name} className="min-w-0 rounded-xl border border-[#ededf0] p-3 sm:p-4">
       <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-lg bg-[#f3f4fe] text-[#5266eb]"><Icon size={16} /></span>
@@ -535,8 +575,6 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
   // Every saved analysis of this company, newest quarter first, results before the call.
   const mine = saved.flatMap(item => ([["results", item.results], ["call", item.call]] as const).flatMap(([kind, data]) => data ? [{ item, kind, data }] : []))
     .sort((a, b) => b.item.year - a.item.year || b.item.quarter - a.item.quarter);
-  const latestResults = mine.find(m => m.kind === "results" && "score" in m.data.highlights && m.data.highlights.score != null);
-  const latestScore = latestResults ? { value: (latestResults.data.highlights as ResultsHighlights).score as number, label: label(latestResults.item) } : null;
   const running = (kind: Job["kind"]) => job?.key === open && job.kind === kind;
   const groups = ([["results", en ? "Results" : "Resultados", FileText], ["call", en ? "Earnings calls" : "Calls", Mic]] as const).map(([kind, title, Icon]) => {
     const items = saved.filter(item => item[kind]);
@@ -549,7 +587,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
             <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm [&::-webkit-details-marker]:hidden">
               <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-[#70707d] transition group-open:rotate-90" />
               <span className="flex-1">{label(item)}</span>
-              {kind === "results" && h.score != null && <Stars value={h.score} en={en} />}
+              {kind === "results" && h.score != null && <AiScore value={h.score} en={en} />}
               {kind === "call" && h.tone && <span className="rounded-full bg-[#f0f0f3] px-2 py-0.5 text-xs text-[#4a4a57]">{en ? "Tone" : "Tom"}: {h.tone}</span>}
             </summary>
             <div className="px-4 pb-4">
@@ -579,7 +617,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
       {!asset && !error && <p className="mt-10 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>}
 
       {asset && <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6">
-        <div id="sec-about" className="scroll-mt-24"><Card title={en ? "About" : "Sobre"}><About profile={profile} en={en} marketCap={asset.multiples.marketCap} currency={asset.quote.currency} score={latestScore} /></Card></div>
+        <div id="sec-about" className="scroll-mt-24"><Card title={en ? "About" : "Sobre"}><About profile={profile} en={en} marketCap={asset.multiples.marketCap} currency={asset.quote.currency} rating={<UserRating key={symbol} symbol={symbol} authorized={authorized} en={en} />} /></Card></div>
 
         <div id="sec-quote" className="scroll-mt-24"><Card title={en ? "Quote" : "Cotação"}>
           <p className="flex flex-wrap items-baseline gap-x-3 text-[34px] leading-tight"><Money value={asset.quote.price} currency={asset.quote.currency} /><Pill value={view && view.change != null ? view.change : asset.quote.changePercent} /></p>
@@ -633,7 +671,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
                   {kind === "call" ? <Mic size={16} aria-hidden="true" className="shrink-0 text-[#70707d]" /> : <FileText size={16} aria-hidden="true" className="shrink-0 text-[#70707d]" />}
                   <span className="min-w-0 flex-1"><span className="block font-medium">{label(item)} · {kind === "call" ? (en ? "Earnings call" : "Call") : (en ? "Results" : "Resultado")}</span>
                     {data.highlights.points[0] && <span className="mt-0.5 block truncate text-xs text-[#70707d]">{data.highlights.points[0]}</span>}</span>
-                  {kind === "results" && "score" in data.highlights && data.highlights.score != null && <span className="shrink-0"><Stars value={data.highlights.score} en={en} size={12} /></span>}
+                  {kind === "results" && "score" in data.highlights && data.highlights.score != null && <span className="shrink-0"><AiScore value={data.highlights.score} en={en} /></span>}
                   {onOpenAnalysis && <span className="shrink-0 text-xs text-[#5266eb]">{en ? "Open" : "Abrir"}</span>}
                 </button>
               </li>)}</ul>}
