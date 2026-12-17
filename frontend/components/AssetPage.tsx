@@ -301,7 +301,7 @@ function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbo
 // Earnings per share and the year-end price as two lines, each on its own scale, so you can see whether the
 // price followed the earnings. Both come on the same share basis as the P/E history.
 function EpsPriceChart({ symbol, authorized, en, currency }: { symbol: string; authorized: Authorized; en: boolean; currency: string }) {
-  const [points, setPoints] = useState<{ time: string; eps: number | null; price: number | null }[] | null>(null), [failed, setFailed] = useState(false);
+  const [points, setPoints] = useState<{ time: string; eps: number | null; price: number | null; current?: boolean }[] | null>(null), [failed, setFailed] = useState(false);
   const auth = useRef(authorized);
   useEffect(() => { auth.current = authorized; }, [authorized]);
   useEffect(() => {
@@ -315,18 +315,40 @@ function EpsPriceChart({ symbol, authorized, en, currency }: { symbol: string; a
   }, [symbol]);
   const locale = en ? "en-US" : "pt-BR";
   const money = (v: number | null) => v == null || !Number.isFinite(v) ? "—" : new Intl.NumberFormat(locale, { style: "currency", currency: currency || "BRL", maximumFractionDigits: 2, minimumFractionDigits: 2 }).format(v);
-  const eps = en ? "Diluted EPS" : "LPA diluído", price = en ? "Price at year end" : "Cotação no fim do ano";
+  const eps = en ? "Diluted EPS" : "LPA diluído", price = en ? "Price" : "Cotação";
   return failed ? <p className="text-sm text-[#70707d]">{en ? "Could not load the chart." : "Não foi possível carregar o gráfico."}</p>
     : !points ? <p className="flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>
       : points.length < 2 ? <p className="text-sm text-[#70707d]">{en ? "Not enough history yet." : "Ainda não há histórico suficiente."}</p>
-        : <YearLines en={en} label={en ? "Earnings per share and price, yearly" : "LPA e cotação, por ano"} times={points.map(p => p.time)} format={money}
+        : <YearLines en={en} label={en ? "Earnings per share and price, yearly" : "LPA e cotação, por ano"} times={points.map(p => p.time)} current={points.map(p => !!p.current)} format={money}
           lines={[{ name: eps, color: "#5266eb", values: points.map(p => p.eps) }, { name: price, color: "#e0457b", values: points.map(p => p.price) }]} />;
 }
 
 // Two yearly lines drawn like the quote chart: each on its own scale, the first one's on the left and the second
 // one's on the right, in the line's color; touch or drag across to read both values of a year.
-function YearLines({ en, label, times, lines, format }: { en: boolean; label: string; times: string[]; lines: { name: string; color: string; values: (number | null)[] }[]; format: (v: number | null) => string }) {
-  const [at, setAt] = useState<number | null>(null), box = useRef<HTMLDivElement>(null);
+// A scale over a whole number of round steps that starts at zero or below, so the zero line shows.
+function roundScale(values: number[], steps: number) {
+  const lo = Math.min(0, ...values), hi = Math.max(0, ...values, lo + 1e-9);
+  const round = (raw: number) => { const mag = 10 ** Math.floor(Math.log10(raw)); return ([1, 2, 2.5, 5, 10].find(f => f * mag >= raw * 0.9999) ?? 10) * mag; };
+  let step = round((hi - lo) / steps), start = Math.floor(lo / step) * step;
+  for (let i = 0; i < 4 && start + steps * step < hi; i++) { step = round(step * 1.01); start = Math.floor(lo / step) * step; }
+  return { lo: start, hi: start + steps * step };
+}
+
+// A smooth line through every point that never overshoots between two years (monotone cubic).
+function smooth(p: [number, number][]) {
+  if (p.length < 3) return p.map(([a, b], i) => `${i ? "L" : "M"}${a.toFixed(2)},${b.toFixed(2)}`).join("");
+  const d = p.slice(1).map(([a, b], i) => (b - p[i][1]) / (a - p[i][0]));
+  // Slopes at each point: the harmonic mean of the two segments around it, flat at a peak or a trough.
+  const m = p.map((_, i) => i === 0 ? d[0] : i === p.length - 1 ? d[i - 1] : d[i - 1] * d[i] <= 0 ? 0 : 2 * d[i - 1] * d[i] / (d[i - 1] + d[i]));
+  return p.map(([a, b], i) => {
+    if (!i) return `M${a.toFixed(2)},${b.toFixed(2)}`;
+    const [a0, b0] = p[i - 1], h = (a - a0) / 3;
+    return `C${(a0 + h).toFixed(2)},${(b0 + m[i - 1] * h).toFixed(2)} ${(a - h).toFixed(2)},${(b - m[i] * h).toFixed(2)} ${a.toFixed(2)},${b.toFixed(2)}`;
+  }).join("");
+}
+
+function YearLines({ en, label, times, current, lines, format }: { en: boolean; label: string; times: string[]; current?: boolean[]; lines: { name: string; color: string; values: (number | null)[] }[]; format: (v: number | null) => string }) {
+  const [at, setAt] = useState<number | null>(null), [width, setWidth] = useState(0), box = useRef<HTMLDivElement>(null);
   // A touch or click anywhere outside the plot clears the year being read.
   useEffect(() => {
     if (at == null) return;
@@ -334,44 +356,60 @@ function YearLines({ en, label, times, lines, format }: { en: boolean; label: st
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [at]);
-  // Tall enough to see the two lines part or meet over the years.
-  const locale = en ? "en-US" : "pt-BR", n = times.length, H = 320;
-  const x = (i: number) => n > 1 ? 4 + i / (n - 1) * 92 : 50;
-  const scales = lines.map(l => { const v = l.values.filter((a): a is number => a != null && Number.isFinite(a)); const lo = Math.min(0, ...v), hi = Math.max(...v, lo + 1e-9); return v.length ? { lo, hi } : null; });
-  const y = (k: number, v: number) => { const sc = scales[k]!; return 8 + (sc.hi - v) / ((sc.hi - sc.lo) || 1) * (H - 16); };
-  // A line breaks where a year has no value; a year with no neighbor shows as a dot.
+  // Drawn at the box's own width in pixels, so curves, dots and labels stay sharp on any screen.
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => setWidth(el.clientWidth);
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  const locale = en ? "en-US" : "pt-BR", n = times.length, H = 340;
+  const data = lines.map(l => l.values.filter((a): a is number => a != null && Number.isFinite(a)));
+  // Both scales share their grid lines: the number of steps that leaves the least empty room above and below the lines.
+  const fit = (steps: number) => data.map(v => v.length ? roundScale(v, steps) : null);
+  const room = (steps: number) => fit(steps).reduce((sum, sc, k) => { if (!sc) return sum; const lo = Math.min(0, ...data[k]), hi = Math.max(0, ...data[k]); return sum + (sc.hi - sc.lo) / ((hi - lo) || 1); }, 0);
+  const STEPS = [4, 5, 6].reduce((best, s) => room(s) < room(best) - 1e-9 ? s : best, 5);
+  const left = 46, right = 46, top = 10, bottom = 26, plotW = Math.max(1, width - left - right), plotH = H - top - bottom;
+  const x = (i: number) => left + (n > 1 ? (i + 0.5) / n : 0.5) * plotW;
+  const scales = fit(STEPS);
+  const y = (k: number, v: number) => { const sc = scales[k]!; return top + (sc.hi - v) / ((sc.hi - sc.lo) || 1) * plotH; };
+  // A line breaks where a year has no value.
   const runs = (vals: (number | null)[]) => { const out: number[][] = []; let cur: number[] = []; vals.forEach((v, i) => { if (v == null || !Number.isFinite(v)) { if (cur.length) out.push(cur); cur = []; } else cur.push(i); }); if (cur.length) out.push(cur); return out; };
-  const axis = (v: number) => new Intl.NumberFormat(locale, { notation: Math.abs(v) >= 1e4 ? "compact" : "standard", maximumFractionDigits: Math.abs(v) >= 100 ? 0 : 2 }).format(v);
-  const year = (t: string) => String(toDate(t).getFullYear());
-  const every = n > 6 ? 2 : 1;
-  const pick = (clientX: number) => { const r = box.current?.getBoundingClientRect(); if (!r || n < 2) return; const f = ((clientX - r.left) / r.width * 100 - 4) / 92; setAt(Math.max(0, Math.min(n - 1, Math.round(f * (n - 1))))); };
-  const side = (k: number) => <div aria-hidden="true" className={`relative w-10 shrink-0 text-[10px] tabular-nums ${k ? "text-left" : "text-right"}`} style={{ height: H, color: lines[k]?.color }}>
-    {scales[k] && [0, 0.5, 1].map(f => <span key={f} className={`absolute -translate-y-1/2 ${k ? "left-0" : "right-0"}`} style={{ top: 8 + f * (H - 16) }}>{axis(scales[k]!.hi - f * (scales[k]!.hi - scales[k]!.lo))}</span>)}
-  </div>;
+  const axis = (v: number) => new Intl.NumberFormat(locale, { notation: Math.abs(v) >= 1e4 ? "compact" : "standard", maximumFractionDigits: Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2 }).format(Math.abs(v) < 1e-9 ? 0 : v);
+  const short = (i: number) => current?.[i] ? (en ? "Last 12M" : "Últ. 12M") : String(toDate(times[i]).getFullYear());
+  const long = (i: number) => current?.[i] ? (en ? "Last 12 months" : "Últimos 12 meses") : String(toDate(times[i]).getFullYear());
+  const every = width && width < 420 && n > 6 ? 2 : 1;
+  const pick = (clientX: number) => { const r = box.current?.getBoundingClientRect(); if (!r || !n) return; setAt(Math.max(0, Math.min(n - 1, Math.floor((clientX - r.left - left) / plotW * n)))); };
+  const grid = Array.from({ length: STEPS + 1 }, (_, s) => s);
   return <div className="mt-2">
-    <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#4a4a57]">{lines.map(l => <span key={l.name} className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-3.5 rounded" style={{ background: l.color }} />{l.name}</span>)}</p>
-    <div className="mt-3 flex gap-1.5">
-      {side(0)}
-      <div ref={box} className="relative min-w-0 flex-1 cursor-crosshair touch-pan-y select-none" style={{ height: H }} role="img" aria-label={label}
-        onPointerDown={e => pick(e.clientX)} onPointerMove={e => { if (e.pointerType === "mouse" || e.buttons) pick(e.clientX); }} onPointerLeave={e => { if (e.pointerType === "mouse") setAt(null); }}>
-        <svg viewBox={`0 0 100 ${H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden="true">
-          {[0, 0.5, 1].map(f => <line key={f} x1="0" x2="100" y1={8 + f * (H - 16)} y2={8 + f * (H - 16)} stroke="#ededf0" strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
-          {times.map((t, i) => i % every === (n - 1) % every && <line key={t} x1={x(i)} x2={x(i)} y1="0" y2={H} stroke="#f1f1f4" strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
-          {lines.map((l, k) => scales[k] && runs(l.values).filter(r => r.length > 1).map(r => <polyline key={`${k}-${r[0]}`} points={r.map(i => `${x(i).toFixed(3)},${y(k, l.values[i]!).toFixed(2)}`).join(" ")} fill="none" stroke={l.color} strokeWidth="1.75" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />))}
-          {at != null && <line x1={x(at)} x2={x(at)} y1="0" y2={H} stroke="#9a9aa6" strokeWidth="1" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />}
-        </svg>
-        {lines.map((l, k) => scales[k] && runs(l.values).filter(r => r.length === 1).map(r => <span key={`${k}-dot-${r[0]}`} aria-hidden="true" className="pointer-events-none absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ left: `${x(r[0])}%`, top: y(k, l.values[r[0]]!), background: l.color }} />))}
-        {at != null && lines.map((l, k) => scales[k] && l.values[at] != null && <span key={l.name} aria-hidden="true" className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white" style={{ left: `${x(at)}%`, top: y(k, l.values[at]!), background: l.color }} />)}
-        {at != null && <div role="status" className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-xl bg-[#1e1e2a] px-3 py-2 text-xs text-white shadow-lg" style={{ left: `${Math.max(25, Math.min(75, x(at)))}%` }}>
-          <span className="block text-center font-medium tabular-nums">{year(times[at])}</span>
-          {lines.map(l => <span key={l.name} className="mt-1 flex items-center gap-2 whitespace-nowrap tabular-nums"><span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ background: l.color }} />{l.name}: {format(l.values[at])}</span>)}
-        </div>}
-      </div>
-      {side(1)}
+    <p className="flex flex-wrap justify-center gap-x-5 gap-y-1 text-xs text-[#4a4a57]">{lines.map(l => <span key={l.name} className="inline-flex items-center gap-1.5">
+      <svg width="22" height="10" aria-hidden="true"><line x1="0" x2="22" y1="5" y2="5" stroke={l.color} strokeWidth="2" /><circle cx="11" cy="5" r="3.5" fill="#fff" stroke={l.color} strokeWidth="1.75" /></svg>{l.name}</span>)}</p>
+    <div ref={box} className="relative mt-3 cursor-crosshair touch-pan-y select-none" style={{ height: H }} role="img" aria-label={label}
+      onPointerDown={e => pick(e.clientX)} onPointerMove={e => { if (e.pointerType === "mouse" || e.buttons) pick(e.clientX); }} onPointerLeave={e => { if (e.pointerType === "mouse") setAt(null); }}>
+      {width > 0 && <svg width={width} height={H} className="absolute inset-0" aria-hidden="true">
+        {grid.map(s => { const gy = top + s / STEPS * plotH; return <g key={s}>
+          <line x1={left} x2={left + plotW} y1={gy} y2={gy} stroke="#ededf0" strokeWidth="1" shapeRendering="crispEdges" />
+          {lines.slice(0, 2).map((l, k) => scales[k] && <text key={l.name} x={k ? left + plotW + 6 : left - 6} y={gy} dy="0.32em" textAnchor={k ? "start" : "end"} fontSize="10.5" fill={l.color} className="tabular-nums">{axis(scales[k]!.hi - s / STEPS * (scales[k]!.hi - scales[k]!.lo))}</text>)}
+        </g>; })}
+        <line x1={left} x2={left} y1={top} y2={top + plotH} stroke="#dcdce3" strokeWidth="1" shapeRendering="crispEdges" />
+        <line x1={left + plotW} x2={left + plotW} y1={top} y2={top + plotH} stroke="#dcdce3" strokeWidth="1" shapeRendering="crispEdges" />
+        {times.map((t, i) => (n - 1 - i) % every === 0 && <text key={t} x={x(i)} y={H - 8} textAnchor="middle" fontSize="10.5" fill="#9a9aa6" className="tabular-nums">{short(i)}</text>)}
+        {at != null && <line x1={x(at)} x2={x(at)} y1={top} y2={top + plotH} stroke="#9a9aa6" strokeWidth="1" strokeDasharray="3 3" />}
+        {lines.map((l, k) => scales[k] && <g key={l.name}>
+          {runs(l.values).filter(r => r.length > 1).map(r => <path key={r[0]} d={smooth(r.map(i => [x(i), y(k, l.values[i]!)]))} fill="none" stroke={l.color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />)}
+          {l.values.map((v, i) => v != null && Number.isFinite(v) && <circle key={i} cx={x(i)} cy={y(k, v)} r={at === i ? 5 : 3.5} fill={at === i ? l.color : "#fff"} stroke={at === i ? "#fff" : l.color} strokeWidth={at === i ? 2 : 1.75} />)}
+        </g>)}
+      </svg>}
+      {at != null && width > 0 && <div role="status" className="pointer-events-none absolute top-0 z-10 -translate-x-1/2 rounded-xl bg-[#1e1e2a] px-3 py-2 text-xs text-white shadow-lg" style={{ left: Math.max(left + 70, Math.min(left + plotW - 70, x(at))) }}>
+        <span className="block text-center font-medium tabular-nums">{long(at)}</span>
+        {lines.map(l => <span key={l.name} className="mt-1 flex items-center gap-2 whitespace-nowrap tabular-nums"><span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ background: l.color }} />{l.name}: {format(l.values[at])}</span>)}
+      </div>}
     </div>
-    <div aria-hidden="true" className="relative mx-[46px] mt-1 h-4 text-[10px] tabular-nums text-[#9a9aa6]">{times.map((t, i) => i % every === (n - 1) % every && <span key={t} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${x(i)}%` }}>{year(t)}</span>)}</div>
     <table className="sr-only"><caption>{label}</caption><thead><tr><th scope="col">{en ? "Year" : "Ano"}</th>{lines.map(l => <th key={l.name} scope="col">{l.name}</th>)}</tr></thead>
-      <tbody>{times.map((t, i) => <tr key={t}><th scope="row">{year(t)}</th>{lines.map(l => <td key={l.name}>{format(l.values[i])}</td>)}</tr>)}</tbody></table>
+      <tbody>{times.map((t, i) => <tr key={t}><th scope="row">{long(i)}</th>{lines.map(l => <td key={l.name}>{format(l.values[i])}</td>)}</tr>)}</tbody></table>
   </div>;
 }
 

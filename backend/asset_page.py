@@ -492,6 +492,13 @@ def eps_price(symbol):
     if asset_market.pending(symbol):
         return {'points': [], 'pending': True}
     points = asset_market.eps_and_price(symbol, shares_of(found, price) or cvm_shares(symbol, price), ratio)
+    if points:
+        # The last twelve months at today's price close the chart, the same earnings per share as the card.
+        eps, today = multiples(symbol, price).get('eps'), date.today().isoformat()
+        finite = lambda v: isinstance(v, (int, float)) and math.isfinite(v)
+        if points[-1]['time'] < today and (finite(eps) or finite(price)):
+            points.append({'time': today, 'eps': round(eps, 4) if finite(eps) else None,
+                           'price': round(price, 4) if finite(price) else None, 'current': True})
     return {'points': points or [], 'pending': points is None}
 
 
