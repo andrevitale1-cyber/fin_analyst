@@ -217,8 +217,13 @@ def metrics_at(rows, i, price, shares, paid_per_share, annual=False):
     net_debt = r['debt'] - (r.get('cash') or 0) if r.get('debt') is not None else None
     ev = cap + net_debt if cap is not None and net_debt is not None else None
     invested = r['equity'] + net_debt if r.get('equity') is not None and net_debt is not None else None
-    old = i - (5 if annual else 20)  # five years back, for the growth rates
-    then = (lambda field: rows[old].get(field) if old >= 0 else None) if annual else (lambda field: _ttm(rows, old, field) if old >= 3 else None)
+    old = i - 20  # five years of quarters back, for the growth rates
+    if annual:
+        # The fiscal year five years before this one, found by its date so a missing year never shortens the span.
+        before = next((row for row in rows[:i] if 1795 <= (r['end'] - row['end']).days <= 1860), None)
+        then = lambda field: before.get(field) if before else None
+    else:
+        then = lambda field: _ttm(rows, old, field) if old >= 3 else None
     cagr = lambda now, before: ((now / before) ** (1 / 5) - 1) * 100 if now and before and now > 0 and before > 0 else None
     positive = lambda v: v if v is not None and v > 0 else None
     dy = _ratio(paid_per_share, price, 100) if paid_per_share else None
@@ -259,23 +264,31 @@ def metrics_at(rows, i, price, shares, paid_per_share, annual=False):
     }
 
 
-def dividend_yield_5y(symbol, payouts, today=None):
-    """The average of the last five years' dividend yields, each year's payouts over the price at its end.
+def _long_series(symbol):
+    """Monthly closes as far back as the provider goes (for year ends ten years back), else five years of daily ones."""
+    snapshot = market_data.market_snapshot(symbol, 'max')
+    if not snapshot.get('points'):
+        snapshot = market_data.market_snapshot(symbol, '5y')
+    series = sorted((_stamp(p['time']).date(), p.get('nominal') or p['close']) for p in snapshot.get('points', []))
+    return series, snapshot.get('source') == 'brapi'
 
-    A year counts only when the payout history reaches back before it, so a short history is not read as no dividends."""
-    today = today or date.today()
-    if not payouts:
-        return None
-    first = min(day for day, _ in payouts)
-    series = [(_stamp(p['time']).date(), p.get('nominal') or p['close']) for p in market_data.market_snapshot(symbol, '5y').get('points', [])]
-    yields = []
-    for k in range(5):
-        end = today - timedelta(days=365 * k)
-        start = end - timedelta(days=365)
-        price = _on_day(series, end)
-        if first > start or not price:
-            continue
-        yields.append(sum(a for d, a in payouts if start < d <= end) / price * 100)
+
+def _cap_at(rows, shares, series, traded_basis):
+    """Market value at each row's end: that day's close times the share count on the same basis as the price."""
+    latest = next((r['shares'] for r in reversed(rows) if r.get('shares')), None)
+    scale = shares / latest if shares and latest else 1  # CVM counts go on this ticker's basis
+
+    def cap(row):
+        price = _on_day(series, row['end'])
+        count = (row['shares'] * scale if row.get('shares') else _shares_then(row)) if traded_basis else shares
+        return price * count if price and count else None
+    return cap
+
+
+def dividend_yield_5y(full, shares, series, traded_basis):
+    """The average dividend yield of the last five fiscal years: dividends paid in each over the market value at its end."""
+    cap = _cap_at(full, shares, series, traded_basis)
+    yields = [row['dividends'] / value * 100 for row in full[-5:] if row.get('dividends') is not None and (value := cap(row))]
     return sum(yields) / len(yields) if len(yields) >= 3 else None
 
 
@@ -296,7 +309,7 @@ def latest_multiples(symbol, price, shares):
     if not recent and not yearly:
         return {}
     out = {k: recent.get(k) if recent.get(k) is not None else yearly.get(k) for k in set(recent) | set(yearly)}
-    out['dividendYield5y'] = dividend_yield_5y(symbol, payouts)
+    out['dividendYield5y'] = dividend_yield_5y(full, shares, *_long_series(symbol)) if full else None
     return out
 
 
@@ -362,19 +375,16 @@ def multiples_history(symbol, metric, shares):
     rows = years(symbol)
     if rows is None:
         return None
-    rows = rows[-HISTORY_YEARS:]
     if not rows:
         return []
-    snapshot = market_data.market_snapshot(symbol, 'max')
-    if not snapshot.get('points'):
-        snapshot = market_data.market_snapshot(symbol, '5y')
-    traded_basis = snapshot.get('source') == 'brapi'
-    # CVM counts go on this ticker's basis by the ratio of today's basis to the latest count.
+    first = max(0, len(rows) - HISTORY_YEARS)  # earlier years stay in, for the five-year growth of the first ones shown
+    series, traded_basis = _long_series(symbol)
     latest = next((r['shares'] for r in reversed(rows) if r.get('shares')), None)
-    scale = shares / latest if shares and latest else 1
-    series = sorted((_stamp(p['time']).date(), p.get('nominal') or p['close']) for p in snapshot.get('points', []))
+    scale = shares / latest if shares and latest else 1  # CVM counts go on this ticker's basis
     points = []
     for i, row in enumerate(rows):
+        if i < first:
+            continue
         price = _on_day(series, row['end'])
         count = (row['shares'] * scale if row.get('shares') else _shares_then(row)) if traded_basis else shares
         # Ratios on the statements alone (margins, ROE, leverage) need no price or share count.
@@ -391,17 +401,18 @@ TABLE_STOCKS = ('equity', 'cash', 'debt', 'debtWithLeases')
 QUARTER_ROWS = 12
 
 
-def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=None):
+def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=None, quarterly=False):
     """One line of the results table: the period's own figures and the ratios built from them."""
     out = {'end': row['end'].isoformat(), **{k: flows.get(k) for k in TABLE_FLOWS}, **{k: row.get(k) for k in TABLE_STOCKS}}
     if out['da'] is not None:
         out['da'] = -abs(out['da'])  # a cost, shown as it reduces EBITDA down to EBIT
-    year_ebitda = ttm_ebitda if ttm_ebitda is not None else flows.get('ebitda')
+    # A quarter's ratios on a year's basis need four quarters; one quarter alone would overstate debt against EBITDA.
+    year_ebitda = ttm_ebitda if quarterly else flows.get('ebitda')
     debt, cash = row.get('debt'), row.get('cash')
     out['netDebtEbitda'] = _ratio(debt - (cash or 0), year_ebitda if year_ebitda and year_ebitda > 0 else None) if debt is not None else None
     revenue, net = flows.get('revenue'), flows.get('netIncome')
-    year_net = ttm_net if ttm_net is not None else net
-    year_dividends = ttm_dividends if ttm_dividends is not None else flows.get('dividends')
+    year_net = ttm_net if quarterly else net
+    year_dividends = ttm_dividends if quarterly else flows.get('dividends')
     out['ebitdaMargin'] = _ratio(flows.get('ebitda'), revenue if revenue and revenue > 0 else None, 100)
     out['netMargin'] = _ratio(net, revenue if revenue and revenue > 0 else None, 100)
     out['roe'] = _ratio(year_net, row.get('equity') if row.get('equity') and row['equity'] > 0 else None, 100)
@@ -426,16 +437,8 @@ def statement_table(symbol, period, shares):
         found = sec_statements.cached_rows(symbol, period)
         recent = sec_statements.cached_rows(symbol, 'quarterly') if annual else found
         currency, partial = 'USD', False
-    snapshot = market_data.market_snapshot(symbol, '5y')
-    traded_basis = snapshot.get('source') == 'brapi'
-    series = [(_stamp(p['time']).date(), p.get('nominal') or p['close']) for p in snapshot.get('points', [])]
-    latest_count = (recent or found or [{}])[-1].get('shares')
-    scale = shares / latest_count if shares and latest_count else 1
-
-    def cap_at(row):
-        price = _on_day(series, row['end'])
-        count = (row['shares'] * scale if row.get('shares') else _shares_then(row)) if traded_basis else shares
-        return price * count if price and count else None
+    series, traded_basis = _long_series(symbol)
+    cap_at = _cap_at(recent or found or [], shares, series, traded_basis)
 
     def ttm(rows, i, field):
         return _ttm(rows, i, field)
@@ -449,7 +452,7 @@ def statement_table(symbol, period, shares):
         if annual:
             out.append(_table_row(row, flows, cap_at(row)))
         else:
-            out.append(_table_row(row, flows, cap_at(row), ttm(found, i, 'netIncome'), ttm(found, i, 'dividends'), ttm(found, i, 'ebitda')))
+            out.append(_table_row(row, flows, cap_at(row), ttm(found, i, 'netIncome'), ttm(found, i, 'dividends'), ttm(found, i, 'ebitda'), quarterly=True))
     # The last twelve months, when the quarters run past the last full year.
     if annual and recent and len(recent) >= 4 and (not found or recent[-1]['end'] > found[-1]['end']):
         i = len(recent) - 1

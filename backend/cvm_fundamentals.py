@@ -93,7 +93,9 @@ def _field(statement, code, desc):
             return 'capex'
         if level == 2 and code.startswith('6.03.') and re.search(r'DIVIDENDO|JUROS SOBRE (O )?CAPITAL', desc):
             return 'dividends'
-        if level == 2 and code.startswith('6.03.') and re.search(r'TESOURARIA|RECOMPRA|AQUISICAO DE ACOES PROPRIAS', desc):
+        # Shares bought back: a purchase line, never a sale or a net movement of treasury shares.
+        if level == 2 and code.startswith('6.03.') and re.search(r'RECOMPRA|(AQUISICAO|COMPRA)[A-Z ]*(ACOES|TESOURARIA)', desc) \
+                and not re.search(r'ALIENACAO|VENDA|LIQUID', desc):
             return 'buyback'
         if level == 3 and code.startswith('6.01.01.') and re.search(r'BASEAD[OA]S? EM ACOES|OPCO(ES|OES) DE (COMPRA DE )?ACOES|PLANO DE (OPCOES|ACOES)|STOCK OPTION', desc):
             return 'sbc'
@@ -281,7 +283,7 @@ def _build(flows, stocks, shares):
         ebitda = f['ebit'] + f['da'] if f.get('ebit') is not None and f.get('da') is not None else None
         capex = abs(f['capex']) if f.get('capex') is not None else None
         rows.append({'end': date.fromisoformat(end), 'revenue': f.get('revenue'), 'grossProfit': f.get('grossProfit'),
-                     'ebit': f.get('ebit'), 'ebitda': ebitda, 'netIncome': net,
+                     'ebit': f.get('ebit'), 'ebitda': ebitda, 'da': f.get('da'), 'netIncome': net,
                      # A comparative year has no share count of its own: its reported earnings per share stand in.
                      'eps': net / count if net is not None and count else f.get('_eps'),
                      'financialResult': f.get('financialResult'), 'taxes': f.get('taxes'), 'discontinued': f.get('discontinued'),
@@ -293,7 +295,7 @@ def _build(flows, stocks, shares):
                      'debtWithLeases': debt_with_leases, 'inventories': s.get('inventories'), 'ppe': s.get('ppe'),
                      'goodwill': s.get('goodwill'), 'retained': s.get('retained'),
                      'interestExpense': abs(f['interestExpense']) if f.get('interestExpense') is not None else None,
-                     'buyback': abs(f['buyback']) if f.get('buyback') is not None else None, 'sbc': f.get('sbc'), 'rnd': None,
+                     'buyback': max(-f['buyback'], 0) if f.get('buyback') is not None else None,  # an outflow 'sbc': f.get('sbc'), 'rnd': None,
                      'shares': count, 'sharesOn': classes.get('on'), 'sharesPn': classes.get('pn')})
     return rows
 
@@ -327,6 +329,9 @@ def years(cvm_code, cnpj, today=None):
         try:
             with cvm_financials.archive(year) as zipped:
                 _read(zipped, 'dfp', year, issuer[0], issuer[1], ytd, stocks, shares, (earlier_flows, earlier_stocks))
+            if year == today.year and f'{year}-12-31' not in ytd and f'{year}-12-31' not in stocks:
+                year -= 1  # the archive is out but this issuer hasn't filed in it yet: start from last year's
+                continue
         except (requests.RequestException, ValueError, OSError, zipfile.BadZipFile, csv.Error) as exc:
             status = getattr(getattr(exc, 'response', None), 'status_code', None)
             logger.info('cvm_fundamentals kind=dfp year=%s outcome=unavailable reason=%s', year, status or type(exc).__name__)

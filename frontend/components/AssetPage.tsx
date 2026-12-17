@@ -210,7 +210,7 @@ function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbo
     // CVM's annual filings are read in the background on a first visit: ask again while they are.
     const ask = () => auth.current(`/api/assets/${encodeURIComponent(symbol)}/multiples-history?metric=${id}`)
       .then(r => { if (!r.ok) throw new Error("multiples"); return r.json(); })
-      .then(b => { if (!live) return; if (b.pending && ++tries <= 60) { timer = window.setTimeout(ask, 6000); return; } setPoints(b.points ?? []); })
+      .then(b => { if (!live) return; if (b.pending && ++tries <= 100) { timer = window.setTimeout(ask, 6000); return; } setPoints(b.points ?? []); })
       .catch(() => { if (live) setFailed(true); });
     ask();
     return () => { live = false; window.clearTimeout(timer); };

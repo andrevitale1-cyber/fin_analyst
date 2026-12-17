@@ -61,8 +61,6 @@ def archive(year):
     settled = year <= date.today().year - 3
     target = cache / (f"dfp-{year}.zip" if settled else f"dfp-{year}-{date.today().isoformat()}.zip")
     if not target.exists():
-        for stale in cache.glob(f"dfp-{year}-*.zip"):
-            stale.unlink(missing_ok=True)  # one copy per year on disk
         url = f"{BASE}/DOC/DFP/DADOS/dfp_cia_aberta_{year}.zip"
         with requests.get(url, timeout=(4, 35), stream=True, allow_redirects=False) as response:
             response.raise_for_status()
@@ -82,6 +80,9 @@ def archive(year):
                     pending.unlink(missing_ok=True)
                     raise
         pending.replace(target)
+        for stale in cache.glob(f"dfp-{year}-*.zip"):
+            if stale != target:
+                stale.unlink(missing_ok=True)  # one copy per year on disk; today's is never the one removed
     return zipfile.ZipFile(target)
 
 

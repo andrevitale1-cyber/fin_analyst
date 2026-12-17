@@ -208,7 +208,7 @@ def test_new_cvm_lines_feed_the_indicators():
     assert f('BPA', '1.02.04.02', 'AGIO NA AQUISICAO') == 'goodwill'
     assert f('BPP', '2.03.04', 'RESERVAS DE LUCROS') == 'retained'
     assert f('DRE', '3.06.02', 'DESPESAS FINANCEIRAS') == 'interestExpense'
-    assert f('DFC_MI', '6.03.05', 'ACOES EM TESOURARIA') == 'buyback'
+    assert f('DFC_MI', '6.03.05', 'AQUISICAO DE ACOES EM TESOURARIA') == 'buyback'
     assert f('DFC_MI', '6.01.01.07', 'PLANO DE OPCOES DE ACOES') == 'sbc'
 
 
@@ -231,11 +231,27 @@ def test_table_shows_da_as_a_cost_and_net_debt_over_ebitda():
     flows = {k: None for k in asset_market.TABLE_FLOWS} | {'ebitda': 100.0, 'da': 20.0, 'revenue': 500.0, 'netIncome': 50.0}
     line = asset_market._table_row(row, flows, None)
     assert line['da'] == -20.0 and line['netDebtEbitda'] == 2.0
+    # a quarter without four quarters behind it gets no yearly ratio
+    assert asset_market._table_row(row, flows, None, None, None, None, quarterly=True)['netDebtEbitda'] is None
 
 
-def test_five_year_dividend_yield_needs_history_before_each_year(monkeypatch):
-    today = date(2026, 12, 17)
-    monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda s, r: {'points': [{'time': f'{y}-01-01T00:00:00Z', 'close': 10.0} for y in range(2020, 2027)]})
-    payouts = [(date(y, 6, 1), 0.5) for y in range(2019, 2027)]
-    assert asset_market.dividend_yield_5y('X', payouts, today) == 5.0
-    assert asset_market.dividend_yield_5y('X', [(date(2026, 6, 1), 0.5)], today) is None
+def test_five_year_dividend_yield_from_the_fiscal_years():
+    full = [{'end': date(y, 12, 31), 'dividends': 50.0, 'shares': 100} for y in range(2019, 2026)]
+    series = [(date(y, 12, 1), 10.0) for y in range(2019, 2026)]
+    assert asset_market.dividend_yield_5y(full, 100, series, False) == 5.0
+    assert asset_market.dividend_yield_5y(full[-2:], 100, series, False) is None
+
+
+def test_buybacks_count_purchases_only():
+    f = cvm_fundamentals._field
+    assert f('DFC_MI', '6.03.04', 'AQUISICAO DE ACOES EM TESOURARIA') == 'buyback'
+    assert f('DFC_MI', '6.03.04', 'RECOMPRA DE ACOES') == 'buyback'
+    assert f('DFC_MI', '6.03.04', 'ALIENACAO DE ACOES EM TESOURARIA') is None
+    assert f('DFC_MI', '6.03.04', 'ACOES EM TESOURARIA') is None
+
+
+def test_annual_growth_finds_the_year_five_years_back_by_date():
+    rows = [{'end': date(y, 12, 31), 'revenue': 100.0 * 2 ** ((y - 2015) / 5)} for y in (2015, 2017, 2018, 2019, 2020)]
+    m = asset_market.metrics_at(rows, len(rows) - 1, None, None, None, annual=True)
+    assert round(m['cagrRevenue5y'], 6) == round((2 ** (1 / 5) - 1) * 100, 6)
+    assert asset_market.metrics_at(rows[1:], 3, None, None, None, annual=True)['cagrRevenue5y'] is None
