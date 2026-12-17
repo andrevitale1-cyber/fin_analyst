@@ -24,3 +24,23 @@ def test_quarters_from_year_to_date_cash_flows_and_a_derived_fourth_quarter(monk
     assert [r['operatingCash'] for r in quarters] == [10, 15, 20, 25]
     years = sec_statements.rows('ABC', 'annual')
     assert years == [{**years[0], 'end': date(2025, 12, 31)}] and years[0]['revenue'] == 460 and years[0]['freeCash'] == 50 and years[0]['equity'] == 500 and years[0]['shares'] == 10
+
+
+def test_a_year_with_only_its_annual_total_is_not_booked_as_a_quarter():
+    flow = {('2024-01-01', '2024-12-31'): 400.0, ('2025-01-01', '2025-03-31'): 100.0, ('2025-01-01', '2025-12-31'): 460.0}
+    years = [('2024-01-01', '2024-12-31'), ('2025-01-01', '2025-12-31')]
+    assert sec_statements._quarters(flow, years) == {'2025-03-31': 100.0}
+
+
+def test_later_tags_fill_the_periods_the_first_tag_lacks():
+    facts = {'RevenueFromContractWithCustomerExcludingAssessedTax': {'units': {'USD': [entry('2025-01-01', '2025-03-31', 100)]}},
+             'Revenues': {'units': {'USD': [entry('2025-01-01', '2025-03-31', 99), entry('2025-04-01', '2025-06-30', 110)]}}}
+    assert sec_statements._series(facts, sec_statements.FLOW_TAGS['revenue'], False) == {
+        ('2025-01-01', '2025-03-31'): 100.0, ('2025-04-01', '2025-06-30'): 110.0}
+
+
+def test_debt_counts_short_term_borrowings_and_total_long_term_debt():
+    assert sec_statements._debt(None, 10, 5, 100, None) == 115
+    assert sec_statements._debt(40, 10, 5, 100, None) == 140
+    assert sec_statements._debt(None, None, 5, None, 120) == 125
+    assert sec_statements._debt(None, None, None, None, None) is None

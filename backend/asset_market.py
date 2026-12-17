@@ -360,6 +360,7 @@ def multiples_history(symbol, metric, shares):
 
 TABLE_FLOWS = ('revenue', 'ebitda', 'ebit', 'financialResult', 'taxes', 'discontinued', 'netIncome', 'freeCash', 'dividends')
 TABLE_STOCKS = ('equity', 'cash', 'debt', 'debtWithLeases')
+QUARTER_ROWS = 12
 
 
 def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None):
@@ -386,10 +387,12 @@ def statement_table(symbol, period, shares):
         if found is None or recent is None:
             return {'rows': [], 'pending': True, 'currency': 'BRL'}
         currency = 'BRL'
+        # A read that missed an archive shows what it got and says so; the next visit after a while reads again.
+        partial = cvm_fundamentals.partial(symbol, 'annual' if annual else 'quarterly') or (annual and cvm_fundamentals.partial(symbol))
     else:
         found = sec_statements.cached_rows(symbol, period)
         recent = sec_statements.cached_rows(symbol, 'quarterly') if annual else found
-        currency = 'USD'
+        currency, partial = 'USD', False
     snapshot = market_data.market_snapshot(symbol, '5y')
     traded_basis = snapshot.get('source') == 'brapi'
     series = [(_stamp(p['time']).date(), p.get('nominal') or p['close']) for p in snapshot.get('points', [])]
@@ -405,7 +408,10 @@ def statement_table(symbol, period, shares):
         return _ttm(rows, i, field)
 
     out = []
+    shown = len(found) - (QUARTER_ROWS if not annual else len(found))
     for i, row in enumerate(found):
+        if i < shown:
+            continue
         flows = {k: row.get(k) for k in TABLE_FLOWS}
         if annual:
             out.append(_table_row(row, flows, cap_at(row)))
@@ -419,4 +425,4 @@ def statement_table(symbol, period, shares):
             line = _table_row(recent[-1], flows, cap_at(recent[-1]))
             line['ttm'] = True
             out.append(line)
-    return {'rows': out, 'pending': False, 'currency': currency}
+    return {'rows': out, 'pending': False, 'currency': currency, 'partial': bool(partial)}

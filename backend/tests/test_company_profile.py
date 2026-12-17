@@ -136,3 +136,17 @@ def test_wikidata_gives_founding_headquarters_and_people(monkeypatch):
     monkeypatch.setattr(company_profile.requests, 'get', lambda url, **k: Reply(entity if 'EntityData' in url else labels))
     assert company_profile.wikidata('Q1', 'pt') == {'founded': 1953, 'employees': 41721, 'headquarters': 'Rio de Janeiro', 'ceo': 'Ana Silva'}
     assert company_profile.wikidata('../x', 'pt') == {}
+
+
+def test_wikidata_prefers_current_claims(monkeypatch):
+    entity = {'entities': {'Q1': {'claims': {
+        'P1128': [{'rank': 'normal', 'mainsnak': {'datavalue': {'value': {'amount': '+50000'}}},
+                   'qualifiers': {'P585': [{'datavalue': {'value': {'time': '+2024-12-31T00:00:00Z'}}}]}},
+                  {'rank': 'normal', 'mainsnak': {'datavalue': {'value': {'amount': '+30000'}}},
+                   'qualifiers': {'P585': [{'datavalue': {'value': {'time': '+2019-12-31T00:00:00Z'}}}]}}],
+        'P169': [{'rank': 'normal', 'mainsnak': {'datavalue': {'value': {'id': 'Q98'}}},
+                  'qualifiers': {'P582': [{'datavalue': {'value': {'time': '+2020-01-01T00:00:00Z'}}}]}},
+                 {'rank': 'normal', 'mainsnak': {'datavalue': {'value': {'id': 'Q99'}}}}]}}}}
+    labels = {'entities': {'Q99': {'labels': {'pt': {'value': 'Ana Silva'}}}, 'Q98': {'labels': {'pt': {'value': 'Ex Chefe'}}}}}
+    monkeypatch.setattr(company_profile.requests, 'get', lambda url, **k: Reply(entity if 'EntityData' in url else labels))
+    assert company_profile.wikidata('Q1', 'pt') == {'employees': 50000, 'ceo': 'Ana Silva'}

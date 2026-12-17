@@ -182,8 +182,19 @@ def wikipedia(names, lang):
 
 
 def _claims(entity, prop):
-    return [c.get('mainsnak', {}).get('datavalue', {}).get('value') for c in (entity.get('claims') or {}).get(prop, [])
-            if c.get('rank') != 'deprecated']
+    """The values of a property, current ones only: preferred-rank claims when there are any, without ended ones."""
+    claims = [c for c in (entity.get('claims') or {}).get(prop, []) if isinstance(c, dict) and c.get('rank') != 'deprecated'
+              and not (c.get('qualifiers') or {}).get('P582')]
+    preferred = [c for c in claims if c.get('rank') == 'preferred']
+    return [c.get('mainsnak', {}).get('datavalue', {}).get('value') for c in preferred or claims]
+
+
+def _point_in_time(claim):
+    for q in ((claim.get('qualifiers') or {}).get('P585') or []):
+        value = (q.get('datavalue') or {}).get('value') or {}
+        if isinstance(value, dict) and value.get('time'):
+            return value['time'].lstrip('+')
+    return ''
 
 
 def wikidata(item, lang):
@@ -198,11 +209,14 @@ def wikidata(item, lang):
     year = re.match(r'[+]?(\d{4})-', founded or '')
     if year:
         out['founded'] = int(year.group(1))
-    employees = [v for v in _claims(entity, 'P1128') if isinstance(v, dict) and v.get('amount')]
-    if employees:
+    # The headcount with the latest date, the preferred one when the item marks one.
+    counts = [c for c in (entity.get('claims') or {}).get('P1128', []) if isinstance(c, dict) and c.get('rank') != 'deprecated'
+              and isinstance(((c.get('mainsnak') or {}).get('datavalue') or {}).get('value'), dict)]
+    if counts:
+        best = max(counts, key=lambda c: (c.get('rank') == 'preferred', _point_in_time(c)))
         try:
-            out['employees'] = int(float(employees[-1]['amount']))
-        except ValueError:
+            out['employees'] = int(float(best['mainsnak']['datavalue']['value']['amount']))
+        except (KeyError, TypeError, ValueError):
             pass
     ids = {key: next((v.get('id') for v in _claims(entity, prop) if isinstance(v, dict) and re.fullmatch(r'Q\d+', v.get('id') or '')), None)
            for key, prop in (('headquarters', 'P159'), ('ceo', 'P169'))}
@@ -242,15 +256,18 @@ def profile(symbol, lang='pt'):
             return cached[1]
     detail = sector_of(symbol)
     about, url, item, facts = None, None, None, {}
+    failed = not detail  # a lookup that failed is kept only an hour, so its cards come back on the next visit
     try:
         about, url, item = wikipedia([detail.get('name'), detail.get('legal')] if detail else [symbol], lang)
     except (requests.RequestException, ValueError):
         logger.info('company_profile issuer=%s outcome=wikipedia_unavailable', symbol)
+        failed = True
     if item:
         try:
             facts = wikidata(item, lang)
         except (requests.RequestException, ValueError, TypeError, KeyError):
             logger.info('company_profile issuer=%s outcome=wikidata_unavailable', symbol)
+            failed = True
     source = {'name': 'Wikipedia', 'url': url} if about else None
     if not about and detail.get('activity'):
         about, source = detail['activity'][:1400], {'name': 'B3', 'url': None}
@@ -263,7 +280,7 @@ def profile(symbol, lang='pt'):
     with _lock:
         if len(_profiles) > 4096:
             _profiles.clear()
-        _profiles[key] = (time.monotonic() + (WEEK if about else HOUR), result)
+        _profiles[key] = (time.monotonic() + (WEEK if about and not failed else HOUR), result)
     return result
 
 

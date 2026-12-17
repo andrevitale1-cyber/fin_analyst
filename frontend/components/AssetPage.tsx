@@ -361,14 +361,16 @@ const COLUMNS: [keyof StatementRow, string, string, "m" | "pct"][] = [
 
 function StatementsTable({ symbol, authorized, en }: { symbol: string; authorized: Authorized; en: boolean }) {
   const [period, setPeriod] = useState<"annual" | "quarterly">("annual"), [leases, setLeases] = useState(false);
-  const [got, setGot] = useState<{ key: string; rows: StatementRow[]; currency: string; pending: boolean; failed?: boolean } | null>(null);
+  const [got, setGot] = useState<{ key: string; rows: StatementRow[]; currency: string; pending: boolean; failed?: boolean; stalled?: boolean; partial?: boolean } | null>(null);
   const key = `${symbol}:${period}`;
   useEffect(() => {
     let live = true, tries = 0, timer = 0;
     const ask = () => authorized(`/api/assets/${encodeURIComponent(symbol)}/statements?period=${period}`).then(r => r.ok ? r.json() : Promise.reject(new Error("statements")))
-      .then(body => { if (!live) return; setGot({ key, rows: Array.isArray(body.rows) ? body.rows : [], currency: body.currency || "BRL", pending: !!body.pending });
-        // CVM's archives are read in the background: ask again, for up to about ten minutes.
-        if (body.pending && ++tries <= 100) timer = window.setTimeout(ask, 6000); })
+      .then(body => { if (!live) return;
+        // CVM's archives are read in the background: ask again, for up to about ten minutes, then say it is taking long.
+        const again = !!body.pending && ++tries <= 100;
+        setGot({ key, rows: Array.isArray(body.rows) ? body.rows : [], currency: body.currency || "BRL", pending: again, stalled: !!body.pending && !again, partial: !!body.partial });
+        if (again) timer = window.setTimeout(ask, 6000); })
       .catch(() => { if (live) setGot({ key, rows: [], currency: "BRL", pending: false, failed: true }); });
     ask();
     return () => { live = false; window.clearTimeout(timer); };
@@ -388,7 +390,7 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
       <label className="inline-flex min-h-9 items-center gap-2 text-sm text-[#4a4a57]"><input type="checkbox" checked={leases} onChange={e => setLeases(e.target.checked)} className="h-4 w-4 accent-[#5266eb]" />{en ? "Show debt with leases" : "Mostrar dívida com leasing"}</label>
     </div>
     {!data || (data.pending && data.rows.length === 0) ? <p className="mt-4 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{data?.pending ? (en ? "Reading the statements filed with CVM. The table fills in on its own." : "Lendo os balanços entregues à CVM. A tabela aparece sozinha.") : (en ? "Loading…" : "Carregando…")}</p>
-      : data.rows.length === 0 ? <p className="mt-4 text-sm text-[#70707d]">{data.failed ? (en ? "Could not load the results table right now." : "Não foi possível carregar a tabela agora.") : (en ? "No statements available for this company yet." : "Ainda não há demonstrativos disponíveis desta empresa.")}</p>
+      : data.rows.length === 0 ? <p className="mt-4 text-sm text-[#70707d]">{data.stalled ? (en ? "Reading CVM's statements is taking longer than usual. Open the page again in a few minutes." : "A leitura dos balanços na CVM está demorando mais que o normal. Abra a página de novo em alguns minutos.") : data.failed ? (en ? "Could not load the results table right now." : "Não foi possível carregar a tabela agora.") : (en ? "No statements available for this company yet." : "Ainda não há demonstrativos disponíveis desta empresa.")}</p>
       : <>
         <div className="mt-4 -mx-5 overflow-x-auto px-5 no-scrollbar sm:mx-0 sm:px-0">
           <table className="w-full border-separate border-spacing-0 text-right text-sm tabular-nums">
@@ -402,7 +404,7 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
             </tr>)}</tbody>
           </table>
         </div>
-        <p className="mt-3 text-xs text-[#70707d]">{en ? `In millions of ${data.currency}. Debt excludes leases unless you show the column with them.` : `Em milhões de ${data.currency === "BRL" ? "reais" : "dólares"}. A dívida não inclui leasing, a não ser na coluna com leasing.`}</p>
+        <p className="mt-3 text-xs text-[#70707d]">{en ? `In millions of ${data.currency}. Debt excludes leases unless you show the column with them.` : `Em milhões de ${data.currency === "BRL" ? "reais" : "dólares"}. A dívida não inclui leasing, a não ser na coluna com leasing.`}{data.partial ? (en ? " Some periods could not be read from CVM yet; open the page again later to fill them in." : " Alguns períodos ainda não foram lidos na CVM; abra a página mais tarde para completá-los.") : ""}</p>
       </>}
   </div>;
 }

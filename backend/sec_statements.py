@@ -15,6 +15,7 @@ logger = logging.getLogger('uvicorn.error')
 _lock = threading.Lock()
 _cache = {}
 DAY = 86400
+QUARTERS = 28
 
 FLOW_TAGS = {
     'grossProfit': ('GrossProfit',),
@@ -36,8 +37,11 @@ STOCK_TAGS = {
     'currentLiabilities': ('LiabilitiesCurrent',),
     'cash': ('CashAndCashEquivalentsAtCarryingValue',),
     'investments': ('ShortTermInvestments', 'MarketableSecuritiesCurrent', 'AvailableForSaleSecuritiesDebtSecuritiesCurrent'),
+    'debtCurrentTotal': ('DebtCurrent',),
     'debtCurrent': ('LongTermDebtCurrent',),
+    'borrowings': ('ShortTermBorrowings', 'CommercialPaper'),
     'debtNoncurrent': ('LongTermDebtNoncurrent',),
+    'debtTotal': ('LongTermDebt',),
     'operatingLeases': ('OperatingLeaseLiability',),
     'financeLeases': ('FinanceLeaseLiability',),
 }
@@ -65,7 +69,11 @@ def _shares(dei, gaap):
 
 
 def _series(facts, tags, instant):
-    """{(start, end): value} for flows or {end: value} for balances, the latest filing winning, from the first tag with data."""
+    """{(start, end): value} for flows or {end: value} for balances, the latest filing winning.
+
+    Companies switch tags over the years, so every tag is read and, for each period, the first tag in the list that
+    reports it wins."""
+    merged = {}
     for tag in tags:
         entries = (((facts.get(tag) or {}).get('units') or {}).get('USD')) or []
         out, filed = {}, {}
@@ -84,29 +92,33 @@ def _series(facts, tags, instant):
                 continue
             if (e.get('filed') or '') >= filed.get(key, ''):
                 filed[key], out[key] = e.get('filed') or '', float(e['val'])
-        if out:
-            return out
-    return {}
+        for key, value in out.items():
+            merged.setdefault(key, value)
+    return merged
 
 
 def _quarters(flow, years):
-    """Quarter values ending at each quarter end, from direct quarters or year-to-date totals less the quarters before."""
+    """Quarter values ending at each quarter end, from direct quarters or year-to-date totals less the quarters before.
+
+    A year-to-date total counts only when every earlier quarter of that year is known, so a full year whose quarters
+    were never filed is not booked as its last quarter."""
     out = {}
     for fs, fe in years:
         ends = sorted({e for (s, e) in flow if fs < e <= fe and (s == fs or 80 <= _days(s, e) <= 100)})
-        total, known = 0.0, True
+        total, seen = 0.0, set()
         for end in ends:
+            place = max(1, min(4, round(_days(fs, end) / 91.3)))
             direct = next((v for (s, e), v in flow.items() if e == end and 80 <= _days(s, e) <= 100), None)
             ytd = flow.get((fs, end))
             if direct is not None:
                 value = direct
-            elif ytd is not None and known:
+            elif ytd is not None and seen == set(range(1, place)):
                 value = ytd - total
             else:
-                known = False  # a missing quarter would put the rest of the year off
                 continue
             out[end] = value
             total += value
+            seen.add(place)
     return out
 
 
@@ -119,12 +131,29 @@ def _facts(cik):
         hit = _facts_cache.get(cik)
         if hit and hit[0] > time.monotonic():
             return hit[1]
-    facts = company_financials._get_json(company_financials._FACTS_URL.format(cik=cik)).get('facts') or {}
+    # A large company's file runs to megabytes, so it gets more time than the SEC's other lookups.
+    response = requests.get(company_financials._FACTS_URL.format(cik=cik), headers=company_financials._HEADERS,
+                            timeout=(6, 30), allow_redirects=False)
+    if response.status_code != 200:
+        raise requests.RequestException(f'SEC returned HTTP {response.status_code}')
+    facts = response.json().get('facts') or {}
     with _lock:
         if len(_facts_cache) > 64:
             _facts_cache.clear()
         _facts_cache[cik] = (time.monotonic() + DAY, facts)
     return facts
+
+
+def _debt(current_total, long_current, borrowings, noncurrent, long_total):
+    """Borrowings without leases: the current part (all of it when the company reports it, else the long-term debt due
+    within a year plus short-term borrowings) and the long-term part (the noncurrent line, else total long-term debt)."""
+    parts = [x for x in (long_current, borrowings) if x is not None]
+    current = current_total if current_total is not None else (sum(parts) if parts else None)
+    if noncurrent is not None:
+        return (current or 0) + noncurrent
+    if long_total is not None:
+        return long_total + (borrowings or 0)  # total long-term debt already holds the part due within a year
+    return current
 
 
 def rows(symbol, period):
@@ -143,7 +172,8 @@ def rows(symbol, period):
         ends = sorted({e for _, e in years})[-8:]
     else:
         values = {k: _quarters(f, years) for k, f in flows.items()}
-        ends = sorted(set().union(*(set(v) for v in values.values())))[-12:]
+        # Seven years of quarters: the multiples' history and five-year growth need them; the table shows the last twelve.
+        ends = sorted(set().union(*(set(v) for v in values.values())))[-QUARTERS:]
     out = []
     for end in ends:
         row = {'end': date.fromisoformat(end), **{k: values[k].get(end) for k in FLOW_TAGS}}
@@ -157,8 +187,8 @@ def rows(symbol, period):
             row['taxes'] = -row['taxes']  # an expense, shown as it reduces profit
         if row['investments'] is not None and row['cash'] is not None:
             row['cash'] += row['investments']
-        debt = [row.pop('debtCurrent'), row.pop('debtNoncurrent')]
-        row['debt'] = sum(d for d in debt if d is not None) if any(d is not None for d in debt) else None
+        row['debt'] = _debt(row.pop('debtCurrentTotal'), row.pop('debtCurrent'), row.pop('borrowings'),
+                            row.pop('debtNoncurrent'), row.pop('debtTotal'))
         leases = [row.pop('operatingLeases'), row.pop('financeLeases')]
         row['debtWithLeases'] = (row['debt'] or 0) + sum(x for x in leases if x is not None) if row['debt'] is not None or any(x is not None for x in leases) else None
         row.pop('investments')

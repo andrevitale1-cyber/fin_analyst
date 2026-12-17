@@ -177,3 +177,9 @@ def test_debt_without_and_with_leases():
     # Leases inside the loan accounts come out; a lease line of its own is added once, not with its sub-account.
     assert cvm_fundamentals._debts(stocks) == (400, 530)
     assert cvm_fundamentals._debts({'debt': None}) == (None, None)
+
+
+def test_a_dividend_line_missing_in_the_quarter_before_counts_as_none_paid():
+    ytd = {'2025-03-31': {'revenue': 100.0}, '2025-06-30': {'revenue': 210.0, 'dividends': 30.0}}
+    quarters = cvm_fundamentals._quarterly(ytd)
+    assert quarters['2025-06-30'] == {'revenue': 110.0, 'dividends': 30.0}

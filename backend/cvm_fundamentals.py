@@ -16,7 +16,7 @@ import requests
 logger = logging.getLogger('uvicorn.error')
 _lock = threading.Lock()
 _work = threading.Semaphore(1)  # one issuer at a time: each read walks several large CSVs
-_cache, _running = {}, set()
+_cache, _running, _partial = {}, set(), set()
 READY_SECONDS, MISS_SECONDS = 12 * 3600, 1800
 
 
@@ -89,6 +89,7 @@ def _field(statement, code, desc):
 FLOWS = ('revenue', 'grossProfit', 'ebit', 'netTotal', 'netParent', 'da', 'financialResult', 'taxes', 'discontinued',
          'operatingCash', 'capex', 'dividends')
 SUMMED = ('debt', 'da', 'capex', 'dividends')
+OPTIONAL = ('capex', 'dividends', 'discontinued')
 
 
 def _rows(zipped, name):
@@ -188,8 +189,9 @@ def _quarterly(ytd):
         previous = None if day.month == 3 else ytd.get(date(day.year, day.month - 3, 30 if day.month - 3 in (6, 9) else 31).isoformat())
         if day.month != 3 and previous is None:
             continue
-        out[end] = {f: (values[f] - previous[f] if previous is not None else values[f])
-                    for f in FLOWS if f in values and (previous is None or f in previous)}
+        # Optional cash lines a quarter did not report were zero then; the core lines must be in both filings.
+        out[end] = {f: (values[f] - previous.get(f, 0) if previous is not None else values[f])
+                    for f in FLOWS if f in values and (previous is None or f in previous or f in OPTIONAL)}
         if 'eps' in values:
             out[end]['_ytdEps'] = values['eps']
             out[end]['_ytdNet'] = values.get('netParent', values.get('netTotal'))
@@ -313,6 +315,7 @@ def _load(key):
                 _cache.clear()
             # A read that missed an archive is kept briefly, so the next visit tries the archives again.
             _cache[key] = (time.monotonic() + (READY_SECONDS if rows and complete else MISS_SECONDS), rows)
+            (_partial.add if rows and not complete else _partial.discard)(key)
             _running.discard(key)
 
 
@@ -328,6 +331,12 @@ def rows_for(symbol, kind='quarterly'):
         _running.add(key)
     threading.Thread(target=_load, args=(key,), daemon=True, name=f'cvm-{symbol}-{kind}').start()
     return None
+
+
+def partial(symbol, kind='quarterly'):
+    """Whether the last read missed an archive, so its rows may lack periods."""
+    with _lock:
+        return (symbol, kind) in _partial
 
 
 def pending(symbol, kind='quarterly'):
