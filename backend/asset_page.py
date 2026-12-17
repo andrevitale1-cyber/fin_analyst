@@ -68,6 +68,9 @@ def create_tables(cur):
     cur.execute('''CREATE TABLE IF NOT EXISTS b3_statements (
         symbol TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('annual','quarterly')), rows JSONB NOT NULL,
         complete BOOLEAN NOT NULL, refreshed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(symbol,kind))''')
+    # When the nightly all-company read last ran, apart from the single tickers a visit saves.
+    cur.execute('''CREATE TABLE IF NOT EXISTS b3_statements_runs (
+        id SMALLINT PRIMARY KEY CHECK(id = 1), ran_at TIMESTAMPTZ NOT NULL, complete BOOLEAN NOT NULL)''')
     cur.execute('''CREATE TABLE IF NOT EXISTS asset_favorites (
         user_id TEXT NOT NULL, symbol TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(user_id,symbol))''')

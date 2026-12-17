@@ -43,13 +43,28 @@ def test_refresh_keeps_every_ticker_of_each_company(monkeypatch):
     db = Db()
     monkeypatch.setattr(job, 'listed', lambda: {'84429695000111': ['WEGE3'], '60872504000123': ['ITUB3', 'ITUB4']})
     monkeypatch.setattr(cvm_fundamentals, 'read_all', lambda cnpjs: (
-        {'annual': {'84429695000111': ['a'], '60872504000123': ['b']}, 'quarterly': {'84429695000111': ['q']}}, True))
+        {'annual': {'84429695000111': ['a'], '60872504000123': ['b']}, 'quarterly': {'84429695000111': ['q']}},
+        {'annual': True, 'quarterly': False}))
     saved = []
     monkeypatch.setattr(cvm_fundamentals, 'save', lambda entries, conn: saved.extend(entries) or True)
     assert job.refresh_once(lambda: db) == 4
+    # Each kind keeps its own completeness: a quarterly archive missing never marks the years incomplete.
     assert sorted(saved) == [('ITUB3', 'annual', ['b'], True), ('ITUB4', 'annual', ['b'], True),
-                             ('WEGE3', 'annual', ['a'], True), ('WEGE3', 'quarterly', ['q'], True)]
-    assert db.closed
+                             ('WEGE3', 'annual', ['a'], True), ('WEGE3', 'quarterly', ['q'], False)]
+    assert db.closed and any('b3_statements_runs' in sql and 'INSERT' in sql for sql in db.sql)
+
+
+def test_a_failed_read_still_counts_as_tonights_run(monkeypatch):
+    import cvm_fundamentals
+    db = Db()
+    monkeypatch.setattr(job, 'listed', lambda: {'84429695000111': ['WEGE3']})
+    monkeypatch.setattr(cvm_fundamentals, 'read_all', lambda cnpjs: (_ for _ in ()).throw(RuntimeError('CVM down')))
+    try:
+        job.refresh_once(lambda: db)
+    except RuntimeError:
+        pass
+    assert any('b3_statements_runs' in sql and 'INSERT' in sql for sql in db.sql)  # no new read every half hour
+    assert 'SELECT ran_at FROM b3_statements_runs' in ' '.join(db.sql)
 
 
 def test_another_server_already_refreshing(monkeypatch):

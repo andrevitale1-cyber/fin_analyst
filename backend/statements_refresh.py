@@ -33,9 +33,17 @@ def listed():
 
 
 def last_refresh(cur):
-    cur.execute("SELECT MAX(refreshed_at) FROM b3_statements")
+    """When the all-company read last ran; a visit that saves one ticker doesn't count."""
+    cur.execute("SELECT ran_at FROM b3_statements_runs WHERE id=1")
     found = cur.fetchone()
     return found[0] if found else None
+
+
+def mark_run(conn, complete):
+    with conn.cursor() as cur:
+        cur.execute('''INSERT INTO b3_statements_runs(id,ran_at,complete) VALUES(1,NOW(),%s)
+            ON CONFLICT(id) DO UPDATE SET ran_at=NOW(), complete=EXCLUDED.complete''', (complete,))
+    conn.commit()
 
 
 def due(last, now):
@@ -62,16 +70,21 @@ def refresh_once(connection=None, now=None):
         companies = listed()
         if not companies:
             return 0
-        started = datetime.now(timezone.utc)
-        with cvm_fundamentals._work:  # one read of CVM's large files at a time on this server
-            found, complete = cvm_fundamentals.read_all(companies)
-        entries = [(ticker, kind, rows, complete)
-                   for kind, by_company in found.items() for cnpj, rows in by_company.items() for ticker in companies[cnpj]]
-        saved = cvm_fundamentals.save(entries, conn) and len(entries)
-        cvm_fundamentals.forget()
-        logger.info('statements_refresh outcome=%s companies=%s annual=%s quarterly=%s tickers=%s complete=%s seconds=%d',
-                    'saved' if saved else 'save_failed', len(companies), len(found.get('annual', {})),
-                    len(found.get('quarterly', {})), len(entries), complete, (datetime.now(timezone.utc) - started).total_seconds())
+        started, complete, saved = datetime.now(timezone.utc), {}, 0
+        try:
+            with cvm_fundamentals._work:  # one read of CVM's large files at a time on this server
+                found, complete = cvm_fundamentals.read_all(companies)
+            entries = [(ticker, kind, rows, complete[kind])
+                       for kind, by_company in found.items() for cnpj, rows in by_company.items() for ticker in companies[cnpj]]
+            saved = cvm_fundamentals.save(entries, conn) and len(entries)
+            cvm_fundamentals.forget()
+            logger.info('statements_refresh outcome=%s companies=%s annual=%s quarterly=%s tickers=%s complete=%s seconds=%d',
+                        'saved' if saved else 'save_failed', len(companies), len(found.get('annual', {})),
+                        len(found.get('quarterly', {})), len(entries), complete, (datetime.now(timezone.utc) - started).total_seconds())
+        finally:
+            # Once a night, whatever came of it: a read that missed an archive or failed tries again the next night,
+            # instead of reading CVM's large files every half hour.
+            mark_run(conn, bool(saved) and all(complete.values()))
         return saved or 0
     finally:
         conn.close()  # also releases the advisory lock

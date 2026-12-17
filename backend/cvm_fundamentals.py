@@ -385,7 +385,7 @@ def _status(exc):
 
 def read_all(cnpjs, today=None):
     """Every given company's quarters and full years in one pass over CVM's archives, which hold all companies:
-    {'quarterly': {cnpj: rows}, 'annual': {cnpj: rows}} and whether every archive was read.
+    {'quarterly': {cnpj: rows}, 'annual': {cnpj: rows}} and, for each kind, whether every archive was read.
 
     Reading the archives once costs about what reading them for one company does, so the nightly refresh reads
     them for all the listed companies together. cnpjs are the 14 digits."""
@@ -401,9 +401,9 @@ def read_all(cnpjs, today=None):
             memo[raw] = digits if digits in wanted else None
         return memo[raw]
 
-    out, complete = {}, True
+    out, complete = {}, {}
     for kind in ('quarterly', 'annual'):
-        bags = {}
+        bags, complete[kind] = {}, True
         if kind == 'quarterly':
             archives = [(k, y) for y in (today.year - 1, today.year) for k in ('dfp', 'itr')]
             opener = {'dfp': cvm_financials.archive, 'itr': cvm_itr._archive}
@@ -418,7 +418,8 @@ def read_all(cnpjs, today=None):
                 with opener[archive_kind](year) as zipped:
                     _scan(zipped, archive_kind, year, pick, bag)
             except (requests.RequestException, ValueError, OSError, zipfile.BadZipFile, csv.Error) as exc:
-                complete = complete and _status(exc) == 404  # a year CVM hasn't published yet answers 404
+                # Only this year's archive may not be out yet; a past year missing leaves a gap.
+                complete[kind] = complete[kind] and _status(exc) == 404 and year == today.year
                 logger.info('cvm_fundamentals bulk kind=%s year=%s outcome=unavailable reason=%s', archive_kind, year,
                             _status(exc) or type(exc).__name__)
         found = {}
@@ -490,7 +491,7 @@ def forget(symbol=None):
 
 def _load(key):
     symbol, kind = key
-    rows, complete, known = [], False, True
+    rows, complete, known, saved = [], False, True, False
     try:
         with _work:
             import release_pipeline
@@ -499,8 +500,9 @@ def _load(key):
             if known:
                 rows, complete = (years if kind == 'annual' else quarters)(identity.get('cvm'), identity.get('cnpj'))
         logger.info('cvm_fundamentals issuer=%s kind=%s outcome=%s periods=%s', symbol, kind, 'found' if rows else 'not_found', len(rows))
-        if rows:
-            save([(symbol, kind, rows, complete)])  # the next visit, on any server and after a deploy, starts from these
+        # The next visit, on any server and after a deploy, starts from these; kept in the database, this server
+        # reads them again within the hour, so a night's refresh shows here too.
+        saved = bool(rows) and save([(symbol, kind, rows, complete)])
     except Exception:  # a background read must never take the page down
         logger.exception('cvm_fundamentals issuer=%s outcome=error', symbol)
     finally:
@@ -509,7 +511,8 @@ def _load(key):
                 _cache.clear()
             # A read that missed an archive is kept briefly, so the next visit tries the archives again.
             # When the company itself couldn't be identified, the next visit tries again within a couple of minutes.
-            _cache[key] = (time.monotonic() + (READY_SECONDS if rows and complete else MISS_SECONDS if known else UNKNOWN_SECONDS), rows)
+            _cache[key] = (time.monotonic() + (STORED_SECONDS if saved and complete else READY_SECONDS if rows and complete
+                                               else MISS_SECONDS if known else UNKNOWN_SECONDS), rows)
             (_partial.add if rows and not complete else _partial.discard)(key)
             _running.discard(key)
 

@@ -323,7 +323,7 @@ def test_one_pass_reads_every_company_like_one_at_a_time(archives):
     today = date(2026, 12, 16)
     fill()
     found, complete = cvm_fundamentals.read_all({'62144175000120', '11111111000111'}, today)
-    assert complete is False  # the 2026 DFP is missing for another reason than a 404, as in the fixture
+    assert complete == {'quarterly': False, 'annual': False}  # the 2026 DFP is missing for another reason than a 404
     fill()
     alone_quarters, _ = cvm_fundamentals.quarters(None, CNPJ, today)
     assert found['quarterly']['62144175000120'] == alone_quarters
@@ -354,3 +354,17 @@ def test_a_first_visit_reads_the_nightly_rows_without_waiting(monkeypatch):
     monkeypatch.setattr(module, 'stored', lambda symbol, kind: None)
     monkeypatch.setattr(module.threading, 'Thread', lambda *a, **k: type('T', (), {'start': lambda self: started.append(k)})())
     assert module.rows_for('WEGE3', 'annual') is None and started  # nothing kept yet: CVM is read in the background
+
+
+def test_only_this_years_archive_may_be_missing(monkeypatch):
+    import cvm_financials
+    from agents import cvm_itr
+    class Missing(OSError):
+        response = type('R', (), {'status_code': 404})()
+    def absent(year):
+        raise Missing()
+    monkeypatch.setattr(cvm_itr, '_archive', absent)
+    monkeypatch.setattr(cvm_financials, 'archive', absent)
+    found, complete = cvm_fundamentals.read_all({'62144175000120'}, date(2026, 12, 16))
+    # Last year's archives answering 404 leave a gap, so neither kind reads as complete.
+    assert found == {'quarterly': {}, 'annual': {}} and complete == {'quarterly': False, 'annual': False}
