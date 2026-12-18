@@ -849,10 +849,10 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
     if (job) return;
     setJob({ key: keyOf(q), kind: "transcript" }); setJobError("");
     try {
-      const response = await authorized(`/api/assets/${encodeURIComponent(symbol)}/transcript?year=${q.year}&quarter=${q.quarter}`);
+      const response = await authorized(`/api/assets/${encodeURIComponent(symbol)}/transcript?year=${q.year}&quarter=${q.quarter}&format=pdf&locale=${en ? "en" : "pt"}`);
       if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(message(body.detail, en, en ? "The transcript could not be downloaded." : "Não foi possível baixar a transcrição.")); }
       const url = URL.createObjectURL(await response.blob()), link = document.createElement("a");
-      link.href = url; link.download = `${symbol}-${label(q).replace(" ", "")}-${en ? "transcript" : "transcricao"}.txt`; link.click();
+      link.href = url; link.download = `${symbol}-${label(q).replace(" ", "")}-${en ? "transcript" : "transcricao"}.pdf`; link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) { setJobError((e as Error).message); } finally { setJob(null); }
   };
