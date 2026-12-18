@@ -178,7 +178,7 @@ def results_highlights(result):
 def call_highlights(result):
     """First sentence of each driver in section 1 of a call analysis, and the predominant tone."""
     text = result.get('analise_completa') or ''
-    section = re.search(r'(?ims)^\W*1\.\s*(?:O que explica|What explains)[^\n]*\n(.*?)(?=^\W*2\.\s)', text)
+    section = re.search(r'(?ims)^\W*1\.\s*(?:O que explica|What explains|Os temas|Key themes)[^\n]*\n(.*?)(?=^\W*2\.\s)', text)
     points = [_sentence(line) for line in re.findall(r'(?m)^[ \t]*[-*•][ \t]+(.+)$', section.group(1) if section else '')]
     tone = re.search(r'(?i)(?:Tom predominante|Predominant tone)\W*:?\W*([^\W\d_]+)', text)
     return {'tone': tone.group(1).lower() if tone else None, 'points': [p for p in points if p][:3]}

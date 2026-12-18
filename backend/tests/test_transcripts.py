@@ -190,25 +190,20 @@ def test_call_prompt_is_localized_and_places_verified_timestamps_inline():
     en = builder.build_call_prompt("Apple", "1T/2026", locale="en")
     assert "Apple" in pt and "1T/2026" in pt and "Tom predominante:" in pt
     assert "Apple" in en and "1T/2026" in en and "Predominant tone:" in en
-    assert "imediatamente após essa informação" in pt
-    assert "immediately after that information" in en
-    assert "Quando não houver minutagem, omita" in pt
-    assert "When timing is unavailable, omit" in en
+    assert "**O trimestre em resumo**" in pt and "**Quarter at a glance**" in en
+    assert "**1. Os temas da call**" in pt and "**1. Key themes of the call**" in en
     for prompt in (pt, en):
         assert "Key moments" not in prompt and "Momentos principais" not in prompt
-        assert "**7." in prompt and ("**Reação do mercado:**" in prompt or "**Market reaction:**" in prompt)
-        assert "**3. Capital allocation**" in prompt or "**3. Alocação de capital**" in prompt
-        assert ("Metric | Current baseline | What management said | Type | Horizon | How to check next quarter" in prompt
-                or "Indicador | Base atual | O que a gestão disse | Tipo | Horizonte | Como conferir no próximo trimestre" in prompt)
-        assert "**8." in prompt
+        assert "**Reação do mercado:**" in prompt or "**Market reaction:**" in prompt
+        assert "**5." in prompt and "**6." not in prompt
+        assert ("Metric | Now | What management said | Horizon | How to check" in prompt
+                or "Indicador | Hoje | O que a gestão disse | Prazo | Como conferir" in prompt)
         assert "[mm:ss]" in prompt and "[hh:mm:ss]" in prompt
-        assert "Never estimate from text position" in prompt or "Nunca estime pela posição do texto" in prompt
-        assert "voice, emotion, or body language" in prompt or "voz, emoção ou linguagem corporal" in prompt
-        assert "1,000–3,000 words" in prompt or "entre 1.000 e 3.000 palavras" in prompt
         assert "Markdown **bold**" in prompt or "Markdown **negrito**" in prompt
-        assert "filler sentences" in prompt or "frases de enchimento" in prompt
-        assert "one bullet per material driver" in prompt or "um bullet por fator material" in prompt
-        assert "every material question" in prompt or "todas as perguntas e respostas materiais" in prompt
+        # The reading is written into the text, never as a labelled "AI interpretation" line.
+        assert 'Never label sentences as "AI interpretation"' in prompt or 'Nunca rotule frases como "Interpretação da IA"' in prompt
+        assert "previous quarter" in prompt or "trimestre anterior" in prompt
+        assert "acronym" in prompt or "sigla" in prompt
 
 
 def test_auto_transcript_route_keeps_body_out_of_prompt_and_sends_text_once(api, monkeypatch):
@@ -232,10 +227,14 @@ def test_auto_transcript_route_keeps_body_out_of_prompt_and_sends_text_once(api,
     assert response.status_code == 200
     assert response.json()["analise_completa"] == "Analysis [12:34]"
     analyze.assert_called_once()
-    prompt, text = analyze.call_args.args
+    prompt, text, sources = analyze.call_args.args
     assert "Apple" in prompt and transcript not in prompt
     assert prompt == PromptBuilder().build_call_prompt("Apple", "1T/2026", locale="en")
-    assert text == transcript
+    assert text == transcript.strip()
+    # Last quarter's call (4Q/2025) goes in as a reference source, looked up without a paid web search.
+    assert "PREVIOUS QUARTER'S CALL" in sources
+    assert ("Apple", "2025", "4T") in [c.args for c in AutoFetcher.fetch_transcript.call_args_list]
+    assert AutoFetcher.fetch_transcript.call_args_list[-1].kwargs == {"search": False}
     factory.assert_called_once_with(task="call")
 
 
@@ -281,7 +280,7 @@ def test_manual_transcript_route_extracts_and_sends_text_once(api, monkeypatch):
     }, files={"file": ("transcript.pdf", b"placeholder pdf", "application/pdf")})
     assert response.status_code == 200
     analyze.assert_called_once()
-    prompt, text = analyze.call_args.args
+    prompt, text, _ = analyze.call_args.args
     assert "Apple" in prompt and transcript not in prompt
     assert prompt == PromptBuilder().build_call_prompt("Apple", "1T/2026", locale="en")
     assert text == transcript
@@ -349,6 +348,34 @@ def test_cava_archive_selects_requested_fiscal_quarter_and_not_summary(tmp_path,
     assert get.call_count == 2
 
 
+def test_archive_prefers_the_main_call_and_appends_the_post_earnings_qa(tmp_path, monkeypatch):
+    fetcher = AutoFetcher(tmp_path)
+    fetcher.ir_urls = {}
+    archive = "https://stockanalysis.com/stocks/mu/transcripts/"
+    post = archive + "760934-q1-2027-post-call/"
+    main_call = archive + "760901-q1-2027/"
+    remarks = "Micron Technology Q1 2027 Earnings Call Transcript\nOperator: " + "Prepared remarks on revenue and margins. " * 20
+    qa = "Micron Technology Q1 2027 post-earnings analyst call transcript\nOperator: " + "Question and answer session. " * 20
+    pages = {
+        archive: html_response(archive, f'<main><a href="{post}">Q1 2027 Post-Call Transcript</a><a href="{main_call}">Q1 2027 Earnings Call Transcript</a></main>'),
+        main_call: html_response(main_call, f"<main>{remarks}</main>"),
+        post: html_response(post, f"<main>{qa}</main>"),
+    }
+    get = Mock(side_effect=lambda url, **kwargs: pages[url])
+    monkeypatch.setattr("requests.get", get)
+    fetcher.search_client.search_transcripts = Mock(side_effect=AssertionError("archive should avoid paid search"))
+    doc = fetcher.fetch_transcript("MU", 2027, "1T")
+    assert doc.url == main_call
+    assert doc.text.index("Prepared remarks") < doc.text.index("Post-earnings analyst call") < doc.text.index("Question and answer")
+
+
+def test_previous_quarter_lookup_never_pays_for_web_search(tmp_path):
+    fetcher = AutoFetcher(tmp_path)
+    fetcher._fetch_transcript_ir = Mock(return_value=None)
+    fetcher.search_client.search_transcripts = Mock(side_effect=AssertionError("no paid search"))
+    assert fetcher.fetch_transcript("Apple", "2025", "4T", search=False) is None
+
+
 def test_archive_rejects_other_issuer_even_if_requested_company_is_mentioned(monkeypatch):
     get = Mock(side_effect=AssertionError("foreign issuer must not be downloaded"))
     monkeypatch.setattr("requests.get", get)
@@ -401,18 +428,24 @@ def test_call_reaction_label_receives_the_verified_price_table():
     assert "| 5 pregões antes |" in with_reaction_table(answer, prompt)
 
 
-def test_call_market_context_uses_the_official_release_date_first(api, monkeypatch):
+def test_call_context_uses_the_official_release_date_first_and_sends_the_release(api, monkeypatch):
     import asyncio
     main, _ = api
     release = FetchedDocument("https://ri.example/release.pdf", "Release", text="5 de novembro de 2026 – A Fras-le anuncia seus resultados")
-    monkeypatch.setattr(main, "fetch_release", Mock(return_value=release))
+    previous = FetchedDocument("https://ri.example/2t.pdf", "Release", text="Guidance para o 3T: receita de R$ 1,2 bilhão")
+    monkeypatch.setattr(main, "fetch_release", Mock(side_effect=lambda symbol, year, quarter, **_: release if quarter == "3T" else previous))
+    monkeypatch.setattr(AutoFetcher, "fetch_transcript", Mock(return_value=None))
     reaction = Mock(return_value="CONTEXT")
     monkeypatch.setattr(main, "reaction_prompt", reaction)
-    assert asyncio.run(main.call_market_context("FRAS3", "2026", "3T", "transcript text")) == "CONTEXT"
+    market, sources = asyncio.run(main.call_context("FRAS3", "2026", "3T", "transcript text"))
+    assert market == "CONTEXT"
     assert reaction.call_args.args[1] == release.text and reaction.call_args.args[2] is False
+    assert release.text in sources and previous.text in sources
+    assert sources.index(release.text) < sources.index(previous.text)
     monkeypatch.setattr(main, "fetch_release", Mock(side_effect=RuntimeError("offline")))
-    asyncio.run(main.call_market_context("FRAS3", "2026", "3T", "transcript text"))
+    market, sources = asyncio.run(main.call_context("FRAS3", "2026", "3T", "transcript text"))
     assert reaction.call_args.args[1] == "transcript text" and reaction.call_args.args[2] is True
+    assert sources == ""
 
 
 def test_jbs_resolves_to_its_nyse_ticker_after_leaving_b3():

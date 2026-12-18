@@ -1,7 +1,7 @@
 import base64
 import csv
 import hashlib
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import json
 import ipaddress
 import logging
@@ -21,6 +21,8 @@ from agents.equibles_client import EquiblesClient
 from agents import cvm_ipe, cvm_itr
 from agents.sec_fetcher import FetchedDocument, SECFetcher
 from openai_client import OpenAIClient, OpenAIError
+
+POST_CALL = re.compile(r"post[-\s]?(?:earnings[-\s]?)?call|post[-\s]?earnings", re.I)
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -256,7 +258,8 @@ class AutoFetcher:
             return FetchedDocument(document.url, "Equibles / RI", pdf_bytes=document.pdf_bytes, text=document.text)
         return None
 
-    def fetch_transcript(self, company, ano, trimestre):
+    def fetch_transcript(self, company, ano, trimestre, *, search=True):
+        """search=False looks only at IR pages and the public archive, never a paid web search."""
         match = re.fullmatch(r"(?:([1-4])[TQ]?|[TQ]([1-4]))", str(trimestre).upper())
         if not match or not re.fullmatch(r"\d{4}", str(ano)) or not 1900 <= int(ano) <= 2100:
             raise ValueError("Ano ou trimestre inválido.")
@@ -270,7 +273,7 @@ class AutoFetcher:
         query_name = self.transcript_issuers.get(issuer, (company,))[0]
         logger.info("transcript_lookup issuer=%s year=%s quarter=%s", issuer, year, quarter)
         cache_key = hashlib.sha256(issuer.encode("utf-8")).hexdigest()[:24]
-        cache_path = self.cache_dir / f"transcript-v2-{cache_key}-{year}-{quarter}.json"
+        cache_path = self.cache_dir / f"transcript-v3-{cache_key}-{year}-{quarter}.json"
         try:
             document = FetchedDocument(**json.loads(cache_path.read_text(encoding="utf-8")))
             if (self._valid_url(document.url) and not re.search(r"/transcripts/?$", urlparse(document.url).path)
@@ -281,7 +284,7 @@ class AutoFetcher:
         self._transcript_download_failed = False
         document = self._fetch_transcript_ir(issuer, issuer, year, quarter)
         seen = set()
-        for allow_openai in (False, True):
+        for allow_openai in ((False, True) if search else ()):
             if document:
                 break
             try:
@@ -440,9 +443,17 @@ class AutoFetcher:
                     links = [(title, href) for title, href in links if re.search(r"transcript|transcri[cç][aã]o", title + " " + href, re.I) and self._valid_url(href) and urlparse(href).hostname == urlparse(response.url).hostname]
                     links = [(title, href) for title, href in links if not self._transcript_period(title + " " + href)
                              or self._transcript_period_matches(title + " " + href, year, quarter)]
-                    links.sort(key=lambda link: not self._transcript_period_matches(" ".join(link), year, quarter))
+                    # Some issuers (Micron) hold a second, Q&A-only "post-earnings" call; the main call comes first
+                    # because it carries the prepared remarks, and the extra Q&A is appended to it.
+                    links.sort(key=lambda link: (not self._transcript_period_matches(" ".join(link), year, quarter),
+                                                 bool(POST_CALL.search(" ".join(link)))))
                     for _, href in links[:4]:
                         if href != response.url and (document := self._download_transcript(href, year, quarter, company, depth=1)):
+                            if not POST_CALL.search(document.url):
+                                extra = next((h for t, h in links if h not in (href, response.url) and POST_CALL.search(t + " " + h)
+                                              and self._transcript_period_matches(t + " " + h, year, quarter)), None)
+                                if extra and (post := self._download_transcript(extra, year, quarter, company, depth=1)):
+                                    document = replace(document, text=(document.text + "\n\n--- Post-earnings analyst call ---\n\n" + post.text)[:180000])
                             return document
             if not re.search(r"/transcripts/?$", urlparse(response.url).path) and self._valid_transcript(text, company, year, quarter):
                 return FetchedDocument(response.url, "Earnings Call Transcript", text=text[:180000])
