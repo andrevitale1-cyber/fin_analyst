@@ -38,3 +38,34 @@ def test_agent_file_notice_is_hidden_from_users():
     analysis = "**1. What explains the results**\n- Revenue grew 15.3%."
     notice = "Saved the analysis to [PNVL3_3T_2026_analysis.md](/workspace/outputs/PNVL3_3T_2026_analysis.md).\n\n"
     assert without_key_moments(notice + analysis) == analysis
+
+
+def test_archive_page_quote_and_summary_are_not_sent_to_the_model():
+    from call_analysis import transcript_for_model
+    page = ("Micron Technology, Inc. (MU)\nNASDAQ: MU · Real-Time Price · USD\nFull Chart\nWatchlist\n806.37\n-53.44 (-6.22%)\n"
+            "At close:\nDec 18, 2026, 4:00 PM EST\n→ View all transcripts\nEarnings Call: Q1 2027\nDec 17, 2026\nSlides\n"
+            "Earnings release\nPlay Audio\nDownload Transcript\nSummary\nFY27 margins are expected to remain near 87%.\n"
+            "Satya Kumar\nCorporate VP of Investor Relations\nGood afternoon.")
+    text = transcript_for_model(page)
+    assert text.startswith("Micron Technology, Inc. (MU)\nEarnings Call: Q1 2027\nDec 17, 2026\nSatya Kumar")
+    assert "806.37" not in text and "87%" not in text and "At close" not in text
+
+
+def test_previous_period_and_sources_order():
+    from call_analysis import call_sources, previous_period
+    assert previous_period("2027", "1T") == ("2026", "4T")
+    assert previous_period("2026", "Q3") == ("2026", "2T")
+    assert previous_period("x", "1T") is None
+    sources = call_sources("this release", "", "last call")
+    assert sources.index("this release") < sources.index("last call")
+    assert "includes the guidance" not in sources and call_sources() == ""
+
+
+def test_call_highlights_read_the_new_themes_section():
+    from asset_page import call_highlights
+    text = ("**O trimestre em resumo**\nReceita recorde.\n\n**1. Os temas da call**\n"
+            "- **Os preços seguem subindo, mas o custo das fábricas novas segura a margem.** Murphy disse que...\n"
+            "- **Contratos longos dão visibilidade.** A gestão disse...\n\n**2. Guidance e alocação de capital**\nTabela.\n\n"
+            "**5. Conclusão da IA**\nTom predominante: **confiante**.")
+    found = call_highlights({"analise_completa": text})
+    assert found["tone"] == "confiante" and len(found["points"]) == 2
