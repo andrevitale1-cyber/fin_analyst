@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from psycopg2 import Error as DatabaseError
 
-from account_limits import require_active_user
+from account_limits import plan_for, require_active_user, unlimited_analyses
 import asset_market
 import company_profile
 from company_match import same_company
@@ -503,7 +503,22 @@ async def statement_table(symbol: str, period: str = 'annual', user: str = Depen
     symbol = checked_symbol(symbol)
     if period not in ('annual', 'quarterly'):
         raise HTTPException(400, 'Período inválido. / Invalid period.')
-    return await asyncio.to_thread(statements, symbol, period)
+    table = await asyncio.to_thread(statements, symbol, period)
+    return free_view(table, period) if plan_for(user) != 'premium' and not unlimited_analyses(user) else table
+
+
+# The free plan sees the newest part of the table: the last two fiscal years (and the last twelve months) or quarters.
+FREE_YEARS, FREE_QUARTERS = 2, 3
+
+
+def free_view(table, period):
+    rows = table.get('rows') or []
+    keep = FREE_QUARTERS if period == 'quarterly' else FREE_YEARS
+    full = [r for r in rows if not r.get('ttm')]
+    if len(full) <= keep:
+        return table
+    shown = full[-keep:] + [r for r in rows if r.get('ttm')]
+    return {**table, 'rows': shown, 'limited': {'shown': keep, 'total': len(full)}}
 
 
 def eps_price(symbol):

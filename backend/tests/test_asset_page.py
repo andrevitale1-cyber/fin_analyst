@@ -323,3 +323,24 @@ def test_eps_price_ends_at_the_last_twelve_months(monkeypatch):
     monkeypatch.setattr(asset_page, 'multiples', lambda symbol, price: {'eps': 9.31})
     points = asset_page.eps_price('NVDA')['points']
     assert points[-1]['eps'] == 9.31 and points[-1]['price'] == 122.5 and points[-1]['current']
+
+
+def test_the_free_plan_sees_the_last_two_years_or_three_quarters():
+    years = {'rows': [{'end': f'{y}-12-31'} for y in range(2016, 2026)] + [{'end': '2026-09-30', 'ttm': True}], 'pending': False}
+    free = asset_page.free_view(years, 'annual')
+    assert [r['end'] for r in free['rows']] == ['2024-12-31', '2025-12-31', '2026-09-30'] and free['limited'] == {'shown': 2, 'total': 10}
+    quarters = {'rows': [{'end': e} for e in ('2025-09-30', '2025-12-31', '2026-03-31', '2026-06-30', '2026-09-30')]}
+    assert [r['end'] for r in asset_page.free_view(quarters, 'quarterly')['rows']] == ['2026-03-31', '2026-06-30', '2026-09-30']
+    short = {'rows': [{'end': '2025-12-31'}]}
+    assert asset_page.free_view(short, 'annual') is short  # nothing held back, nothing to say
+
+
+def test_statements_hold_back_only_for_the_free_plan(monkeypatch):
+    import asyncio
+    table = {'rows': [{'end': f'{y}-12-31'} for y in range(2020, 2026)], 'pending': False}
+    monkeypatch.setattr(asset_page, 'statements', lambda symbol, period: table)
+    monkeypatch.setattr(asset_page, 'unlimited_analyses', lambda user: False)
+    monkeypatch.setattr(asset_page, 'plan_for', lambda user: 'free')
+    assert len(asyncio.run(asset_page.statement_table('WEGE3', 'annual', 'u'))['rows']) == 2
+    monkeypatch.setattr(asset_page, 'plan_for', lambda user: 'premium')
+    assert len(asyncio.run(asset_page.statement_table('WEGE3', 'annual', 'u'))['rows']) == 6

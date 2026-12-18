@@ -664,14 +664,14 @@ const COLUMNS: [keyof StatementRow, string, string, "m" | "pct" | "x", keyof typ
 
 const HIDDEN_KEY = "finanalyser.statements.hiddenColumns", DEFAULT_HIDDEN = ["debtWithLeases"];
 
-function StatementsTable({ symbol, authorized, en }: { symbol: string; authorized: Authorized; en: boolean }) {
+function StatementsTable({ symbol, authorized, en, onUpgrade }: { symbol: string; authorized: Authorized; en: boolean; onUpgrade?: () => void }) {
   const [period, setPeriod] = useState<"annual" | "quarterly">("annual"), [choosing, setChoosing] = useState(false);
   // The columns each reader hid, kept in this browser; debt with leases starts hidden.
   const [hidden, setHidden] = useState<string[]>(() => {
     try { const kept = JSON.parse(window.localStorage.getItem(HIDDEN_KEY) || "null"); return Array.isArray(kept) ? kept : DEFAULT_HIDDEN; } catch { return DEFAULT_HIDDEN; }
   });
   const keep = (next: string[]) => { setHidden(next); try { window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(next)); } catch { /* private mode: the choice lasts this visit */ } };
-  const [got, setGot] = useState<{ key: string; rows: StatementRow[]; currency: string; pending: boolean; failed?: boolean; stalled?: boolean; partial?: boolean } | null>(null);
+  const [got, setGot] = useState<{ key: string; rows: StatementRow[]; currency: string; pending: boolean; failed?: boolean; stalled?: boolean; partial?: boolean; limited?: { shown: number; total: number } } | null>(null);
   const key = `${symbol}:${period}`;
   useEffect(() => {
     let live = true, tries = 0, timer = 0;
@@ -679,7 +679,7 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
       .then(body => { if (!live) return;
         // CVM's archives are read in the background: ask again, for up to about ten minutes, then say it is taking long.
         const again = !!body.pending && ++tries <= 100;
-        setGot({ key, rows: Array.isArray(body.rows) ? body.rows : [], currency: body.currency || "BRL", pending: again, stalled: !!body.pending && !again, partial: !!body.partial });
+        setGot({ key, rows: Array.isArray(body.rows) ? body.rows : [], currency: body.currency || "BRL", pending: again, stalled: !!body.pending && !again, partial: !!body.partial, limited: body.limited || undefined });
         if (again) timer = window.setTimeout(ask, 6000); })
       .catch(() => { if (live) setGot({ key, rows: [], currency: "BRL", pending: false, failed: true }); });
     ask();
@@ -745,6 +745,12 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
             </tr>)}</tbody>
           </table>
         </div>
+        {/* The free plan sees the newest periods only; the full table comes with Premium. */}
+        {data.limited && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f3f4fe] px-3 py-2.5 text-sm text-[#3b4bc8]">
+          <span>{period === "annual" ? (en ? `The free plan shows the last ${data.limited.shown} years. Premium shows all ${data.limited.total}.` : `No plano grátis aparecem os últimos ${data.limited.shown} anos. No Premium, todos os ${data.limited.total}.`)
+            : (en ? `The free plan shows the last ${data.limited.shown} quarters. Premium shows all ${data.limited.total}.` : `No plano grátis aparecem os últimos ${data.limited.shown} trimestres. No Premium, todos os ${data.limited.total}.`)}</span>
+          {onUpgrade && <button type="button" onClick={onUpgrade} className="rounded-lg bg-[#5266eb] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[#4255d6]">{en ? "See Premium" : "Ver o Premium"}</button>}
+        </div>}
         <p className="mt-3 text-xs text-[#70707d]">{en ? `In millions of ${data.currency}. Debt excludes leases unless you show the column with them.` : `Em milhões de ${data.currency === "BRL" ? "reais" : "dólares"}. A dívida não inclui leasing, a não ser na coluna com leasing.`}{en ? ` EPS in ${data.currency} per share.` : ` LPA em ${data.currency === "BRL" ? "reais" : "dólares"} por ação.`}{hasSbc ? (en ? " OCF and FCF ex-SBC take out stock-based compensation, which is paid in shares." : " FCO aj. e FCL aj. descontam a remuneração baseada em ações (RBA), que é paga em ações e dilui os acionistas.") : ""}{data.partial ? (en ? " Some periods could not be read from CVM yet; open the page again later to fill them in." : " Alguns períodos ainda não foram lidos na CVM; abra a página mais tarde para completá-los.") : ""}</p>
       </>}
   </div>;
@@ -933,7 +939,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
         <div id="sec-multiples" className="grid scroll-mt-24 grid-cols-1 gap-6"><Card title={en ? "Multiples" : "Múltiplos"}><MultiplesCard asset={asset} symbol={symbol} authorized={authorized} en={en} /></Card>
           <Card title={en ? "EPS and price" : "LPA e cotação"}><EpsPriceChart symbol={symbol} authorized={authorized} en={en} currency={asset.quote.currency} /></Card></div>
 
-        <div id="sec-table" className="scroll-mt-24"><Card title={en ? "Statements" : "Demonstrativos"}><StatementsTable symbol={symbol} authorized={authorized} en={en} /></Card></div>
+        <div id="sec-table" className="scroll-mt-24"><Card title={en ? "Statements" : "Demonstrativos"}><StatementsTable symbol={symbol} authorized={authorized} en={en} onUpgrade={onUpgrade} /></Card></div>
 
         <div id="sec-results" className="scroll-mt-24"><Card title={en ? "Latest results" : "Últimos resultados"}>
           <div role="tablist" aria-label={en ? "Quarters" : "Trimestres"} className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 no-scrollbar">
