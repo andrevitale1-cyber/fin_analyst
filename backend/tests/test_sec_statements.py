@@ -1,3 +1,4 @@
+import requests
 import pytest
 from datetime import date
 
@@ -112,3 +113,19 @@ def test_a_fourth_quarter_takes_its_years_dilution(monkeypatch):
     assert quarters[-1]['end'].isoformat() == '2026-01-25' and quarters[-1]['netIncome'] == 43
     assert quarters[-1]['dilution'] == pytest.approx(4.90 / 4.93)
     assert quarters[-2]['dilution'] == pytest.approx(1.30 / 1.31) and quarters[0]['dilution'] == 1.0
+
+
+def test_an_earnings_8k_shows_the_next_quarter_before_its_10q(monkeypatch):
+    # Micron's fiscal 2026 10-K came in October; the 8-K for fiscal Q1 2027 came on December 17, weeks before its 10-Q.
+    cover = lambda fy, fp, form, filed: {'fy': fy, 'fp': fp, 'form': form, 'filed': filed, 'val': 1, 'end': filed}
+    dei = {'EntityCommonStockSharesOutstanding': {'units': {'shares': [
+        cover(2026, 'Q3', '10-Q', '2026-06-27'), cover(2026, 'FY', '10-K', '2026-10-03')]}}}
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': {}, 'dei': dei})
+    monkeypatch.setattr(sec_statements.company_financials, '_ticker_index', lambda: {'MU': 723125})
+    filings = [('8-K', '2.02,9.01', '2026-09-24'), ('10-K', '', '2026-10-03'), ('8-K', '5.07', '2026-11-20')]
+    monkeypatch.setattr(sec_statements, '_recent_filings', lambda cik: filings)
+    assert sec_statements.latest_reported('MU') == (2026, 4)
+    filings.append(('8-K', '2.02,9.01', '2026-12-17'))
+    assert sec_statements.latest_reported('MU') == (2027, 1)
+    monkeypatch.setattr(sec_statements, '_recent_filings', lambda cik: (_ for _ in ()).throw(requests.RequestException('down')))
+    assert sec_statements.latest_reported('MU') == (2026, 4)  # without the filings list, the last 10-K still counts

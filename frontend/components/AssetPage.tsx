@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useAuth, useUser } from "@clerk/nextjs";
 import { useLocale } from "next-intl";
 import { AlertTriangle, ArrowLeft, Heart, BookOpen, Building2, CalendarDays, ChevronRight, ExternalLink, Globe2, Landmark, MapPin, Plus, ScrollText, Star, Table2, Columns3, UserRound, Users, Coins, DollarSign, Download, FileText, LayoutGrid, Loader2, Mic, Percent as PercentIcon, Sparkles, TrendingUp, X } from "lucide-react";
@@ -933,16 +933,17 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
 
         <div id="sec-results" className="scroll-mt-24"><Card title={en ? "Latest results" : "Últimos resultados"}>
           <div role="tablist" aria-label={en ? "Quarters" : "Trimestres"} className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 no-scrollbar">
-            {asset.quarters.map(item => <button key={keyOf(item)} type="button" role="tab" aria-selected={open === keyOf(item)} onClick={() => { setOpen(keyOf(item)); setJobError(""); }}
+            {/* New analysis sits right after the newest quarter, so it shows without scrolling. A real link: a right click or
+                Ctrl/Cmd+click opens New analysis in a new tab with this company typed in. */}
+            {asset.quarters.map((item, i) => <Fragment key={keyOf(item)}><button type="button" role="tab" aria-selected={open === keyOf(item)} onClick={() => { setOpen(keyOf(item)); setJobError(""); }}
               className={`min-w-[92px] shrink-0 rounded-xl border px-3 py-2.5 text-left transition ${open === keyOf(item) ? "border-[#5266eb] bg-[#f3f4fe]" : "border-[#e6e6eb] hover:bg-[#f7f7f9]"}`}>
               <span className="block text-base">{label(item)}</span>
               <span className="block text-xs text-[#70707d]">{item.results || item.call ? (en ? "Analyzed" : "Analisado") : item.released ? (en ? "Released" : "Divulgado") : (en ? "Check release" : "A confirmar")}</span>
-            </button>)}
-            {/* A real link: a right click or Ctrl/Cmd+click opens New analysis in a new tab with this company typed in. */}
-            {onNewAnalysis && <a href={`/${locale}/dashboard?view=new&company=${encodeURIComponent(symbol)}`} onClick={e => { if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); onNewAnalysis({ name: profile?.name || symbol, ticker: symbol, market: /^[A-Z]{4}\d{1,2}$/.test(symbol) ? "B3" : "Nasdaq" }); }}
+            </button>
+            {i === 0 && onNewAnalysis && <a href={`/${locale}/dashboard?view=new&company=${encodeURIComponent(symbol)}`} onClick={e => { if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); onNewAnalysis({ name: profile?.name || symbol, ticker: symbol, market: /^[A-Z]{4}\d{1,2}$/.test(symbol) ? "B3" : "Nasdaq" }); }}
               className="flex min-w-[124px] shrink-0 items-center gap-2 rounded-xl border border-dashed border-[#c9d0f7] px-3 py-2.5 text-left text-[#3b4bc8] transition hover:bg-[#f5f6fe]">
               <Plus size={18} aria-hidden="true" className="shrink-0" /><span><span className="block text-sm font-medium">{en ? "New analysis" : "Nova análise"}</span><span className="block text-xs text-[#70707d]">{en ? "Any quarter or a PDF" : "Outro trimestre ou PDF"}</span></span>
-            </a>}
+            </a>}</Fragment>)}
           </div>
           {q && <div role="tabpanel" className="mt-4 border-t border-[#ededf0] pt-4">
             {/* Two groups with room between them: analyses on top, documents below; one column on phones. */}

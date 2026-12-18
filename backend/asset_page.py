@@ -100,9 +100,30 @@ def latest_calendar_quarter(today):
     return previous((day.year, (day.month - 1) // 3 + 1))
 
 
-def recent_quarters(symbol, known, today):
-    # shortcut: fiscal quarters of non-B3 issuers with offset years (e.g. NVDA) only show once the app has seen one; add a fiscal calendar to fix.
-    latest = max([*known, latest_calendar_quarter(today)] if B3.fullmatch(symbol) or not known else known)
+def reported_quarter(symbol):
+    """The newest quarter the company has put out, as filed: CVM's quarterly forms for B3 (read every night), the SEC's
+    filings for the rest (an earnings 8-K counts before its 10-Q). None when that can't be read now."""
+    try:
+        if B3.fullmatch(symbol):
+            if asset_market.pending(symbol):
+                return None
+            rows = asset_market.quarters(symbol)
+            if not rows:
+                return None
+            end = rows[-1]['end']
+            return end.year, (end.month - 1) // 3 + 1
+        import sec_statements
+        return sec_statements.latest_reported(symbol)
+    except Exception:  # noqa: BLE001 - the page then shows the quarters it already knows
+        logger.info('asset_page symbol=%s outcome=reported_quarter_unavailable', symbol)
+        return None
+
+
+def recent_quarters(symbol, known, today, reported=None):
+    """The last five quarters, newest first. B3 companies report on the calendar; others go by their fiscal quarters
+    as filed with the SEC, or by the quarters already seen here when the SEC can't be read."""
+    found = [*known, *([reported] if reported else [])]
+    latest = max([*found, latest_calendar_quarter(today)] if B3.fullmatch(symbol) or not found else found)
     return [previous(latest, i) for i in range(QUARTERS)]
 
 
@@ -411,7 +432,7 @@ def build(user, symbol, today=None):
     snapshot = market_data.market_snapshot(symbol, '1y')
     price = market_data.number(snapshot.get('price'))
     saved, cache = saved_highlights(user, symbol), released(symbol)
-    periods = recent_quarters(symbol, {(y, q) for y, q, _ in saved} | set(cache), today)
+    periods = recent_quarters(symbol, {(y, q) for y, q, _ in saved} | set(cache), today, reported_quarter(symbol))
     return {
         'symbol': symbol, 'assetClass': portfolio.asset_class(symbol),
         'quote': {'price': price, 'changePercent': market_data.number(snapshot.get('changePercent')),

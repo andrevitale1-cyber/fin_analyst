@@ -267,3 +267,50 @@ def cached_rows(symbol, period):
             _cache.clear()
         _cache[key] = (time.monotonic() + (DAY if found else 600), found)
     return found
+
+
+SUBMISSIONS_URL = 'https://data.sec.gov/submissions/CIK{cik:010d}.json'
+_filings_cache = {}
+
+
+def _recent_filings(cik):
+    """The company's latest filings (form, items, filing date), kept an hour so a new earnings release shows soon."""
+    with _lock:
+        hit = _filings_cache.get(cik)
+        if hit and hit[0] > time.monotonic():
+            return hit[1]
+    response = requests.get(SUBMISSIONS_URL.format(cik=cik), headers=company_financials._HEADERS, timeout=(6, 15),
+                            allow_redirects=False)
+    if response.status_code != 200:
+        raise requests.RequestException(f'SEC returned HTTP {response.status_code}')
+    recent = (response.json().get('filings') or {}).get('recent') or {}
+    rows = list(zip(recent.get('form') or [], recent.get('items') or [], recent.get('filingDate') or []))
+    with _lock:
+        if len(_filings_cache) > 256:
+            _filings_cache.clear()
+        _filings_cache[cik] = (time.monotonic() + 3600, rows)
+    return rows
+
+
+def latest_reported(symbol):
+    """(fiscal year, quarter) of the newest quarter the company has reported, or None.
+
+    The last 10-Q or 10-K says which fiscal quarter it covers. Results come out first in an 8-K under item 2.02, weeks
+    before the 10-Q, so an 8-K like that filed more than a month after the last 10-Q or 10-K means the next quarter is out."""
+    cik = company_financials._KNOWN_CIKS.get(symbol) or company_financials._ticker_index().get(symbol.replace('.', '-'))
+    if not cik:
+        return None
+    covers = [e for e in ((_facts(cik).get('dei') or {}).get('EntityCommonStockSharesOutstanding') or {}).get('units', {}).get('shares', [])
+              if e.get('form') in ('10-Q', '10-K') and e.get('fy') and e.get('fp') in ('Q1', 'Q2', 'Q3', 'FY') and e.get('filed')]
+    if not covers:
+        return None
+    last = max(covers, key=lambda e: e['filed'])
+    year, quarter = int(last['fy']), 4 if last['fp'] == 'FY' else int(last['fp'][1])
+    try:
+        filings = _recent_filings(cik)
+    except (requests.RequestException, ValueError):
+        filings = []
+    after = (date.fromisoformat(last['filed']) + timedelta(days=30)).isoformat()
+    if any(form == '8-K' and '2.02' in (items or '') and (filed or '') > after for form, items, filed in filings):
+        year, quarter = (year + 1, 1) if quarter == 4 else (year, quarter + 1)
+    return year, quarter
