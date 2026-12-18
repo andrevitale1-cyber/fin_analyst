@@ -414,3 +414,12 @@ def test_kept_rows_carry_the_rules_they_were_read_under():
     kept = json.loads(cvm_fundamentals._encode([{'end': date(2025, 12, 31), 'revenue': 1.0}]))
     assert kept[0]['rules'] == cvm_fundamentals.RULES_CHANGED_AT
     assert cvm_fundamentals._decode(kept) == [{'end': date(2025, 12, 31), 'revenue': 1.0}]
+
+
+def test_ev_over_free_cash_flow():
+    rows = [{'end': date(2025, 12, 31), 'netIncome': 100.0, 'operatingCash': 300.0, 'capex': -100.0, 'freeCash': 200.0,
+             'debt': 600.0, 'cash': 100.0, 'equity': 500.0}]
+    m = asset_market.metrics_at(rows, 0, 10.0, 50.0, None, annual=True)
+    assert m['evFcl'] == pytest.approx((500 + 500) / 200) and m['pFcl'] == pytest.approx(500 / 200)
+    rows[0]['freeCash'] = -5.0
+    assert asset_market.metrics_at(rows, 0, 10.0, 50.0, None, annual=True)['evFcl'] is None

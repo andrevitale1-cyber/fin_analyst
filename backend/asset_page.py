@@ -424,7 +424,7 @@ def build(user, symbol, today=None):
     }
 
 
-MULTIPLES = frozenset(('marketCap', 'pe', 'pb', 'psr', 'pEbitda', 'pEbit', 'pFco', 'pFcl', 'pAssets', 'evRevenue', 'evEbitda', 'evEbit',
+MULTIPLES = frozenset(('marketCap', 'pe', 'pb', 'psr', 'pEbitda', 'pEbit', 'pFco', 'pFcl', 'pAssets', 'evRevenue', 'evEbitda', 'evEbit', 'evFcl',
                        'eps', 'bvps', 'dps', 'dividendYield', 'buybackYield', 'totalYield', 'dividendYield5y', 'payout',
                        'retainedEarnings', 'grossMargin', 'ebitdaMargin', 'ebitMargin', 'netMargin', 'daEbitda', 'rndRevenue',
                        'capexRevenue', 'capexDa', 'capexFco', 'sbcFco', 'ppeAssets', 'goodwillAssets', 'roe', 'roa', 'roic',
