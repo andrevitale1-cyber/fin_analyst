@@ -1,6 +1,7 @@
 """Downloadable PDF of an earnings-call transcript, with each speaker's turn set apart."""
 from html import escape
 from io import BytesIO
+import os
 import re
 
 from reportlab.lib import colors
@@ -18,6 +19,7 @@ NAME = re.compile(r"^[A-ZÀ-Ý][\w'’.-]*(?:\s+(?:[A-ZÀ-Ý][\w'’.-]*|de|da|d
 OPERATOR = re.compile(r"(?i)^(?:operator|operadora?|moderator|moderador[a]?)$")
 PART = re.compile(r"^-{2,}\s*(.+?)\s*-{2,}$")
 SENTENCES_PER_PARAGRAPH = 6
+LOGO = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'brand-logo.png')
 
 
 def _plain(text):
@@ -106,7 +108,11 @@ def generate_transcript_pdf(text, company, period, source='', url='', locale='pt
         canvas.saveState()
         canvas.setFillColor(colors.HexColor('#64748b'))
         canvas.setFont('Helvetica', 8)
-        canvas.drawString(20*mm, A4[1]-14*mm, 'FinAnalyser | finanalyser.com.br')
+        if os.path.exists(LOGO):  # the site's logo beside its name, top left
+            canvas.drawImage(LOGO, 20*mm, A4[1]-15.6*mm, width=5*mm, height=5*mm, mask='auto')
+            canvas.drawString(26.5*mm, A4[1]-14*mm, 'FinAnalyser | finanalyser.com.br')
+        else:
+            canvas.drawString(20*mm, A4[1]-14*mm, 'FinAnalyser | finanalyser.com.br')
         canvas.drawRightString(A4[0]-20*mm, 12*mm, f'{"Page" if en else "Página"} {document.page}')
         canvas.restoreState()
 
