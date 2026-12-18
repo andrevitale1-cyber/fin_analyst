@@ -308,6 +308,8 @@ def metrics_at(rows, i, price, shares, paid_per_share, annual=False):
         'psr': _ratio(cap, positive(revenue)), 'pEbitda': _ratio(cap, positive(ebitda)), 'pEbit': _ratio(cap, positive(ebit)),
         'pFco': _ratio(cap, positive(fco)), 'pFcl': _ratio(cap, positive(fcl)), 'pAssets': _ratio(cap, r.get('assets')),
         'evRevenue': _ratio(ev, positive(revenue)), 'evEbitda': _ratio(ev, positive(ebitda)), 'evEbit': _ratio(ev, positive(ebit)),
+        # Free cash flow is the firm's (operating cash less capex), before lenders are paid, so it goes with enterprise value.
+        'evFcl': _ratio(ev, positive(fcl)),
         'eps': _ratio(diluted, shares), 'bvps': _ratio(r.get('equity'), shares),
         # Dividends and buybacks
         'dps': paid_per_share or None, 'dividendYield': dy, 'buybackYield': buyback_yield,

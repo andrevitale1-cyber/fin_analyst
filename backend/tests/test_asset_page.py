@@ -52,6 +52,10 @@ def test_recent_quarters_follow_the_calendar_for_b3_and_known_fiscal_periods_abr
     assert asset_page.recent_quarters('PETR4', set(), today) == [(2026, 3), (2026, 2), (2026, 1), (2025, 4), (2025, 3)]
     assert asset_page.recent_quarters('PETR4', {(2025, 2)}, today)[0] == (2026, 3)
     assert asset_page.recent_quarters('NVDA', {(2027, 3), (2027, 2)}, today) == [(2027, 3), (2027, 2), (2027, 1), (2026, 4), (2026, 3)]
+    # The quarter the filings show counts before anyone here opened it.
+    assert asset_page.recent_quarters('MU', {(2026, 4)}, today, (2027, 1))[0] == (2027, 1)
+    assert asset_page.recent_quarters('MU', set(), today, (2027, 1))[0] == (2027, 1)
+    assert asset_page.recent_quarters('WEGE3', set(), today, (2026, 4))[0] == (2026, 4)
     assert asset_page.latest_calendar_quarter(date(2026, 11, 14)) == (2026, 3) and asset_page.latest_calendar_quarter(date(2026, 11, 13)) == (2026, 2)
     assert asset_page.period_of('2026', '1T') == (2026, 1) and asset_page.period_of('26', '1T') is None
 
