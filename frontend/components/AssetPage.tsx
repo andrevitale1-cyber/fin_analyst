@@ -29,7 +29,7 @@ type Asset = {
 };
 type Profile = { name: string | null; sector: string | null; industry: string | null; website: string | null; about: string | null; source: { name: string; url: string | null } | null;
   founded?: number | null; headquarters?: string | null; employees?: number | null; ceo?: string | null; segment?: string | null; registrar?: string | null; country?: string | null; aboutPending?: boolean };
-type StatementRow = { end: string; ttm?: boolean } & Partial<Record<"revenue" | "ebitda" | "ebitdaMargin" | "da" | "ebit" | "financialResult" | "taxes" | "discontinued" | "netIncome" | "netMargin" | "equity" | "roe" | "cash" | "debt" | "debtWithLeases" | "netDebtEbitda" | "operatingCash" | "freeCash" | "sbc" | "operatingCashLessSbc" | "freeCashLessSbc" | "capex" | "buyback" | "netDebt" | "eps" | "dividends" | "payout" | "dy", number | null>>;
+type StatementRow = { end: string; ttm?: boolean; fiscalYear?: number; fiscalQuarter?: number } & Partial<Record<"revenue" | "ebitda" | "ebitdaMargin" | "da" | "ebit" | "financialResult" | "taxes" | "discontinued" | "netIncome" | "netMargin" | "equity" | "roe" | "cash" | "debt" | "debtWithLeases" | "netDebtEbitda" | "operatingCash" | "freeCash" | "sbc" | "operatingCashLessSbc" | "freeCashLessSbc" | "capex" | "buyback" | "netDebt" | "eps" | "dividends" | "payout" | "dy", number | null>>;
 type NewAnalysis = (company: { name: string; ticker: string; market: string }) => void;
 type Job = { key: string; kind: "results" | "call" | "transcript" | "release" };
 type Authorized = (path: string, init?: RequestInit) => Promise<Response>;
@@ -699,7 +699,11 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
     return row[id] as number | null | undefined;
   };
     // Months show the fiscal year's end, as companies like Microsoft close theirs in June.
-  const label = (row: StatementRow) => row.ttm ? `${row.end.slice(5, 7)}/${row.end.slice(2, 4)} ${en ? "LTM" : "12m"}` : period === "annual" ? `${row.end.slice(5, 7)}/${row.end.slice(0, 4)}` : `${row.end.slice(5, 7)}/${row.end.slice(2, 4)}`;
+  // Quarters go by the company's fiscal calendar, as in Latest results (Micron's 1T27 ends in December 2026); the
+  // month the quarter ended shows beside it.
+  const ended = (row: StatementRow) => `${row.end.slice(5, 7)}/${row.end.slice(2, 4)}`;
+  const label = (row: StatementRow) => row.ttm ? `${ended(row)} ${en ? "LTM" : "12m"}` : period === "annual" ? `${row.end.slice(5, 7)}/${row.end.slice(0, 4)}`
+    : row.fiscalQuarter && row.fiscalYear ? (en ? `Q${row.fiscalQuarter} ${String(row.fiscalYear).slice(2)}` : `${row.fiscalQuarter}T${String(row.fiscalYear).slice(2)}`) : ended(row);
   const cell = (v: number | null | undefined, kind: "m" | "pct" | "x") => v == null || !Number.isFinite(v) ? "—"
     : kind === "pct" ? `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(v)}%`
     : kind === "x" ? new Intl.NumberFormat(locale, { maximumFractionDigits: 2, minimumFractionDigits: 2 }).format(v)
@@ -736,7 +740,7 @@ function StatementsTable({ symbol, authorized, en }: { symbol: string; authorize
               {columns.map(([id, pt, enName, , group]) => <th key={id} scope="col" className={`whitespace-nowrap border-b border-[#ededf0] px-3 py-2 text-xs font-semibold ${GROUP_COLOR[group]}`}>{en ? enName : pt}</th>)}
             </tr></thead>
             <tbody>{data.rows.map(row => <tr key={`${row.end}-${row.ttm ? "ttm" : ""}`} className="group">
-              <th scope="row" className="sticky left-0 z-10 whitespace-nowrap border-b border-r border-[#f4f4f7] border-r-[#ededf0] bg-white px-3 py-2 text-left font-medium group-hover:bg-[#fafafb]">{label(row)}</th>
+              <th scope="row" className="sticky left-0 z-10 whitespace-nowrap border-b border-r border-[#f4f4f7] border-r-[#ededf0] bg-white px-3 py-2 text-left font-medium group-hover:bg-[#fafafb]">{label(row)}{period !== "annual" && !row.ttm && row.fiscalQuarter ? <span className="ml-1.5 text-xs font-normal text-[#9a9aa6]">{ended(row)}</span> : null}</th>
               {columns.map(([id, , , kind]) => { const v = value(row, id); return <td key={id} className={`whitespace-nowrap border-b border-[#f4f4f7] px-3 py-2 group-hover:bg-[#fafafb] ${tone(v, kind)}`}>{cell(v, kind)}</td>; })}
             </tr>)}</tbody>
           </table>

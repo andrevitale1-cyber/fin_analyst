@@ -530,6 +530,11 @@ QUARTER_ROWS = 12
 def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=None, quarterly=False):
     """One line of the results table: the period's own figures and the ratios built from them."""
     out = {'end': row['end'].isoformat(), **{k: flows.get(k) for k in TABLE_FLOWS}, **{k: row.get(k) for k in TABLE_STOCKS}}
+    if quarterly:
+        # The company's own fiscal quarter; B3 companies report on the calendar, so theirs follows the end date.
+        end = row['end']
+        out['fiscalYear'] = row.get('fiscalYear') or end.year
+        out['fiscalQuarter'] = row.get('fiscalQuarter') or (end.month - 1) // 3 + 1
     if out['da'] is not None:
         out['da'] = -abs(out['da'])  # a cost, shown as it reduces EBITDA down to EBIT
     if out['capex'] is not None:

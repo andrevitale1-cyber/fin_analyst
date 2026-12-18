@@ -423,3 +423,11 @@ def test_ev_over_free_cash_flow():
     assert m['evFcl'] == pytest.approx((500 + 500) / 200) and m['pFcl'] == pytest.approx(500 / 200)
     rows[0]['freeCash'] = -5.0
     assert asset_market.metrics_at(rows, 0, 10.0, 50.0, None, annual=True)['evFcl'] is None
+
+
+def test_quarterly_lines_carry_the_fiscal_quarter():
+    line = asset_market._table_row({'end': date(2026, 9, 30)}, {}, None, quarterly=True)
+    assert (line['fiscalYear'], line['fiscalQuarter']) == (2026, 3)
+    line = asset_market._table_row({'end': date(2026, 11, 27), 'fiscalYear': 2027, 'fiscalQuarter': 1}, {}, None, quarterly=True)
+    assert (line['fiscalYear'], line['fiscalQuarter']) == (2027, 1)
+    assert 'fiscalYear' not in asset_market._table_row({'end': date(2025, 12, 31)}, {}, None)

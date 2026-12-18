@@ -116,6 +116,13 @@ def _series(facts, tags, instant, unit='USD'):
     return merged
 
 
+def _fiscal_name(end):
+    """The fiscal year's name: the year it ends in, or the year before for a 52/53-week year that runs into the first
+    days of January."""
+    day = date.fromisoformat(end)
+    return day.year - 1 if day.month == 1 and day.day <= 7 else day.year
+
+
 def dilution(basic, diluted):
     """Diluted over basic earnings per share, 1 when either is missing or the two don't make sense together."""
     if basic and diluted and basic > 0 and diluted > 0 and 0.5 <= diluted / basic <= 1:
@@ -206,6 +213,10 @@ def rows(symbol, period):
             last = date.fromisoformat(years[-1][1])
             under_way = [((last + timedelta(days=1)).isoformat(), (last + timedelta(days=371)).isoformat())]
         values = {k: _quarters(f, years + under_way) for k, f in flows.items() if k not in EPS_TAGS}
+        # Each quarter's place in its fiscal year, named for the year the fiscal year ends in, as the SEC filings do.
+        named = [(fs, fe, _fiscal_name(fe)) for fs, fe in years]
+        if under_way and named:
+            named.append((*under_way[0], named[-1][2] + 1))
         # Earnings per share don't add up across quarters, so only a quarter's own figure counts; a fourth quarter,
         # filed only inside the annual report, takes its full year's ratio of diluted to basic.
         for k in EPS_TAGS:
@@ -216,6 +227,10 @@ def rows(symbol, period):
     out = []
     for end in ends:
         row = {'end': date.fromisoformat(end), **{k: values[k].get(end) for k in FLOW_TAGS}}
+        if period != 'annual':
+            fiscal = next(((name, max(1, min(4, round(_days(fs, end) / 91.3)))) for fs, fe, name in named if fs < end <= fe), None)
+            if fiscal:
+                row['fiscalYear'], row['fiscalQuarter'] = fiscal
         if period != 'annual' and end not in values['epsDiluted'] and end in yearly:
             row['dilution'] = yearly[end]
         else:
