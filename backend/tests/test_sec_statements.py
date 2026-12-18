@@ -94,6 +94,8 @@ def test_the_fiscal_year_under_way_keeps_its_quarters(monkeypatch):
     assert [(r['end'].isoformat(), r['netIncome']) for r in quarters][-4:] == [
         ('2026-01-25', 43), ('2026-04-26', 58), ('2026-07-26', 60), ('2026-10-25', 66)]
     assert quarters[-1]['dilution'] == pytest.approx(2.70 / 2.72) and quarters[-2]['dilution'] == 1.0
+    # Fiscal quarters as Nvidia names them: the year to January 2027 is fiscal 2027.
+    assert [(r['fiscalYear'], r['fiscalQuarter']) for r in quarters][-4:] == [(2026, 4), (2027, 1), (2027, 2), (2027, 3)]
 
 
 def test_a_fourth_quarter_takes_its_years_dilution(monkeypatch):
@@ -129,3 +131,8 @@ def test_an_earnings_8k_shows_the_next_quarter_before_its_10q(monkeypatch):
     assert sec_statements.latest_reported('MU') == (2027, 1)
     monkeypatch.setattr(sec_statements, '_recent_filings', lambda cik: (_ for _ in ()).throw(requests.RequestException('down')))
     assert sec_statements.latest_reported('MU') == (2026, 4)  # without the filings list, the last 10-K still counts
+
+
+def test_a_year_that_runs_into_january_takes_the_year_before():
+    assert sec_statements._fiscal_name('2026-01-03') == 2025 and sec_statements._fiscal_name('2026-01-25') == 2026
+    assert sec_statements._fiscal_name('2026-09-03') == 2026
