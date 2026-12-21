@@ -536,3 +536,13 @@ def test_counts_in_thousands_follow_the_other_series_and_carry_back_year_by_year
     # A real change, like a 1 for 5 split, is left alone.
     split = [row('2026-03-31', 700.0), row('2026-06-30', 3500.0)]
     assert [r['shares'] for r in cvm_fundamentals._reconcile(split)[0]] == [700, 3500]
+
+
+def test_a_series_left_in_thousands_follows_todays_count_from_the_quote_provider(monkeypatch):
+    # Minasmáquinas states 37 thousand shares in every filing and no EPS: today's count of 37 million tells the scale.
+    annual = [{'end': date(2025, 12, 31), 'revenue': 400.0, 'netIncome': 41_000_000.0, 'equity': 900.0, 'shares': 37_000.0, 'sharesOn': 20_000.0, 'sharesPn': 17_000.0}]
+    monkeypatch.setattr(cvm_fundamentals, 'rows_for', lambda symbol, kind='quarterly': annual)
+    monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda *a, **k: {'source': 'brapi', 'points': [{'time': '2025-12-30', 'close': 5.0}]})
+    assert asset_market.statement_table('MMAQ4', 'annual', 36_000_000)['rows'][0]['eps'] == pytest.approx(41 / 37)
+    assert annual[0]['shares'] == 37_000  # the cached rows stay as read
+    assert asset_market.in_shares(annual, 37_000)[0]['shares'] == 37_000  # a count that matches is left alone
