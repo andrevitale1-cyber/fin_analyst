@@ -399,12 +399,26 @@ def _paid_before(payouts, day):
     return sum(amount for paid, amount in payouts if day - timedelta(days=365) < paid <= day) or None
 
 
+def in_shares(rows, shares):
+    """CVM counts some filers state in thousands in every period, with no EPS or other period to tell (Minasmáquinas,
+    CSU): a count about a thousand times below today's count from the quote provider is in thousands."""
+    def fix(row):
+        count = row.get('shares')
+        if not shares or not count or not 250 < shares / count < 4000:
+            return row
+        row = {**row, **{k: row[k] * 1000 for k in ('shares', 'sharesOn', 'sharesPn') if row.get(k)}}
+        if row.get('netIncome') is not None:
+            row['eps'] = row['netIncome'] / row['shares']
+        return row
+    return [fix(row) for row in rows] if rows else rows
+
+
 def latest_multiples(symbol, price, shares, ratio=None):
     """Every multiple at today's price: the last four quarters where they give it, else the last full year.
 
     Five-year growth needs twenty quarters, which the quarterly filings read here don't reach, so it comes from the
     full years; so does anything the latest quarter leaves out."""
-    rows, full = quarters(symbol), years(symbol) or []
+    rows, full = in_shares(quarters(symbol), shares), in_shares(years(symbol), shares) or []
     payouts = portfolio.dividends(symbol)
     paid = _paid_before(payouts, date.today())
     recent = metrics_at(rows, len(rows) - 1, price, shares, paid) if rows else {}
@@ -475,7 +489,7 @@ def multiples_history(symbol, metric, shares, ratio=None):
     count. Neither is dividend-adjusted. None while CVM's annual filings are still being read."""
     if metric in NO_HISTORY:
         return []
-    rows = years(symbol)
+    rows = in_shares(years(symbol), shares)
     if rows is None:
         return None
     if not rows:
@@ -501,7 +515,7 @@ def eps_and_price(symbol, shares, ratio=None):
 
     The share count is the one the multiples' history uses, so price over EPS here is that year's P/E. None while
     CVM's annual filings are still being read."""
-    rows = years(symbol)
+    rows = in_shares(years(symbol), shares)
     if rows is None:
         return None
     rows = rows[-HISTORY_YEARS:]
@@ -573,6 +587,7 @@ def statement_table(symbol, period, shares, ratio=None):
         found = sec_statements.cached_rows(symbol, period)
         recent = sec_statements.cached_rows(symbol, 'quarterly') if annual else found
         currency, partial = 'USD', False
+    found, recent = in_shares(found, shares), in_shares(recent, shares)
     series, traded_basis = _long_series(symbol)
     cap_at = _cap_at(recent or found or [], shares, series, traded_basis, ratio)
 
