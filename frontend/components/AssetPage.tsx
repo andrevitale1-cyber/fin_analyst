@@ -662,10 +662,18 @@ const COLUMNS: [keyof StatementRow, string, string, "m" | "pct" | "x", keyof typ
   ["buyback", "Recompra", "Buybacks", "m", "payout"], ["dividends", "Proventos", "Dividends", "m", "payout"], ["payout", "Payout", "Payout", "pct", "payout"], ["dy", "DY", "DY", "pct", "payout"],
 ];
 
+const COUNT_KEY = "finanalyser.statements.periods";
+const COUNT_OPTIONS: Record<"annual" | "quarterly", number[]> = { annual: [3, 5, 10, 0], quarterly: [4, 8, 12, 20, 0] };
 const HIDDEN_KEY = "finanalyser.statements.hiddenColumns", DEFAULT_HIDDEN = ["debtWithLeases"];
 
 function StatementsTable({ symbol, authorized, en, onUpgrade }: { symbol: string; authorized: Authorized; en: boolean; onUpgrade?: () => void }) {
   const [period, setPeriod] = useState<"annual" | "quarterly">("annual"), [choosing, setChoosing] = useState(false);
+  // How many years or quarters a Premium reader shows, kept in this browser; 0 shows every one there is.
+  const [count, setCount] = useState<Record<"annual" | "quarterly", number>>(() => {
+    try { const kept = JSON.parse(window.localStorage.getItem(COUNT_KEY) || "null"); if (kept && typeof kept.annual === "number" && typeof kept.quarterly === "number") return kept; } catch { /* nothing kept */ }
+    return { annual: 0, quarterly: 12 };
+  });
+  const keepCount = (n: number) => { const next = { ...count, [period]: n }; setCount(next); try { window.localStorage.setItem(COUNT_KEY, JSON.stringify(next)); } catch { /* private mode */ } };
   // The columns each reader hid, kept in this browser; debt with leases starts hidden.
   const [hidden, setHidden] = useState<string[]>(() => {
     try { const kept = JSON.parse(window.localStorage.getItem(HIDDEN_KEY) || "null"); return Array.isArray(kept) ? kept : DEFAULT_HIDDEN; } catch { return DEFAULT_HIDDEN; }
@@ -686,6 +694,9 @@ function StatementsTable({ symbol, authorized, en, onUpgrade }: { symbol: string
     return () => { live = false; window.clearTimeout(timer); };
   }, [authorized, symbol, period, key]);
   const data = got?.key === key ? got : null, locale = en ? "en-US" : "pt-BR";
+  // The free plan's rows come already cut by the server; Premium picks how many periods to see, the newest kept.
+  const full = data ? data.rows.filter(r => !r.ttm) : [], wanted = data?.limited ? 0 : count[period];
+  const rows = data ? (wanted ? [...full.slice(-wanted), ...data.rows.filter(r => r.ttm)] : data.rows) : [];
   // Share-based compensation (RBA) is paid in shares, not cash: the adjusted columns take it out of the cash flows,
   // showing what owners keep after dilution. They show for every company whose statements carry the line.
   const hasSbc = !!data?.rows.some(r => r.sbc != null);
@@ -726,6 +737,12 @@ function StatementsTable({ symbol, authorized, en, onUpgrade }: { symbol: string
       <button type="button" aria-expanded={choosing} onClick={() => setChoosing(c => !c)} className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#e6e6eb] px-3 text-sm text-[#4a4a57] transition hover:bg-[#f7f7f9] focus-visible:outline-2 focus-visible:outline-[#5266eb]">
         <Columns3 size={15} aria-hidden="true" />{en ? "Columns" : "Colunas"}
       </button>
+      {data && !data.limited && full.length > COUNT_OPTIONS[period][0] && <label className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#e6e6eb] px-3 text-sm text-[#4a4a57]">
+        {en ? "Show" : "Mostrar"}
+        <select value={COUNT_OPTIONS[period].filter(n => n === 0 || n < full.length).includes(count[period]) ? count[period] : 0} onChange={e => keepCount(Number(e.target.value))} className="bg-transparent text-[#1e1e2a] focus-visible:outline-2 focus-visible:outline-[#5266eb]">
+          {COUNT_OPTIONS[period].filter(n => n === 0 || n < full.length).map(n => <option key={n} value={n}>{n === 0 ? (en ? `All (${full.length})` : `Todos (${full.length})`) : period === "annual" ? (en ? `${n} years` : `${n} anos`) : (en ? `${n} quarters` : `${n} trimestres`)}</option>)}
+        </select>
+      </label>}
     </div>
     {choosing && <fieldset className="mt-3 rounded-xl border border-[#ededf0] p-3">
       <legend className="px-1 text-xs font-medium text-[#70707d]">{en ? "Columns shown" : "Colunas mostradas"}</legend>
@@ -746,7 +763,7 @@ function StatementsTable({ symbol, authorized, en, onUpgrade }: { symbol: string
               <th scope="col" className="sticky left-0 z-10 border-b border-r border-[#ededf0] bg-white px-3 py-2 text-left text-xs font-medium text-[#70707d]">{period === "annual" ? (en ? "Year" : "Ano") : (en ? "Quarter" : "Trimestre")}</th>
               {columns.map(([id, pt, enName, , group]) => <th key={id} scope="col" className={`whitespace-nowrap border-b border-[#ededf0] px-3 py-2 text-xs font-semibold ${GROUP_COLOR[group]}`}>{en ? enName : pt}</th>)}
             </tr></thead>
-            <tbody>{data.rows.map(row => <tr key={`${row.end}-${row.ttm ? "ttm" : ""}`} className="group">
+            <tbody>{rows.map(row => <tr key={`${row.end}-${row.ttm ? "ttm" : ""}`} className="group">
               <th scope="row" className="sticky left-0 z-10 whitespace-nowrap border-b border-r border-[#f4f4f7] border-r-[#ededf0] bg-white px-3 py-2 text-left font-medium group-hover:bg-[#fafafb]">{label(row)}{period !== "annual" && !row.ttm && row.fiscalQuarter ? <span className="ml-1.5 text-xs font-normal text-[#9a9aa6]">{ended(row)}</span> : null}</th>
               {columns.map(([id, , , kind]) => { const v = value(row, id); return <td key={id} className={`whitespace-nowrap border-b border-[#f4f4f7] px-3 py-2 group-hover:bg-[#fafafb] ${tone(v, kind, id)}`}>{cell(v, kind)}</td>; })}
             </tr>)}</tbody>
