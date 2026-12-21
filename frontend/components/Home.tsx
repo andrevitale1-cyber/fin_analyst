@@ -12,6 +12,8 @@ import styles from "./Home.module.css";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api-finanalyzer.onrender.com";
 type Company = { name: string; ticker: string; market: string };
+type Period = { year?: number; quarter?: number; date: string; estimated?: boolean };
+type Card = { analysis: { year: number; quarter: number; score: number | null } | null; last: Period | null; next: Period | null };
 const POPULAR: Company[] = [["Microsoft", "MSFT"], ["NVIDIA", "NVDA"], ["Apple", "AAPL"], ["Alphabet", "GOOGL"], ["Amazon", "AMZN"], ["Meta", "META"], ["Petrobras", "PETR4"], ["WEG", "WEGE3"], ["Vivara", "VIVA3"]]
   .map(([name, ticker]) => ({ name, ticker, market: /\d$/.test(ticker) ? "B3" : "Nasdaq" }));
 // The asset page reads B3 and US tickers; other exchanges' codes stay out of the list.
@@ -23,7 +25,8 @@ export default function Home({ onOpenAnalysis, onNewAnalysis, onUpgrade, onUsage
   const [q, setQ] = useState(""), [open, setOpen] = useState(false), [index, setIndex] = useState(-1), [symbol, setSymbol] = useState<string | null>(null);
   const [found, setFound] = useState<{ term: string; list: Company[] }>({ term: "", list: [] }), [searching, setSearching] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const [favorites, setFavorites] = useState<Company[]>([]);
+  const [favorites, setFavorites] = useState<Company[]>([]), [favoritesRead, setFavoritesRead] = useState(false);
+  const [cards, setCards] = useState<Record<string, Card> | null>(null), [cardsFailed, setCardsFailed] = useState(false);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => { const tag = document.activeElement?.tagName; if (e.key === "/" && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") { e.preventDefault(); input.current?.focus(); } };
@@ -40,8 +43,15 @@ export default function Home({ onOpenAnalysis, onNewAnalysis, onUpgrade, onUsage
         if (!token) return;
         const response = await fetch(`${API}/api/assets/favorites`, { cache: "no-store", headers: { Authorization: `Bearer ${token}` } });
         const body = response.ok ? await response.json() : null;
-        if (live && body && Array.isArray(body.favorites)) setFavorites(body.favorites.filter((f: { symbol?: unknown }) => typeof f.symbol === "string").map((f: { symbol: string; name?: string }) => ({ name: f.name || f.symbol, ticker: f.symbol, market: /\d$/.test(f.symbol) ? "B3" : "Nasdaq" })));
-      } catch { /* the popular list stays */ }
+        if (live && body && Array.isArray(body.favorites)) { setFavorites(body.favorites.filter((f: { symbol?: unknown }) => typeof f.symbol === "string").map((f: { symbol: string; name?: string }) => ({ name: f.name || f.symbol, ticker: f.symbol, market: /\d$/.test(f.symbol) ? "B3" : "Nasdaq" }))); setFavoritesRead(true); }
+        if (!live || !body?.favorites?.length) return;
+        // The cards' score and results dates come slower than the list, so the cards show first and fill in.
+        const overview = await fetch(`${API}/api/favorites/overview`, { cache: "no-store", headers: { Authorization: `Bearer ${token}` } });
+        const details = overview.ok ? await overview.json() : null;
+        if (!live) return;
+        if (details && Array.isArray(details.favorites)) { setCards(Object.fromEntries(details.favorites.map((f: Card & { symbol: string }) => [f.symbol, f]))); setCardsFailed(false); }
+        else setCardsFailed(true);
+      } catch { if (live) setCardsFailed(true); /* the popular list stays */ }
     })();
     return () => { live = false; };
   }, [getToken, symbol]);
@@ -102,5 +112,37 @@ export default function Home({ onOpenAnalysis, onNewAnalysis, onUpgrade, onUsage
       <p className={styles.popularTitle}>{favorites.length ? (en ? "Your favorites and popular companies" : "Suas favoritas e populares") : (en ? "Popular with investors" : "Populares entre investidores")}</p>
       <div className={styles.chips}>{chips.map(c => <button key={c.ticker} type="button" className={styles.chip} onClick={() => choose(c.ticker)} aria-label={`${c.name} (${c.ticker})${c.favorite ? (en ? ", favorite" : ", favorita") : ""}`}><Avatar symbol={c.ticker} />{c.name}{c.favorite && <Heart size={13} aria-hidden="true" className="text-[#e0457b]" fill="#e0457b" />}</button>)}</div>
     </div>
+    {favoritesRead && <Favorites list={favorites} cards={cards} failed={cardsFailed} en={en} onOpen={choose} />}
+  </section>;
+}
+
+const label = (p: { year?: number; quarter?: number }, en: boolean) => p.year && p.quarter ? (en ? `Q${p.quarter} ${String(p.year).slice(2)}` : `${p.quarter}T${String(p.year).slice(2)}`) : "";
+const before = (a: { year?: number; quarter?: number }, b: { year?: number; quarter?: number }) => !!(a.year && a.quarter && b.year && b.quarter) && a.year * 4 + a.quarter < b.year * 4 + b.quarter;
+// Dates come as YYYY-MM-DD; read them as local days so they don't shift a day back west of UTC.
+const day = (iso: string, en: boolean) => { const [y, m, d] = iso.split("-").map(Number); return new Intl.DateTimeFormat(en ? "en-US" : "pt-BR", { day: "numeric", month: "short", year: "numeric" }).format(new Date(y, m - 1, d)); };
+
+// "The ones you like most": a card per favorite with the score of its newest results analysis and its results dates.
+function Favorites({ list, cards, failed, en, onOpen }: { list: Company[]; cards: Record<string, Card> | null; failed: boolean; en: boolean; onOpen: (ticker: string) => void }) {
+  return <section className={styles.favorites} aria-labelledby="home-favorites">
+    <h2 id="home-favorites" className={styles.favoritesTitle}>{en ? "The ones you like most" : "As que você mais gosta"}</h2>
+    {list.length === 0 ? <p className={styles.noFavorites}><Heart size={16} aria-hidden="true" className="shrink-0 text-[#e0457b]" />{en ? "No favorites yet. Open a company and tap Add to favorites to follow its score and results dates here." : "Nenhuma favorita ainda. Abra uma empresa e toque em Favoritar para acompanhar aqui a nota e as datas de resultado."}</p>
+      : <ul className={styles.cards}>{list.map(c => {
+        const card = cards?.[c.ticker], a = card?.analysis, last = card?.last, next = card?.next;
+        const pending = !card && !failed;
+        return <li key={c.ticker}><button type="button" className={styles.card} onClick={() => onOpen(c.ticker)}>
+          <span className={styles.cardHead}><Avatar symbol={c.ticker} /><span className={styles.cardName}>{c.name}</span><span className={styles.ticker}>{c.ticker}</span></span>
+          {pending ? <span className={styles.cardWait}><Loader2 size={14} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</span>
+            : !card ? <span className={styles.cardWait}>{en ? "Could not load the details" : "Não foi possível carregar os detalhes"}</span>
+            : <>
+              <span className={styles.score}>{a?.score != null ? <><b>{a.score.toLocaleString(en ? "en-US" : "pt-BR", { maximumFractionDigits: 1 })}</b><small>/5</small></> : <b className={styles.noScore}>–</b>}
+                <span>{!a ? (en ? "Not analyzed yet" : "Ainda sem análise") : `${a.score == null ? (en ? "No score · " : "Sem nota · ") : ""}${en ? "Analysis of" : "Análise do"} ${label(a, en)}`}
+                  {a && last && before(a, last) && <em>{en ? `${label(last, en)} not analyzed yet` : `${label(last, en)} ainda sem análise`}</em>}</span></span>
+              <span className={styles.dates}>
+                <span><small>{en ? "Last results" : "Último resultado"}</small>{last ? `${label(last, en) ? label(last, en) + " · " : ""}${day(last.date, en)}` : (en ? "Not found" : "Não encontrado")}</span>
+                <span><small>{en ? "Next results" : "Próximo resultado"}</small>{next ? `${label(next, en) ? label(next, en) + " · " : ""}${day(next.date, en)}${next.estimated ? (en ? " (estimate)" : " (estimativa)") : ""}` : (en ? "No date yet" : "Sem data ainda")}</span>
+              </span>
+            </>}
+        </button></li>;
+      })}</ul>}
   </section>;
 }
