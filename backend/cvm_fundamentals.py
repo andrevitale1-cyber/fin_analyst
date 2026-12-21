@@ -25,7 +25,7 @@ READY_SECONDS, MISS_SECONDS, UNKNOWN_SECONDS = 12 * 3600, 1800, 120
 STORED_SECONDS, STORED_DAYS = 3600, 7
 # When the reading rules last changed, also the mark each kept row carries: rows with another mark are read again (the
 # nightly refresh runs at once after the deploy), so a fix to how a line is read reaches every company that night.
-RULES_CHANGED_AT = '2026-12-21T01:05:00+00:00'
+RULES_CHANGED_AT = '2026-12-21T01:39:00+00:00'
 
 
 def _plain(text):
@@ -162,9 +162,10 @@ def _scan(zipped, kind, year, pick, bags):
     if not filings:
         return
     for statement in ('DRE', 'BPA', 'BPP', 'DFC_MI'):
-        # Filings (issuer, date) whose consolidated statement holds figures. Holdings may file only individual ones, and
-        # some companies with no subsidiaries file a consolidated statement of zeros (TIM's annual ones): the individual
-        # one is read then, and what the empty one wrote is taken back first.
+        # Periods of each filing (issuer, filing date, period end) whose consolidated statement holds figures. Holdings may
+        # file only individual ones, and some companies file a consolidated statement of zeros for a year they had no
+        # subsidiaries, sometimes beside a filled comparative year (TIM's 2024): the individual one is read for that
+        # period then, and what the empty one wrote is taken back first.
         consolidated, written = set(), {}
         for scope in ('con', 'ind'):
             if scope == 'ind':
@@ -177,7 +178,7 @@ def _scan(zipped, kind, year, pick, bags):
                 if key is None:
                     continue
                 ref, end = row.get('DT_REFER', ''), row.get('DT_FIM_EXERC', '')
-                if scope == 'ind' and (key, ref) in consolidated:
+                if scope == 'ind' and (key, ref, end) in consolidated:
                     continue
                 if filings.get(key, {}).get(ref) != int(row.get('VERSAO') or 0):
                     continue
@@ -189,8 +190,8 @@ def _scan(zipped, kind, year, pick, bags):
                 else:
                     continue  # comparatives from other periods come from those periods' own filings
                 if scope == 'con' and _number(row):
-                    consolidated.add((key, ref))
-                writes = written.setdefault((key, ref), []) if scope == 'con' else None
+                    consolidated.add((key, ref, end))
+                writes = written.setdefault((key, ref, end), []) if scope == 'con' else None
                 if statement in ('DRE', 'DFC_MI') and row.get('DT_INI_EXERC', '') != end[:4] + '-01-01':
                     continue  # flows are read year to date and turned into quarters below
                 account, desc = row.get('CD_CONTA', ''), _plain(row.get('DS_CONTA'))
