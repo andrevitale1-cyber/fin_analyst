@@ -92,25 +92,27 @@ export default function Home({ onOpenAnalysis, onNewAnalysis, onUpgrade, onUsage
   if (symbol) return <AssetPage symbol={symbol} onBack={() => setSymbol(null)} backLabel={en ? "Home" : "Início"} onOpenAnalysis={onOpenAnalysis} onNewAnalysis={onNewAnalysis} onUpgrade={onUpgrade} onUsageChange={onUsageChange} />;
 
   return <section className={styles.home}>
-    <h1 className={styles.title}>{en ? "Which company do you want to understand better?" : "Qual empresa você quer entender melhor?"}</h1>
-    <form role="search" onSubmit={submit} className={styles.search}>
-      <label className={styles.label}><span className="sr-only">{en ? "Search a company or ticker" : "Buscar empresa ou ticker"}</span><Search size={20} aria-hidden="true" />
-        <input ref={input} value={q} role="combobox" aria-expanded={open && shown.length > 0} aria-controls="home-companies" aria-autocomplete="list" aria-activedescendant={open && index >= 0 ? `home-company-${index}` : undefined}
-          autoComplete="off" spellCheck={false} placeholder={en ? "Search a company or ticker" : "Busque uma empresa ou ticker"}
-          onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onChange={e => { setQ(e.target.value); setOpen(true); setIndex(-1); }}
-          onKeyDown={e => { if (e.key === "ArrowDown") { e.preventDefault(); setIndex(i => Math.min(shown.length - 1, i + 1)); } else if (e.key === "ArrowUp") { e.preventDefault(); setIndex(i => Math.max(-1, i - 1)); } else if (e.key === "Escape") setOpen(false); }} />
-      </label>
-      {q.trim() ? <button type="submit" aria-label={en ? "Search" : "Buscar"} className={styles.go}>{searching ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}</button> : <kbd aria-hidden="true" className={styles.kbd}>/</kbd>}
-      {open && term.length > 0 && (shown.length > 0 || term.length >= 2) && <div className={styles.list}>
-        {shown.length === 0 && <p role="status" className={styles.empty}>{waiting ? <><Loader2 size={14} className="animate-spin" aria-hidden="true" />{en ? "Searching…" : "Buscando…"}</> : (en ? "No company found. B3 tickers need their number, like PETR4." : "Nenhuma empresa encontrada. Tickers da B3 levam o número, como PETR4.")}</p>}
-        <ul id="home-companies" role="listbox">{shown.map((c, i) => <li key={`${c.market}-${c.ticker}`} id={`home-company-${i}`} role="option" aria-selected={index === i} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setIndex(i)} onClick={() => choose(c.ticker)} className={`${styles.option} ${index === i ? styles.active : ""}`}>
-          <CompanyLogo small symbol={c.ticker} company={c.name} /><span className={styles.ticker}>{c.ticker}</span><span className={styles.name}>{c.name}</span><span className={styles.market}>{c.market}</span>
-        </li>)}</ul>
-      </div>}
-    </form>
-    <div className={styles.popular}>
-      <p className={styles.popularTitle}>{favorites.length ? (en ? "Your favorites and popular companies" : "Suas favoritas e populares") : (en ? "Popular with investors" : "Populares entre investidores")}</p>
-      <div className={styles.chips}>{chips.map(c => <button key={c.ticker} type="button" className={styles.chip} onClick={() => choose(c.ticker)} aria-label={`${c.name} (${c.ticker})${c.favorite ? (en ? ", favorite" : ", favorita") : ""}`}><Avatar symbol={c.ticker} />{c.name}{c.favorite && <Heart size={13} aria-hidden="true" className="text-[#e0457b]" fill="#e0457b" />}</button>)}</div>
+    <div className={styles.hero}>
+      <h1 className={styles.title}>{en ? "Which company do you want to understand better?" : "Qual empresa você quer entender melhor?"}</h1>
+      <form role="search" onSubmit={submit} className={styles.search}>
+        <label className={styles.label}><span className="sr-only">{en ? "Search a company or ticker" : "Buscar empresa ou ticker"}</span><Search size={20} aria-hidden="true" />
+          <input ref={input} value={q} role="combobox" aria-expanded={open && shown.length > 0} aria-controls="home-companies" aria-autocomplete="list" aria-activedescendant={open && index >= 0 ? `home-company-${index}` : undefined}
+            autoComplete="off" spellCheck={false} placeholder={en ? "Search a company or ticker" : "Busque uma empresa ou ticker"}
+            onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onChange={e => { setQ(e.target.value); setOpen(true); setIndex(-1); }}
+            onKeyDown={e => { if (e.key === "ArrowDown") { e.preventDefault(); setIndex(i => Math.min(shown.length - 1, i + 1)); } else if (e.key === "ArrowUp") { e.preventDefault(); setIndex(i => Math.max(-1, i - 1)); } else if (e.key === "Escape") setOpen(false); }} />
+        </label>
+        {q.trim() ? <button type="submit" aria-label={en ? "Search" : "Buscar"} className={styles.go}>{searching ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}</button> : <kbd aria-hidden="true" className={styles.kbd}>/</kbd>}
+        {open && term.length > 0 && (shown.length > 0 || term.length >= 2) && <div className={styles.list}>
+          {shown.length === 0 && <p role="status" className={styles.empty}>{waiting ? <><Loader2 size={14} className="animate-spin" aria-hidden="true" />{en ? "Searching…" : "Buscando…"}</> : (en ? "No company found. B3 tickers need their number, like PETR4." : "Nenhuma empresa encontrada. Tickers da B3 levam o número, como PETR4.")}</p>}
+          <ul id="home-companies" role="listbox">{shown.map((c, i) => <li key={`${c.market}-${c.ticker}`} id={`home-company-${i}`} role="option" aria-selected={index === i} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setIndex(i)} onClick={() => choose(c.ticker)} className={`${styles.option} ${index === i ? styles.active : ""}`}>
+            <CompanyLogo small symbol={c.ticker} company={c.name} /><span className={styles.ticker}>{c.ticker}</span><span className={styles.name}>{c.name}</span><span className={styles.market}>{c.market}</span>
+          </li>)}</ul>
+        </div>}
+      </form>
+      <div className={styles.popular}>
+        <p className={styles.popularTitle}>{favorites.length ? (en ? "Your favorites and popular companies" : "Suas favoritas e populares") : (en ? "Popular with investors" : "Populares entre investidores")}</p>
+        <div className={styles.chips}>{chips.map(c => <button key={c.ticker} type="button" className={styles.chip} onClick={() => choose(c.ticker)} aria-label={`${c.name} (${c.ticker})${c.favorite ? (en ? ", favorite" : ", favorita") : ""}`}><Avatar symbol={c.ticker} />{c.name}{c.favorite && <Heart size={13} aria-hidden="true" className="text-[#e0457b]" fill="#e0457b" />}</button>)}</div>
+      </div>
     </div>
     {favoritesRead && <Favorites list={favorites} cards={cards} failed={cardsFailed} en={en} onOpen={choose} />}
   </section>;
