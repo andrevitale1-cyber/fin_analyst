@@ -29,3 +29,25 @@
 .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 12px; border: 1px solid #e5e5e3; border-radius: 10px; background: #fff; font-size: 13px; font-weight: 600; color: #0a0a0a; cursor: pointer; }
 .chip:hover { border-color: #635bff; }
 .chip:focus-visible, .go:focus-visible { outline: 2px solid #0369a1; }
+/* "As que você mais gosta": the favorites' cards, at the bottom left under the search. */
+.favorites { width: 100%; max-width: 1120px; margin: 56px auto 0; text-align: left; }
+.favoritesTitle { margin: 0 0 14px; font: 400 20px/28px "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; }
+.noFavorites { display: flex; align-items: center; gap: 10px; max-width: 520px; margin: 0; padding: 16px; border: 1px dashed #d6d6d3; border-radius: 12px; font-size: 14px; color: #525252; }
+.cards { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.cards li { width: 100%; }
+@media (min-width: 640px) { .cards li { width: 260px; } }
+.card { display: flex; flex-direction: column; gap: 14px; width: 100%; height: 100%; padding: 16px; border: 1px solid #e5e5e3; border-radius: 12px; background: #fff; text-align: left; color: #0a0a0a; cursor: pointer; }
+.card:hover { border-color: #635bff; }
+.card:focus-visible { outline: 2px solid #0369a1; }
+.cardHead { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cardName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
+.cardWait { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #737373; }
+.score { display: flex; align-items: baseline; gap: 2px 8px; flex-wrap: wrap; }
+.score b { font-size: 28px; line-height: 32px; font-weight: 600; }
+.score small { margin-left: -6px; font-size: 14px; color: #a3a3a3; }
+.score > span { display: flex; flex-direction: column; font-size: 12px; color: #525252; }
+.score em { font-style: normal; color: #b45309; }
+.noScore { color: #a3a3a3; }
+.dates { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid #f0f0ee; font-size: 13px; font-weight: 500; }
+.dates > span { display: flex; flex-direction: column; }
+.dates small { font-size: 11px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: #a3a3a3; }

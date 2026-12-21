@@ -64,6 +64,7 @@ from reddit_events import router as reddit_events_router, create_tables as creat
 from clerk_webhook import router as clerk_webhook_router
 from portfolio import router as portfolio_router, create_tables as create_portfolio_tables
 from asset_page import router as asset_router, create_tables as create_asset_tables
+from favorite_cards import router as favorite_cards_router
 
 stripe.api_key = os.getenv("STRIPE_API_KEY")
 
@@ -157,6 +158,7 @@ app.include_router(reddit_events_router)
 app.include_router(clerk_webhook_router)
 app.include_router(portfolio_router)
 app.include_router(asset_router)
+app.include_router(favorite_cards_router)
 
 @app.get("/api/company-suggestions")
 async def company_suggestions(q: str = "", user: str = Depends(require_active_user)):
