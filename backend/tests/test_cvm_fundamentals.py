@@ -522,3 +522,17 @@ def test_a_count_in_thousands_is_found_by_the_eps_in_the_individual_statement_or
     rows = cvm_fundamentals.quarters(None, CNPJ, date(2026, 12, 16))[0]
     assert [r['shares'] for r in rows] == [1_000_000] * 3
     assert rows[0]['eps'] == pytest.approx(0.1) and rows[-1]['eps'] == pytest.approx(0.15)
+
+
+def test_counts_in_thousands_follow_the_other_series_and_carry_back_year_by_year():
+    # Vale: every annual filing states the count in thousands, the quarters were set right by their EPS.
+    row = lambda end, shares, net=1000.0: {'end': date.fromisoformat(end), 'shares': shares, 'sharesOn': shares, 'sharesPn': None, 'netIncome': net, 'eps': net / shares}
+    annual = [row('2023-12-31', 4300.0), row('2024-12-31', 4270.0), row('2025-12-31', 4269.0)]
+    quarterly = [row('2025-03-31', 4_269_000.0), row('2025-06-30', 4_268_000.0)]
+    cvm_fundamentals._reconcile(quarterly, annual)
+    assert [r['shares'] for r in annual] == [4_300_000, 4_270_000, 4_269_000]
+    assert annual[0]['sharesOn'] == 4_300_000 and annual[-1]['eps'] == pytest.approx(1000 / 4_269_000)
+    assert [r['shares'] for r in quarterly] == [4_269_000, 4_268_000]
+    # A real change, like a 1 for 5 split, is left alone.
+    split = [row('2026-03-31', 700.0), row('2026-06-30', 3500.0)]
+    assert [r['shares'] for r in cvm_fundamentals._reconcile(split)[0]] == [700, 3500]
