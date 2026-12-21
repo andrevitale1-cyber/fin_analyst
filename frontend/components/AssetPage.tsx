@@ -709,7 +709,14 @@ function StatementsTable({ symbol, authorized, en, onUpgrade }: { symbol: string
     : kind === "x" ? new Intl.NumberFormat(locale, { maximumFractionDigits: 2, minimumFractionDigits: 2 }).format(v)
     : new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(v / 1e6);
   // Amounts in green when positive and red when negative; ratios stay neutral and turn red only below zero.
-  const tone = (v: number | null | undefined, kind: "m" | "pct" | "x") => v == null || !Number.isFinite(v) || v === 0 ? "text-[#70707d]" : v < 0 ? "text-[#b83535]" : kind === "m" ? "text-[#1f8a4c]" : "text-[#2c2c38]";
+  // Debt reads the other way: debt is red, a net debt below zero (more cash than debt) is green, and net debt over
+  // EBITDA goes from green (up to 2x, or net cash) through yellow (2 to 3x) and orange (3 to 5x) to red (above 5x).
+  const tone = (v: number | null | undefined, kind: "m" | "pct" | "x", id?: keyof StatementRow) => {
+    if (v == null || !Number.isFinite(v) || v === 0) return "text-[#70707d]";
+    if (id === "debt" || id === "debtWithLeases" || id === "netDebt") return v > 0 ? "text-[#b83535]" : "text-[#1f8a4c]";
+    if (id === "netDebtEbitda") return v <= 2 ? "text-[#1f8a4c]" : v <= 3 ? "text-[#a68a00]" : v <= 5 ? "text-[#d4650f]" : "text-[#b83535]";
+    return v < 0 ? "text-[#b83535]" : kind === "m" ? "text-[#1f8a4c]" : "text-[#2c2c38]";
+  };
   const seg = "inline-flex h-8 items-center rounded-md px-3 text-sm transition focus-visible:outline-2 focus-visible:outline-[#5266eb]";
   return <div>
     <div className="flex flex-wrap items-center gap-3">
@@ -741,7 +748,7 @@ function StatementsTable({ symbol, authorized, en, onUpgrade }: { symbol: string
             </tr></thead>
             <tbody>{data.rows.map(row => <tr key={`${row.end}-${row.ttm ? "ttm" : ""}`} className="group">
               <th scope="row" className="sticky left-0 z-10 whitespace-nowrap border-b border-r border-[#f4f4f7] border-r-[#ededf0] bg-white px-3 py-2 text-left font-medium group-hover:bg-[#fafafb]">{label(row)}{period !== "annual" && !row.ttm && row.fiscalQuarter ? <span className="ml-1.5 text-xs font-normal text-[#9a9aa6]">{ended(row)}</span> : null}</th>
-              {columns.map(([id, , , kind]) => { const v = value(row, id); return <td key={id} className={`whitespace-nowrap border-b border-[#f4f4f7] px-3 py-2 group-hover:bg-[#fafafb] ${tone(v, kind)}`}>{cell(v, kind)}</td>; })}
+              {columns.map(([id, , , kind]) => { const v = value(row, id); return <td key={id} className={`whitespace-nowrap border-b border-[#f4f4f7] px-3 py-2 group-hover:bg-[#fafafb] ${tone(v, kind, id)}`}>{cell(v, kind)}</td>; })}
             </tr>)}</tbody>
           </table>
         </div>
@@ -855,10 +862,10 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
     if (job) return;
     setJob({ key: keyOf(q), kind: "transcript" }); setJobError("");
     try {
-      const response = await authorized(`/api/assets/${encodeURIComponent(symbol)}/transcript?year=${q.year}&quarter=${q.quarter}`);
+      const response = await authorized(`/api/assets/${encodeURIComponent(symbol)}/transcript?year=${q.year}&quarter=${q.quarter}&format=pdf&locale=${en ? "en" : "pt"}`);
       if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(message(body.detail, en, en ? "The transcript could not be downloaded." : "Não foi possível baixar a transcrição.")); }
       const url = URL.createObjectURL(await response.blob()), link = document.createElement("a");
-      link.href = url; link.download = `${symbol}-${label(q).replace(" ", "")}-${en ? "transcript" : "transcricao"}.txt`; link.click();
+      link.href = url; link.download = `${symbol}-${label(q).replace(" ", "")}-${en ? "transcript" : "transcricao"}.pdf`; link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) { setJobError((e as Error).message); } finally { setJob(null); }
   };

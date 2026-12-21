@@ -41,7 +41,7 @@ print = safe_print
 load_dotenv()
 
 from report_generator import router as report_router
-from call_analysis import without_key_moments
+from call_analysis import without_key_moments, transcript_for_model, previous_period, call_sources
 from full_reports import router as full_reports_router, create_tables as create_full_report_tables, save_analysis_document
 from agents.auto_fetcher import AutoFetcher
 from agents.search_client import SearchError
@@ -78,19 +78,51 @@ async def market_reaction_context(symbol, text="", pdf_bytes=b"", call=False):
         return ""
 
 
-async def call_market_context(company, ano, trimestre, transcript="", pdf_bytes=b""):
-    """Date the call's market reaction from the official release, as the quarterly analysis does."""
+async def _document_text(document):
+    if not document:
+        return ""
+    if document.text:
+        return document.text
     try:
-        release = await asyncio.wait_for(asyncio.to_thread(
-            fetch_release, AutoFetcher().resolve_ticker(company), ano, trimestre, connection=get_db_connection), timeout=60.0)
-        if release and (context := await market_reaction_context(company, release.text, release.pdf_bytes)):
-            return context
-    except HTTPException:
-        raise
-    except Exception as exc:  # the release only dates the window; its absence must not fail the call analysis
-        print(f"call_market_release_unavailable issuer={company} error_type={type(exc).__name__}")
-    # No release available: fall back to the date of the call in the transcript.
-    return await market_reaction_context(company, transcript, pdf_bytes, call=True)
+        return await asyncio.to_thread(OpenAIClient.extract_text, document.pdf_bytes) if document.pdf_bytes else ""
+    except OpenAIError:
+        return ""
+
+
+async def _optional(label, company, call, timeout):
+    """A source that enriches the call analysis; its absence never fails the analysis."""
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(call), timeout=timeout)
+    except Exception as exc:
+        print(f"call_source_unavailable issuer={company} source={label} error_type={type(exc).__name__}")
+        return None
+
+
+async def call_context(company, ano, trimestre, transcript="", pdf_bytes=b""):
+    """The market-reaction block and the reference sources for a call analysis.
+
+    The quarter's release gives the reported numbers and dates the reaction window; last quarter's release
+    and call let the analysis say what changed (guidance given then versus delivered now, message then and now).
+    """
+    symbol = AutoFetcher().resolve_ticker(company)
+    previous = previous_period(ano, trimestre)
+    release_job = _optional("release", company, lambda: fetch_release(symbol, ano, trimestre, connection=get_db_connection), 60.0)
+    previous_jobs = ([
+        _optional("previous_release", company, lambda: fetch_release(symbol, *previous, connection=get_db_connection, allow_web=False), 45.0),
+        _optional("previous_call", company, lambda: AutoFetcher().fetch_transcript(company, *previous, search=False), 45.0),
+    ] if previous else [])
+    release, *previous_found = await asyncio.gather(release_job, *previous_jobs)
+    previous_release, previous_call = (previous_found + [None, None])[:2]
+    release_text = await _document_text(release)
+    previous_release_text = await _document_text(previous_release)
+    previous_call_text = transcript_for_model(previous_call.text) if previous_call else ""
+    market = ""
+    if release:
+        market = await market_reaction_context(company, release_text, release.pdf_bytes if not release_text else b"")
+    if not market:
+        # No release (or no date in it): fall back to the date of the call in the transcript.
+        market = await market_reaction_context(company, transcript, pdf_bytes, call=True)
+    return market, call_sources(release_text, previous_release_text, previous_call_text)
 
 # --- CONFIGURAÇÕES GERAIS ---
 @asynccontextmanager
@@ -547,10 +579,11 @@ async def analyze_earnings_call_auto(
                    f"Não foi encontrada uma transcrição pública de {company} para {trimestre}/{ano}. Envie o PDF manualmente.")
         raise HTTPException(status_code=404, detail=message)
     prompt = PromptBuilder().build_call_prompt(company, f"{trimestre}/{ano}", locale=locale)
-    prompt += await call_market_context(company, ano, trimestre, document.text)
+    market, sources = await call_context(company, ano, trimestre, document.text)
+    prompt += market
     try:
         response_text = await asyncio.wait_for(asyncio.to_thread(
-            OpenAIClient(task="call").analyze_transcript, prompt, document.text,
+            OpenAIClient(task="call").analyze_transcript, prompt, transcript_for_model(document.text), sources,
         ), timeout=320.0)
         response_text = with_reaction_table(response_text, prompt)
         result = {"metadata": {"empresa": company, "periodo": f"{trimestre}/{ano}", "tipo": "Earnings Call"}, "analise_completa": without_key_moments(response_text), "data": {}, "source": {"name": document.source, "url": document.url}}
@@ -603,11 +636,12 @@ async def analyze_earnings_call(
             texto_transcricao = ""
 
         prompt = PromptBuilder().build_call_prompt(empresa, f"{trimestre}/{ano}", locale=locale)
-        prompt += await call_market_context(empresa, ano, trimestre, texto_transcricao or "", contents)
+        market, sources = await call_context(empresa, ano, trimestre, texto_transcricao or "", contents)
+        prompt += market
 
         response_text = await asyncio.wait_for(
-            (asyncio.to_thread(OpenAIClient(task="call").analyze_transcript, prompt, texto_transcricao)
-             if texto_transcricao else asyncio.to_thread(OpenAIClient(task="call").analyze_document, prompt, pdf_bytes=contents)),
+            (asyncio.to_thread(OpenAIClient(task="call").analyze_transcript, prompt, texto_transcricao, sources)
+             if texto_transcricao else asyncio.to_thread(OpenAIClient(task="call").analyze_document, prompt + ("\n\n" + sources if sources else ""), pdf_bytes=contents)),
             timeout=320.0,
         )
 

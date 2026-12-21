@@ -120,7 +120,7 @@ def publication_date(symbol, text, call=False):
     call_words = r'|earnings call|conference call|teleconfer[eê]ncia|webcast|transcri' if call else ''
     def period_end(match):
         prefix = text[max(0,match.start()-100):match.start()]
-        return bool(re.search(r'(?:quarter|months?|year|period)\s+(?:ended|ending)\s*$|(?:trimestre|meses|ano|per[ií]odo)\s+(?:encerrad[oa]s?|findo|terminad[oa]s?)\s+(?:em\s+)?$|(?:findo|encerrad[oa]s?)\s+em\s+$', prefix, re.I))
+        return bool(re.search(r'(?:quarter|months?|year|period|which|that)\s+(?:ended|ending|ends)\s*$|(?:trimestre|meses|ano|per[ií]odo)\s+(?:encerrad[oa]s?|findo|terminad[oa]s?)\s+(?:em\s+)?$|(?:findo|encerrad[oa]s?)\s+em\s+$', prefix, re.I))
     months = {name: i for i, name in enumerate(('january','february','march','april','may','june','july','august','september','october','november','december'), 1)}
     months.update({name[:3]: value for name, value in list(months.items())})
     months['sept'] = 9

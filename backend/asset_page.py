@@ -8,7 +8,7 @@ import os
 import re
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from psycopg2 import Error as DatabaseError
 
@@ -178,7 +178,7 @@ def results_highlights(result):
 def call_highlights(result):
     """First sentence of each driver in section 1 of a call analysis, and the predominant tone."""
     text = result.get('analise_completa') or ''
-    section = re.search(r'(?ims)^\W*1\.\s*(?:O que explica|What explains)[^\n]*\n(.*?)(?=^\W*2\.\s)', text)
+    section = re.search(r'(?ims)^\W*1\.\s*(?:O que explica|What explains|Os temas|Key themes)[^\n]*\n(.*?)(?=^\W*2\.\s)', text)
     points = [_sentence(line) for line in re.findall(r'(?m)^[ \t]*[-*•][ \t]+(.+)$', section.group(1) if section else '')]
     tone = re.search(r'(?i)(?:Tom predominante|Predominant tone)\W*:?\W*([^\W\d_]+)', text)
     return {'tone': tone.group(1).lower() if tone else None, 'points': [p for p in points if p][:3]}
@@ -689,26 +689,27 @@ def stored_transcript(user, symbol, period):
     try:
         with conn.cursor() as cur:
             year, quarter = period
-            cur.execute(f'''SELECT h.ano,h.trimestre,h.resultado_json,d.source_text,d.source_title FROM historico h
+            cur.execute(f'''SELECT h.ano,h.trimestre,h.resultado_json,d.source_text,d.source_title,d.source_url FROM historico h
                 JOIN analysis_documents d ON d.analysis_id=h.id
                 WHERE UPPER(TRIM(h.empresa))=%s AND TRIM(h.ano)=%s AND UPPER(TRIM(h.trimestre)) IN (%s,%s,%s,%s,%s)
                     AND h.resultado_json LIKE '{CALL_MARK}' AND (CAST(h.user_id AS TEXT)=%s OR d.visibility='public')
                 ORDER BY (CAST(h.user_id AS TEXT)=%s) DESC,h.id DESC LIMIT 5''',
                         (symbol, str(year), f'{quarter}T', str(quarter), f'T{quarter}', f'{quarter}Q', f'Q{quarter}', user, user))
-            for year, quarter, raw, text, title in cur.fetchall():
+            for year, quarter, raw, text, title, url in cur.fetchall():
                 try:
                     is_call = kind_of(json.loads(raw) if isinstance(raw, str) else raw or {}) == 'call'
                 except ValueError:
                     continue
                 if is_call and period_of(year, quarter) == period and (text or '').strip():
-                    return text, title
+                    return text, title, url
     finally:
         conn.close()
     return None
 
 
 @router.get('/{symbol}/transcript')
-async def transcript(symbol: str, year: int, quarter: int, user: str = Depends(require_active_user)):
+async def transcript(symbol: str, year: int, quarter: int, format: str = Query('txt', pattern='^(txt|pdf)$'),
+                     locale: str = Query('pt', pattern='^(pt|en)$'), user: str = Depends(require_active_user)):
     symbol = checked_symbol(symbol)
     if not (1900 <= year <= 2100 and 1 <= quarter <= 4):
         raise HTTPException(422, 'Período inválido. / Invalid period.')
@@ -735,8 +736,16 @@ async def transcript(symbol: str, year: int, quarter: int, user: str = Depends(r
                 _misses.clear()
             _misses[key] = time.monotonic() + MISS_SECONDS
             raise HTTPException(404, 'Não encontramos uma transcrição pública desta call. / No public transcript of this call was found.')
-        found = document.text, document.source
-    text, title = found
+        found = document.text, document.source, document.url
+    text, title, url = found
+    if format == 'pdf':
+        from transcript_pdf import generate_transcript_pdf
+        period = f'Q{quarter} {year}' if locale == 'en' else f'{quarter}T{year}'
+        pdf = await asyncio.to_thread(generate_transcript_pdf, text, symbol, period, title or '',
+                                      url if isinstance(url, str) and url.startswith(('https://', 'http://')) else '', locale)
+        name = f'{symbol}-{quarter}T{str(year)[2:]}-{"transcript" if locale == "en" else "transcricao"}.pdf'
+        return Response(pdf, media_type='application/pdf',
+                        headers={'Content-Disposition': f'attachment; filename="{name}"', 'Cache-Control': 'no-store'})
     name = f'{symbol}-{quarter}T{str(year)[2:]}-transcricao.txt'
     return Response(f'{title}\n\n{text}' if title else text, media_type='text/plain; charset=utf-8',
                     headers={'Content-Disposition': f'attachment; filename="{name}"', 'Cache-Control': 'no-store'})
