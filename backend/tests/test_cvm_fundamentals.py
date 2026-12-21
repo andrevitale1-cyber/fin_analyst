@@ -492,3 +492,18 @@ def test_a_consolidated_statement_of_zeros_reads_the_individual_one(archives):
     last = cvm_fundamentals.years(None, CNPJ, date(2026, 3, 1))[0][-1]
     assert last['revenue'] == 3000000 and last['netIncome'] == 500000
     assert last['equity'] == 3000000  # the consolidated balance sheet has figures, so it is the one read
+
+
+def test_a_zero_consolidated_year_beside_a_filled_comparative_reads_the_individual_one(archives):
+    # TIM's 2024 annual filing: the consolidated statement is zero for 2024 but has figures for 2023.
+    ref, prior = '2024-12-31', '2023-12-31'
+    con = [line(ref, '2024-01-01', ref, '3.01', 'Receita', 0), line(ref, '2023-01-01', prior, '3.01', 'Receita', 2000),
+           line(ref, '2024-01-01', ref, '3.11', 'Lucro/Prejuízo Consolidado do Período', 0),
+           line(ref, '2023-01-01', prior, '3.11', 'Lucro/Prejuízo Consolidado do Período', 300)]
+    individual = [line(ref, '2024-01-01', ref, '3.01', 'Receita', 2500), line(ref, '2023-01-01', prior, '3.01', 'Receita', 1),
+                  line(ref, '2024-01-01', ref, '3.11', 'Lucro/Prejuízo do Período', 400)]
+    b = balance(ref, 4700, 3010)
+    archives['dfp'] = {2024: archive('dfp', 2024, con, *b, [(ref, 1000, 0)], encoding='latin-1', individual={'DRE': individual})}
+    rows = {r['end']: r for r in cvm_fundamentals.years(None, CNPJ, date(2025, 3, 1))[0]}
+    assert rows[date(2024, 12, 31)]['revenue'] == 2500000 and rows[date(2024, 12, 31)]['netIncome'] == 400000
+    assert rows[date(2023, 12, 31)]['revenue'] == 2000000  # the filled consolidated comparative stays
