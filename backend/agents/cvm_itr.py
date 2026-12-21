@@ -1,7 +1,6 @@
 """Quarterly statements filed with CVM (ITR open data), for issuers that publish no earnings release."""
 import csv
 from datetime import date, timedelta
-import io
 import logging
 from pathlib import Path
 import re
@@ -10,6 +9,8 @@ import time
 import zipfile
 
 import requests
+
+import cvm_csv
 
 BASE = "https://dados.cvm.gov.br/dados/CIA_ABERTA/DOC/ITR/DADOS"
 logger = logging.getLogger("uvicorn.error")
@@ -47,7 +48,7 @@ def _rows(zipped, name):
     if name not in zipped.namelist() or zipped.getinfo(name).file_size > 600_000_000:
         return
     with zipped.open(name) as stream:
-        yield from csv.DictReader(io.TextIOWrapper(stream, encoding="utf-8-sig", errors="replace"), delimiter=";")
+        yield from cvm_csv.dict_rows(stream)
 
 
 def _number(row):

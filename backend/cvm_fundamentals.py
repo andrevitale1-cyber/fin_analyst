@@ -3,7 +3,6 @@ brapi's plan does not serve. Reading the yearly archives takes a while, so the w
 callers see None until it is done."""
 import csv
 from datetime import date
-import io
 import json
 import logging
 import math
@@ -15,6 +14,8 @@ import zipfile
 
 import requests
 
+import cvm_csv
+
 logger = logging.getLogger('uvicorn.error')
 _lock = threading.Lock()
 _work = threading.Semaphore(1)  # one issuer at a time: each read walks several large CSVs
@@ -24,7 +25,7 @@ READY_SECONDS, MISS_SECONDS, UNKNOWN_SECONDS = 12 * 3600, 1800, 120
 STORED_SECONDS, STORED_DAYS = 3600, 7
 # When the reading rules last changed, also the mark each kept row carries: rows with another mark are read again (the
 # nightly refresh runs at once after the deploy), so a fix to how a line is read reaches every company that night.
-RULES_CHANGED_AT = '2026-12-17T13:38:00+00:00'
+RULES_CHANGED_AT = '2026-12-21T01:05:00+00:00'
 
 
 def _plain(text):
@@ -130,7 +131,7 @@ def _rows(zipped, name):
     if name not in zipped.namelist() or zipped.getinfo(name).file_size > 600_000_000:
         return
     with zipped.open(name) as stream:
-        yield from csv.DictReader(io.TextIOWrapper(stream, encoding='utf-8-sig', errors='replace'), delimiter=';')
+        yield from cvm_csv.dict_rows(stream)
 
 
 def _ours(row, digits, code):
@@ -161,13 +162,23 @@ def _scan(zipped, kind, year, pick, bags):
     if not filings:
         return
     for statement in ('DRE', 'BPA', 'BPP', 'DFC_MI'):
-        consolidated = set()  # issuers whose consolidated statement was read; holdings may file only individual ones
+        # Filings (issuer, date) whose consolidated statement holds figures. Holdings may file only individual ones, and
+        # some companies with no subsidiaries file a consolidated statement of zeros (TIM's annual ones): the individual
+        # one is read then, and what the empty one wrote is taken back first.
+        consolidated, written = set(), {}
         for scope in ('con', 'ind'):
+            if scope == 'ind':
+                for filing, writes in written.items():
+                    if filing not in consolidated:
+                        for bucket, field in writes:
+                            bucket.pop(field, None)
             for row in _rows(zipped, f'{prefix}_{statement}_{scope}_{year}.csv'):
                 key = pick(row)
-                if key is None or key in consolidated and scope == 'ind':
+                if key is None:
                     continue
                 ref, end = row.get('DT_REFER', ''), row.get('DT_FIM_EXERC', '')
+                if scope == 'ind' and (key, ref) in consolidated:
+                    continue
                 if filings.get(key, {}).get(ref) != int(row.get('VERSAO') or 0):
                     continue
                 ytd, stocks, shares, earlier = bags(key)
@@ -177,19 +188,26 @@ def _scan(zipped, kind, year, pick, bags):
                     flows_to, stocks_to = earlier
                 else:
                     continue  # comparatives from other periods come from those periods' own filings
-                if scope == 'con':
-                    consolidated.add(key)
+                if scope == 'con' and _number(row):
+                    consolidated.add((key, ref))
+                writes = written.setdefault((key, ref), []) if scope == 'con' else None
                 if statement in ('DRE', 'DFC_MI') and row.get('DT_INI_EXERC', '') != end[:4] + '-01-01':
                     continue  # flows are read year to date and turned into quarters below
                 account, desc = row.get('CD_CONTA', ''), _plain(row.get('DS_CONTA'))
                 if statement == 'BPP' and account.startswith(('2.01.', '2.02.')) and 'ARRENDAMENTO' in desc and _number(row) is not None:
                     # Lease liabilities, kept by account so the debt can be shown with and without them.
                     stocks_to.setdefault(end, {}).setdefault('_leases', {})[account] = _number(row)
+                    if writes is not None:
+                        writes.append((stocks_to[end], '_leases'))
                 field = _field(statement, account, desc)
                 value = _number(row) if field not in ('eps', 'epsDiluted') else _eps(row)
                 if not field or value is None or (field == 'capex' and value > 0):
                     continue  # a capex line with money coming in is a sale, not an investment
                 bucket = (flows_to if statement in ('DRE', 'DFC_MI') else stocks_to).setdefault(end, {})
+                if writes is not None:
+                    writes.append((bucket, field))
+                    if field == 'debt':
+                        writes.append((bucket, '_debtLines'))
                 if field == 'debt':
                     bucket.setdefault('_debtLines', {})[account] = value
                 if field in SUMMED:
@@ -239,8 +257,24 @@ def _dilution(basic, diluted):
     return sec_statements.dilution(basic, diluted)
 
 
+def _settle(ytd):
+    """Earnings lines the filer left at zero. CVM's form has fixed lines for the parent company's and the minority's
+    shares of earnings, and some companies leave them at zero and state only the total (Vivara in 2022, Sabesp, TIM):
+    the total stands for the parent's share then, and an earnings per share of zero is dropped, so it comes from the
+    earnings and the share count."""
+    for values in ytd.values():
+        if values.get('netParent') == 0 and values.get('netTotal'):
+            values['netParent'] = values['netTotal']
+        if values.get('netParent', values.get('netTotal')):
+            for field in ('eps', 'epsDiluted'):
+                if values.get(field) == 0:
+                    del values[field]
+    return ytd
+
+
 def _quarterly(ytd):
     """Quarter values from year-to-date ones: each quarter is its total less the quarter before it in the same year."""
+    _settle(ytd)
     out = {}
     for end, values in ytd.items():
         day = date.fromisoformat(end)
@@ -387,6 +421,7 @@ def _full_years(ytd, stocks, shares, earlier_flows, earlier_stocks, oldest):
         ytd.setdefault(end, values)
     for end, values in earlier_stocks.items():
         stocks.setdefault(end, values)
+    _settle(ytd)
     december = lambda d: {k: v for k, v in d.items() if k.endswith('-12-31') and int(k[:4]) > oldest - 1}
     flows = {end: dict(v) for end, v in december(ytd).items()}
     for v in flows.values():

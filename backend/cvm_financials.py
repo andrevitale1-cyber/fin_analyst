@@ -14,6 +14,7 @@ import zipfile
 import requests
 
 from agents.auto_fetcher import AutoFetcher
+import cvm_csv
 from company_financials import _format
 
 BASE = "https://dados.cvm.gov.br/dados/CIA_ABERTA"
@@ -44,11 +45,10 @@ def issuer_cnpj(company):
     response.raise_for_status()
     if response.status_code != 200 or len(response.content) > 5_000_000:
         return None
-    text = response.content.decode("utf-8-sig", errors="replace")
     if expected_cnpj:
-        return next((row["CNPJ_CIA"] for row in csv.DictReader(io.StringIO(text), delimiter=";")
+        return next((row["CNPJ_CIA"] for row in cvm_csv.dict_rows(io.BytesIO(response.content))
                      if row.get("SIT") == "ATIVO" and row.get("CNPJ_CIA") == expected_cnpj), None)
-    matches = [row for row in csv.DictReader(io.StringIO(text), delimiter=";")
+    matches = [row for row in cvm_csv.dict_rows(io.BytesIO(response.content))
                if row.get("SIT") == "ATIVO" and any(re.search(r"\b" + re.escape(normalized(a)) + r"\b",
                   normalized(row.get("DENOM_SOCIAL", ""))) for a in aliases if len(a) >= 4)]
     return matches[0]["CNPJ_CIA"] if len(matches) == 1 else None
@@ -91,7 +91,7 @@ def rows(zipped, name):
     if info.file_size > 250_000_000:
         raise ValueError("CVM member exceeds limit")
     with zipped.open(name) as stream:
-        yield from csv.DictReader(io.TextIOWrapper(stream, encoding="utf-8-sig", errors="replace"), delimiter=";")
+        yield from cvm_csv.dict_rows(stream)
 
 
 def parse_archive(zipped, year, cnpj, as_of, share_class="ON"):

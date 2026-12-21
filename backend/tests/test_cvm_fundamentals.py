@@ -16,16 +16,18 @@ def line(ref, start, end, code, desc, value, version=1, cnpj=CNPJ, scale='MIL'):
     return f'{cnpj};{ref};{version};BANCO PINE;20575;x;REAL;{scale};ÚLTIMO;{start};{end};{code};{desc};{value};S'
 
 
-def archive(kind, year, dre, bpa, bpp, shares, versions=((1,),)):
+def archive(kind, year, dre, bpa, bpp, shares, versions=((1,),), encoding='utf-8', individual=None):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w') as z:
         refs = sorted({r.split(';')[1] for r in dre + bpa + bpp})
         z.writestr(f'{kind}_cia_aberta_{year}.csv', 'CNPJ_CIA;DT_REFER;VERSAO;DENOM_CIA;CD_CVM\n'
                    + '\n'.join(f'{CNPJ};{r};1;BANCO PINE;20575' for r in refs)
                    + f'\n11.111.111/0001-11;{refs[0]};1;OUTRA;99')
-        z.writestr(f'{kind}_cia_aberta_DRE_con_{year}.csv', HEAD + '\n' + '\n'.join(dre))
-        z.writestr(f'{kind}_cia_aberta_BPA_con_{year}.csv', HEAD + '\n' + '\n'.join(bpa))
-        z.writestr(f'{kind}_cia_aberta_BPP_con_{year}.csv', HEAD + '\n' + '\n'.join(bpp))
+        z.writestr(f'{kind}_cia_aberta_DRE_con_{year}.csv', (HEAD + '\n' + '\n'.join(dre)).encode(encoding))
+        z.writestr(f'{kind}_cia_aberta_BPA_con_{year}.csv', (HEAD + '\n' + '\n'.join(bpa)).encode(encoding))
+        z.writestr(f'{kind}_cia_aberta_BPP_con_{year}.csv', (HEAD + '\n' + '\n'.join(bpp)).encode(encoding))
+        for statement, lines in (individual or {}).items():
+            z.writestr(f'{kind}_cia_aberta_{statement}_ind_{year}.csv', (HEAD + '\n' + '\n'.join(lines)).encode(encoding))
         z.writestr(f'{kind}_cia_aberta_composicao_capital_{year}.csv',
                    'CNPJ_CIA;DT_REFER;VERSAO;DENOM_CIA;QT_ACAO_ORDIN_CAP_INTEGR;QT_ACAO_PREF_CAP_INTEGR;QT_ACAO_TOTAL_CAP_INTEGR;'
                    'QT_ACAO_ORDIN_TESOURO;QT_ACAO_PREF_TESOURO;QT_ACAO_TOTAL_TESOURO\n'
@@ -431,3 +433,62 @@ def test_quarterly_lines_carry_the_fiscal_quarter():
     line = asset_market._table_row({'end': date(2026, 11, 27), 'fiscalYear': 2027, 'fiscalQuarter': 1}, {}, None, quarterly=True)
     assert (line['fiscalYear'], line['fiscalQuarter']) == (2027, 1)
     assert 'fiscalYear' not in asset_market._table_row({'end': date(2025, 12, 31)}, {}, None)
+
+
+def test_cvm_files_in_iso_8859_1_keep_their_accents(archives):
+    # CVM writes its files in ISO-8859-1. Read as UTF-8, "Patrimônio Líquido" and "Empréstimos e Financiamentos"
+    # didn't match, so equity and debt were empty for every company, and "Sócios Não Controladores" lost its "NAO" and
+    # overwrote the parent company's earnings (Vivara's 2022 net income read as zero).
+    ref = '2025-12-31'
+    dre = [line(ref, '2025-01-01', ref, '3.01', 'Receita de Venda de Bens e/ou Serviços', 3000),
+           line(ref, '2025-01-01', ref, '3.11', 'Lucro/Prejuízo Consolidado do Período', 620),
+           line(ref, '2025-01-01', ref, '3.11.01', 'Atribuído a Sócios da Empresa Controladora', 600),
+           line(ref, '2025-01-01', ref, '3.11.02', 'Atribuído a Sócios Não Controladores', 20)]
+    bpa = [line(ref, '', ref, '1', 'Ativo Total', 4700)]
+    bpp = [line(ref, '', ref, '2.01', 'Passivo Circulante', 840),
+           line(ref, '', ref, '2.01.04', 'Empréstimos e Financiamentos', 150),
+           line(ref, '', ref, '2.02.01', 'Empréstimos e Financiamentos', 400),
+           line(ref, '', ref, '2.03', 'Patrimônio Líquido Consolidado', 3050),
+           line(ref, '', ref, '2.03.09', 'Participação dos Acionistas Não Controladores', 50)]
+    archives['dfp'] = {2025: archive('dfp', 2025, dre, bpa, bpp, [(ref, 1000, 0)], encoding='latin-1')}
+    rows, _ = cvm_fundamentals.years(None, CNPJ, date(2026, 3, 1))
+    last = rows[-1]
+    assert last['end'] == date(2025, 12, 31)
+    assert last['netIncome'] == 600000
+    assert last['equity'] == 3000000
+    assert last['debt'] == 550000
+    assert last['currentLiabilities'] == 840000
+
+
+def test_cvm_csv_reads_both_encodings():
+    import cvm_csv
+    text = 'CD_CONTA;DS_CONTA\n2.03;Patrimônio Líquido\n'
+    for data in (text.encode('latin-1'), b'\xef\xbb\xbf' + text.encode('utf-8')):
+        assert list(cvm_csv.dict_rows(io.BytesIO(data))) == [{'CD_CONTA': '2.03', 'DS_CONTA': 'Patrimônio Líquido'}]
+
+
+def test_parent_earnings_left_at_zero_use_the_total(archives):
+    # Some filers leave the fixed "parent company's share" line at zero and state only the total, with an EPS of zero.
+    ref = '2025-12-31'
+    dre = [line(ref, '2025-01-01', ref, '3.01', 'Receita', 3000),
+           line(ref, '2025-01-01', ref, '3.11', 'Lucro/Prejuízo Consolidado do Período', 620),
+           line(ref, '2025-01-01', ref, '3.11.01', 'Atribuído a Sócios da Empresa Controladora', 0),
+           line(ref, '2025-01-01', ref, '3.11.02', 'Atribuído a Sócios Não Controladores', 0),
+           line(ref, '2025-01-01', ref, '3.99.01.01', 'ON', 0)]
+    b = balance(ref, 4700, 3010)
+    archives['dfp'] = {2025: archive('dfp', 2025, dre, *b, [(ref, 1000, 0)], encoding='latin-1')}
+    last = cvm_fundamentals.years(None, CNPJ, date(2026, 3, 1))[0][-1]
+    assert last['netIncome'] == 620000
+    assert last['eps'] == pytest.approx(620)
+
+
+def test_a_consolidated_statement_of_zeros_reads_the_individual_one(archives):
+    ref = '2025-12-31'
+    zeros = [line(ref, '2025-01-01', ref, '3.01', 'Receita', 0), line(ref, '2025-01-01', ref, '3.11', 'Lucro/Prejuízo Consolidado do Período', 0)]
+    individual = [line(ref, '2025-01-01', ref, '3.01', 'Receita', 3000),
+                  line(ref, '2025-01-01', ref, '3.11', 'Lucro/Prejuízo do Período', 500)]
+    b = balance(ref, 4700, 3010)
+    archives['dfp'] = {2025: archive('dfp', 2025, zeros, *b, [(ref, 1000, 0)], encoding='latin-1', individual={'DRE': individual})}
+    last = cvm_fundamentals.years(None, CNPJ, date(2026, 3, 1))[0][-1]
+    assert last['revenue'] == 3000000 and last['netIncome'] == 500000
+    assert last['equity'] == 3000000  # the consolidated balance sheet has figures, so it is the one read
