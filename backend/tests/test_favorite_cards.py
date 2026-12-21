@@ -33,20 +33,20 @@ def test_brapi_calendar_gives_the_newest_published_and_the_nearest_expected_resu
 
 def test_sec_dates_estimate_the_next_release_from_last_years_calendar():
     days = [date(2025, 10, 30), date(2026, 1, 29), date(2026, 4, 30), date(2026, 7, 30), date(2026, 10, 29)]
-    dates = favorite_cards.sec_dates(days, (2026, 4), date(2026, 12, 21))
-    assert dates['last'] == {'date': '2026-10-29', 'year': 2026, 'quarter': 4}
+    dates = favorite_cards.sec_dates(days, date(2026, 12, 21))
+    assert dates['last'] == {'date': '2026-10-29'}
     # The release after 30 Oct 2025 came on 29 Jan 2026 (a Thursday); 52 weeks on is Thursday 28 Jan 2027.
-    assert dates['next'] == {'date': '2027-01-28', 'estimated': True, 'year': 2027, 'quarter': 1}
+    assert dates['next'] == {'date': '2027-01-28', 'estimated': True}
     # Without a year of history, or when the guess has already passed, there is no next date.
-    assert 'next' not in favorite_cards.sec_dates(days[-2:], None, date(2026, 12, 21))
-    assert 'next' not in favorite_cards.sec_dates(days, None, date(2027, 2, 1))
-    assert favorite_cards.sec_dates([], None, date(2026, 12, 21)) == {}
+    assert 'next' not in favorite_cards.sec_dates(days[-2:], date(2026, 12, 21))
+    assert 'next' not in favorite_cards.sec_dates(days, date(2027, 2, 1))
+    assert favorite_cards.sec_dates([], date(2026, 12, 21)) == {}
 
 
 def test_overview_joins_favorites_scores_and_dates(monkeypatch):
     monkeypatch.setattr(favorite_cards.asset_page, 'favorites', lambda user: {'favorites': [{'symbol': 'WEGE3', 'name': 'WEG'}, {'symbol': 'AAPL', 'name': 'Apple'}]})
     monkeypatch.setattr(favorite_cards, 'analyses', lambda user, symbols: {'WEGE3': {'year': 2026, 'quarter': 3, 'analysisId': 7, 'score': 4}})
-    monkeypatch.setattr(favorite_cards, 'result_dates', lambda symbols, today: {'WEGE3': {'last': {'date': '2026-10-22'}}, 'AAPL': {}})
+    monkeypatch.setattr(favorite_cards, 'result_dates', lambda symbols, today: {'WEGE3': {'last': {'date': '2026-10-22'}}})
     assert favorite_cards.overview('u1', date(2026, 12, 21)) == {'favorites': [
         {'symbol': 'WEGE3', 'name': 'WEG', 'analysis': {'year': 2026, 'quarter': 3, 'analysisId': 7, 'score': 4}, 'last': {'date': '2026-10-22'}, 'next': None},
         {'symbol': 'AAPL', 'name': 'Apple', 'analysis': None, 'last': None, 'next': None}]}
@@ -65,4 +65,18 @@ def test_result_dates_fall_back_to_dated_releases_and_cache_per_symbol(monkeypat
     assert found == {'WEGE3': {'next': {'date': '2027-02-24'}, 'last': {'year': 2026, 'quarter': 3, 'date': '2026-10-22'}}, 'AAPL': {}}
     favorite_cards.result_dates(['WEGE3'], date(2026, 12, 21))
     assert calls == [['WEGE3']]
+    favorite_cards._dates.clear()
+
+
+def test_a_visit_reads_the_sec_for_a_bounded_number_of_us_favorites(monkeypatch):
+    favorite_cards._dates.clear()
+    looked = []
+    monkeypatch.setattr(favorite_cards, 'b3_dates', lambda symbols, today: {})
+    monkeypatch.setattr(favorite_cards, 'us_dates', lambda symbol, today: looked.append(symbol) or {'last': {'date': '2026-10-29'}})
+    monkeypatch.setattr(favorite_cards.portfolio, 'released_results', lambda symbols: [])
+    symbols = [f'US{chr(65 + i)}' for i in range(favorite_cards.US_LOOKUPS + 3)]
+    found = favorite_cards.result_dates(symbols, date(2026, 12, 21))
+    assert len(looked) == favorite_cards.US_LOOKUPS and len(found) == favorite_cards.US_LOOKUPS
+    favorite_cards.result_dates(symbols, date(2026, 12, 21))
+    assert sorted(looked[favorite_cards.US_LOOKUPS:]) == symbols[favorite_cards.US_LOOKUPS:]
     favorite_cards._dates.clear()

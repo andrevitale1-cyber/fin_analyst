@@ -22,6 +22,8 @@ router = APIRouter(prefix='/api/favorites', tags=['Favorites'], dependencies=[De
 # Dates per symbol, shared by all users: (expires, {'last': ..., 'next': ...}). A miss is kept shorter so it's retried soon.
 _dates = {}
 FOUND_SECONDS, MISS_SECONDS = 6 * 3600, 1800
+# shortcut: a visit reads the SEC for at most this many uncached US favorites; the rest fill in on the next visits.
+US_LOOKUPS = 12
 BRAPI_CALENDAR = 'https://brapi.dev/api/v2/stocks/earnings-calendar'
 
 
@@ -107,23 +109,22 @@ def b3_dates(symbols, today):
     return brapi_dates(items, symbols)
 
 
-def sec_dates(days, reported, today):
+def sec_dates(days, today):
     """Last results from the SEC's earnings 8-Ks (item 2.02) and the next one estimated a year after the same release of
     last year: the release that followed the one about a year before the latest, moved 52 weeks on to keep its weekday."""
     days = sorted(set(days))
     if not days:
         return {}
     latest = days[-1]
-    dates = {'last': {'date': latest.isoformat(), **({'year': reported[0], 'quarter': reported[1]} if reported else {})}}
+    # No quarter label: the fiscal quarter needs the SEC's multi-megabyte company facts, too heavy to read for a card.
+    dates = {'last': {'date': latest.isoformat()}}
     year_before = [d for d in days if abs((latest - d).days - 364) <= 45]
     if year_before:
         before = min(year_before, key=lambda d: abs((latest - d).days - 364))
         following = next((d for d in days if d > before), None)
         guess = following and following + timedelta(weeks=52)
         if guess and guess > max(today, latest):
-            following_period = reported and ((reported[0] + 1, 1) if reported[1] == 4 else (reported[0], reported[1] + 1))
-            dates['next'] = {'date': guess.isoformat(), 'estimated': True,
-                             **({'year': following_period[0], 'quarter': following_period[1]} if following_period else {})}
+            dates['next'] = {'date': guess.isoformat(), 'estimated': True}
     return dates
 
 
@@ -135,7 +136,7 @@ def us_dates(symbol, today):
         if not cik:
             return {}
         days = [_day(filed) for form, items, filed in sec_statements._recent_filings(cik) if form == '8-K' and '2.02' in (items or '')]
-        return sec_dates([d for d in days if d], sec_statements.latest_reported(symbol), today)
+        return sec_dates([d for d in days if d], today)
     except Exception:  # noqa: BLE001 - the card then shows what the release cache knows
         logger.info('favorite_cards symbol=%s outcome=sec_dates_unavailable', symbol)
         return {}
@@ -147,7 +148,8 @@ def result_dates(symbols, today):
     missing = [s for s in symbols if s not in found]
     if missing:
         fresh = b3_dates([s for s in missing if B3.fullmatch(s)], today)
-        others = [s for s in missing if not B3.fullmatch(s)]
+        others = [s for s in missing if not B3.fullmatch(s)][:US_LOOKUPS]
+        missing = [s for s in missing if B3.fullmatch(s) or s in others]
         with ThreadPoolExecutor(max_workers=4) as pool:
             fresh.update(zip(others, pool.map(lambda s: us_dates(s, today), others)))
         # Releases the app already found and dated stand in for the last results a provider couldn't give.
@@ -169,8 +171,8 @@ def overview(user, today=None):
     if not symbols:
         return {'favorites': []}
     scored, dates = analyses(user, symbols), result_dates(symbols, today)
-    return {'favorites': [{**f, 'analysis': scored.get(f['symbol']), 'last': dates[f['symbol']].get('last'),
-                           'next': dates[f['symbol']].get('next')} for f in listed]}
+    return {'favorites': [{**f, 'analysis': scored.get(f['symbol']), 'last': dates.get(f['symbol'], {}).get('last'),
+                           'next': dates.get(f['symbol'], {}).get('next')} for f in listed]}
 
 
 @router.get('/overview')
