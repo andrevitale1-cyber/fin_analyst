@@ -197,6 +197,12 @@ def rows(symbol, period):
     taxonomies = _facts(cik)
     facts = taxonomies.get('us-gaap') or {}
     counts = _shares(taxonomies.get('dei') or {}, facts)
+    # Companies with more than one class of stock (Meta, Alphabet) file their counts by class, which companyfacts
+    # leaves out, so the period's weighted basic shares stand in: with the diluted-to-basic ratio they give diluted EPS.
+    weighted = {}
+    for (s, e), v in sorted(_series(facts, ('WeightedAverageNumberOfSharesOutstandingBasic',), False, 'shares').items(),
+                            key=lambda item: -_days(*item[0])):
+        weighted[e] = v  # the shortest period ending that day, the quarter's own rather than the year to date
     flows = {k: _series(facts, tags, False) for k, tags in FLOW_TAGS.items()}
     flows.update({k: _series(facts, tags, False, 'USD/shares') for k, tags in EPS_TAGS.items()})
     stocks = {k: _series(facts, tags, True) for k, tags in STOCK_TAGS.items()}
@@ -260,7 +266,7 @@ def rows(symbol, period):
         # The count closest after the period end (a filing's cover states it a few weeks later), else the last before it.
         after = [d for d in counts if d >= end and _days(end, d) <= 120]
         before = [d for d in counts if d < end]
-        row['shares'] = counts[min(after)] if after else (counts[max(before)] if before else None)
+        row['shares'] = counts[min(after)] if after else weighted.get(end) or (counts[max(before)] if before else None)
         row['eps'] = row['netIncome'] / row['shares'] if row['netIncome'] is not None and row['shares'] else None
         out.append(row)
     return out

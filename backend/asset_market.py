@@ -524,7 +524,7 @@ def eps_and_price(symbol, shares, ratio=None):
 
 TABLE_FLOWS = ('revenue', 'ebitda', 'da', 'ebit', 'financialResult', 'taxes', 'discontinued', 'netIncome', 'operatingCash', 'capex', 'freeCash', 'sbc', 'buyback', 'dividends')
 TABLE_STOCKS = ('equity', 'cash', 'debt', 'debtWithLeases')
-QUARTER_ROWS = 12
+QUARTER_ROWS = 28  # every quarter read; Premium picks how many to see, the page starts at twelve
 
 
 def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=None, quarterly=False):
