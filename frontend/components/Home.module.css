@@ -1,10 +1,10 @@
 /* The Início section: one search, laid out like the full reports tab, that opens the asset page. */
 /* It fills the main area edge to edge and sits in its middle, a little above centre, as a search page does. The phone keeps
    its top bar (77px with the main padding), so there the section starts under it and fills the rest. */
-.home { display: flex; flex-direction: column; margin: -1.5rem -1rem -1rem; min-height: calc(100dvh - 77px); padding: 0 20px 40px; background: #fafaf9; text-align: center; color: #0a0a0a; }
-/* The search fills the first screen on its own; the favorites sit below it, seen on scrolling. */
-.hero { display: flex; flex-direction: column; justify-content: center; min-height: calc(100dvh - 77px); padding: 32px 0 12vh; }
-@media (min-width: 768px) { .home { margin: -2rem; min-height: 100dvh; padding: 0 24px 56px; } .hero { min-height: 100dvh; padding: 40px 0 14vh; } }
+.home { --peek: 56px; display: flex; flex-direction: column; margin: -1.5rem -1rem -1rem; min-height: calc(100dvh - 77px); padding: 0 20px 40px; background: #fafaf9; text-align: center; color: #0a0a0a; }
+/* The search keeps the first screen and its framing; only the favorites' title peeks at the bottom (--peek), and its 40px margin keeps the cards below the fold. */
+.hero { display: flex; flex-direction: column; justify-content: center; min-height: calc(100dvh - 77px - var(--peek)); padding: 32px 0 max(0px, calc(12vh - var(--peek))); }
+@media (min-width: 768px) { .home { --peek: 64px; margin: -2rem; min-height: 100dvh; padding: 0 24px 56px; } .hero { min-height: calc(100dvh - var(--peek)); padding: 40px 0 max(0px, calc(14vh - var(--peek))); } }
 .title { margin: 0 auto; max-width: 900px; font: 400 26px/36px "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; letter-spacing: -.01em; }
 @media (min-width: 768px) { .title { font-size: 30px; } }
 .search { position: relative; display: flex; align-items: center; max-width: 580px; height: 52px; margin: 28px auto 0; border: 1px solid #e5e5e3; border-radius: 14px; background: #fff; box-shadow: 0 8px 26px rgba(0,0,0,.16), 0 2px 5px rgba(0,0,0,.06); }
@@ -33,7 +33,7 @@
 .chip:focus-visible, .go:focus-visible { outline: 2px solid #0369a1; }
 /* "As que você mais gosta": the favorites' cards, at the left below the first screen. */
 .favorites { width: 100%; max-width: 1120px; margin: 0 auto; text-align: left; }
-.favoritesTitle { margin: 0 0 14px; font: 400 20px/28px "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; }
+.favoritesTitle { margin: 0 0 40px; font: 400 20px/28px "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; }
 .noFavorites { display: flex; align-items: center; gap: 10px; max-width: 520px; margin: 0; padding: 16px; border: 1px dashed #d6d6d3; border-radius: 12px; font-size: 14px; color: #525252; }
 .cards { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .cards li { width: 100%; }
