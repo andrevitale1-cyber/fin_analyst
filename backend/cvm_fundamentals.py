@@ -25,7 +25,7 @@ READY_SECONDS, MISS_SECONDS, UNKNOWN_SECONDS = 12 * 3600, 1800, 120
 STORED_SECONDS, STORED_DAYS = 3600, 7
 # When the reading rules last changed, also the mark each kept row carries: rows with another mark are read again (the
 # nightly refresh runs at once after the deploy), so a fix to how a line is read reaches every company that night.
-RULES_CHANGED_AT = '2026-12-21T10:50:00+00:00'
+RULES_CHANGED_AT = '2026-12-21T11:43:00+00:00'
 
 
 def _plain(text):
@@ -344,25 +344,30 @@ def _debts(stocks):
 
 
 def _units(flows, shares):
-    """Share counts by period end, as shares. Some filers state them in thousands in some filings and not in others
-    (Vale, Santander): a period's EPS tells which, and a period without one follows the nearest period that has it."""
-    thousand = lambda classes: {k: v * 1000 if v else v for k, v in classes.items()}
-    out, sure = {}, []
+    """Share counts by period end, as shares: some filers state them in thousands, and a period's EPS tells which."""
+    out = {}
     for end, classes in shares.items():
         f, classes = flows.get(end, {}), dict(classes or {})
         implied = f['_ytdNet'] / f['_ytdEps'] if f.get('_ytdEps') and f.get('_ytdNet') else None
-        if classes.get('total') and implied and implied > 0:
-            if 500 < implied / classes['total'] < 2000:
-                classes = thousand(classes)
-            if 0.5 < implied / classes['total'] < 2:
-                sure.append((end, classes['total']))
+        if classes.get('total') and implied and implied > 0 and 500 < implied / classes['total'] < 2000:
+            classes = {k: v * 1000 if v else v for k, v in classes.items()}
         out[end] = classes
-    for end, classes in out.items():
-        if classes.get('total') and sure and all(e != end for e, _ in sure):
-            nearest = min(sure, key=lambda item: abs(date.fromisoformat(item[0]) - date.fromisoformat(end)))[1]
-            if 500 < nearest / classes['total'] < 2000:
-                out[end] = thousand(classes)
     return out
+
+
+def _reconcile(*series):
+    """Counts left in thousands where no EPS told: no company's share count moves a thousandfold within a year, so a
+    count 500 to 2000 times below another period's within a year of it (in any of the series) is put in shares."""
+    rows = sorted((r for s in series for r in s if r.get('shares')), key=lambda r: r['end'])
+    for _ in range(len(rows)):  # each pass can carry the fix one year further back
+        low = [r for r in rows if any(500 < o['shares'] / r['shares'] < 2000 and abs((o['end'] - r['end']).days) <= 400 for o in rows)]
+        if not low:
+            break
+        for r in low:
+            r.update({k: r[k] * 1000 for k in ('shares', 'sharesOn', 'sharesPn') if r.get(k)})
+            if r.get('netIncome') is not None:
+                r['eps'] = r['netIncome'] / r['shares']
+    return series
 
 
 def _build(flows, stocks, shares):
@@ -393,7 +398,7 @@ def _build(flows, stocks, shares):
                      'buyback': max(-f['buyback'], 0) if f.get('buyback') is not None else None,  # an outflow
                      'sbc': f.get('sbc'), 'rnd': None, 'dilution': _dilution(f.get('_ytdEps'), f.get('_ytdDiluted')),
                      'shares': count, 'sharesOn': classes.get('on'), 'sharesPn': classes.get('pn')})
-    return rows
+    return _reconcile(rows)[0]
 
 
 def quarters(cvm_code, cnpj, today=None):
@@ -507,6 +512,8 @@ def read_all(cnpjs, today=None):
                 found[key] = rows
         out[kind] = found
         bags.clear()
+    for key in set(out['quarterly']) & set(out['annual']):
+        _reconcile(out['quarterly'][key], out['annual'][key])
     return out, complete
 
 
