@@ -2,6 +2,7 @@ import requests
 import pytest
 from datetime import date
 
+import asset_market
 import sec_statements
 
 
@@ -136,3 +137,23 @@ def test_an_earnings_8k_shows_the_next_quarter_before_its_10q(monkeypatch):
 def test_a_year_that_runs_into_january_takes_the_year_before():
     assert sec_statements._fiscal_name('2026-01-03') == 2025 and sec_statements._fiscal_name('2026-01-25') == 2026
     assert sec_statements._fiscal_name('2026-09-03') == 2026
+
+
+def test_a_company_that_files_its_counts_by_class_takes_its_weighted_shares(monkeypatch):
+    # Meta files its share counts by class, which companyfacts leaves out; its weighted shares still give diluted EPS.
+    facts = {
+        'Revenues': {'units': {'USD': [entry('2025-01-01', '2025-03-31', 400), entry('2025-04-01', '2025-06-30', 450),
+                                       entry('2025-07-01', '2025-09-30', 500), entry('2025-01-01', '2025-12-31', 2000, '10-K')]}},
+        'NetIncomeLoss': {'units': {'USD': [entry('2025-01-01', '2025-03-31', 100), entry('2025-04-01', '2025-06-30', 110),
+                                            entry('2025-07-01', '2025-09-30', 120), entry('2025-01-01', '2025-12-31', 460, '10-K')]}},
+        'EarningsPerShareBasic': {'units': {'USD/shares': [entry('2025-01-01', '2025-12-31', 46, '10-K')]}},
+        'EarningsPerShareDiluted': {'units': {'USD/shares': [entry('2025-01-01', '2025-12-31', 23, '10-K')]}},
+        'WeightedAverageNumberOfSharesOutstandingBasic': {'units': {'shares': [
+            entry('2025-01-01', '2025-03-31', 10), entry('2025-01-01', '2025-06-30', 11), entry('2025-04-01', '2025-06-30', 12),
+            entry('2025-07-01', '2025-09-30', 10), entry('2025-01-01', '2025-12-31', 10, '10-K')]}},
+    }
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts, 'dei': {}})
+    monkeypatch.setattr(sec_statements.company_financials, '_ticker_index', lambda: {'META': 1})
+    year = sec_statements.rows('META', 'annual')[-1]
+    assert year['shares'] == 10 and asset_market._table_row(year, year, None)['eps'] == pytest.approx(23)
+    assert [r['shares'] for r in sec_statements.rows('META', 'quarterly')] == [10, 12, 10, 10]  # the quarter's own, not the half year

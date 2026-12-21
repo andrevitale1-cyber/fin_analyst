@@ -507,3 +507,18 @@ def test_a_zero_consolidated_year_beside_a_filled_comparative_reads_the_individu
     rows = {r['end']: r for r in cvm_fundamentals.years(None, CNPJ, date(2025, 3, 1))[0]}
     assert rows[date(2024, 12, 31)]['revenue'] == 2500000 and rows[date(2024, 12, 31)]['netIncome'] == 400000
     assert rows[date(2023, 12, 31)]['revenue'] == 2000000  # the filled consolidated comparative stays
+
+
+def test_a_count_in_thousands_is_found_by_the_eps_in_the_individual_statement_or_the_nearest_period(archives):
+    # Vale states its share count in thousands and its EPS only in the individual statement in some filings;
+    # the third quarter has no EPS anywhere and follows the second.
+    eps = lambda ref, value: line(ref, ref[:4] + '-01-01', ref, '3.99.01.01', 'ON', value)
+    con = net('2026-03-31', 100) + net('2026-06-30', 300) + net('2026-09-30', 450) + [eps('2026-03-31', 0)]
+    individual = [eps('2026-03-31', 0.1), line('2026-03-31', '2026-01-01', '2026-03-31', '3.99.01.02', 'PN', 0.2), eps('2026-06-30', 0.3)]
+    archives['dfp'] = {}
+    archives['itr'] = {2026: archive('itr', 2026, con, *balance('2026-09-30', 9000, 1010),
+                                     [('2026-03-31', 1000, 0), ('2026-06-30', 1000, 0), ('2026-09-30', 1000, 0)],
+                                     individual={'DRE': individual})}
+    rows = cvm_fundamentals.quarters(None, CNPJ, date(2026, 12, 16))[0]
+    assert [r['shares'] for r in rows] == [1_000_000] * 3
+    assert rows[0]['eps'] == pytest.approx(0.1) and rows[-1]['eps'] == pytest.approx(0.15)

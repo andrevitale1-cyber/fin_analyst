@@ -25,7 +25,7 @@ READY_SECONDS, MISS_SECONDS, UNKNOWN_SECONDS = 12 * 3600, 1800, 120
 STORED_SECONDS, STORED_DAYS = 3600, 7
 # When the reading rules last changed, also the mark each kept row carries: rows with another mark are read again (the
 # nightly refresh runs at once after the deploy), so a fix to how a line is read reaches every company that night.
-RULES_CHANGED_AT = '2026-12-21T01:39:00+00:00'
+RULES_CHANGED_AT = '2026-12-21T10:50:00+00:00'
 
 
 def _plain(text):
@@ -166,7 +166,7 @@ def _scan(zipped, kind, year, pick, bags):
         # file only individual ones, and some companies file a consolidated statement of zeros for a year they had no
         # subsidiaries, sometimes beside a filled comparative year (TIM's 2024): the individual one is read for that
         # period then, and what the empty one wrote is taken back first.
-        consolidated, written = set(), {}
+        consolidated, written, from_individual = set(), {}, set()
         for scope in ('con', 'ind'):
             if scope == 'ind':
                 for filing, writes in written.items():
@@ -178,7 +178,10 @@ def _scan(zipped, kind, year, pick, bags):
                 if key is None:
                     continue
                 ref, end = row.get('DT_REFER', ''), row.get('DT_FIM_EXERC', '')
-                if scope == 'ind' and (key, ref, end) in consolidated:
+                # Earnings per share are the parent's in either statement, and some filers state them only in the
+                # individual one; they tell whether the share count is in thousands, so they are read from there too.
+                eps_only = scope == 'ind' and (key, ref, end) in consolidated
+                if eps_only and not (statement == 'DRE' and row.get('CD_CONTA', '').startswith('3.99.')):
                     continue
                 if filings.get(key, {}).get(ref) != int(row.get('VERSAO') or 0):
                     continue
@@ -214,7 +217,12 @@ def _scan(zipped, kind, year, pick, bags):
                 if field in SUMMED:
                     bucket[field] = bucket.get(field, 0) + value
                 elif field in ('eps', 'epsDiluted'):
-                    bucket.setdefault(field, value)  # the first class listed (ON) when both are
+                    if eps_only:
+                        if not bucket.get(field) and (id(bucket), field) not in from_individual:
+                            bucket[field] = value  # the first class listed (ON), in place of a missing or zero one
+                            from_individual.add((id(bucket), field))
+                    else:
+                        bucket.setdefault(field, value)  # the first class listed (ON) when both are
                 else:
                     bucket[field] = value
     for row in _rows(zipped, f'{prefix}_composicao_capital_{year}.csv'):
@@ -335,19 +343,36 @@ def _debts(stocks):
     return gross - inside, gross + outside
 
 
+def _units(flows, shares):
+    """Share counts by period end, as shares. Some filers state them in thousands in some filings and not in others
+    (Vale, Santander): a period's EPS tells which, and a period without one follows the nearest period that has it."""
+    thousand = lambda classes: {k: v * 1000 if v else v for k, v in classes.items()}
+    out, sure = {}, []
+    for end, classes in shares.items():
+        f, classes = flows.get(end, {}), dict(classes or {})
+        implied = f['_ytdNet'] / f['_ytdEps'] if f.get('_ytdEps') and f.get('_ytdNet') else None
+        if classes.get('total') and implied and implied > 0:
+            if 500 < implied / classes['total'] < 2000:
+                classes = thousand(classes)
+            if 0.5 < implied / classes['total'] < 2:
+                sure.append((end, classes['total']))
+        out[end] = classes
+    for end, classes in out.items():
+        if classes.get('total') and sure and all(e != end for e, _ in sure):
+            nearest = min(sure, key=lambda item: abs(date.fromisoformat(item[0]) - date.fromisoformat(end)))[1]
+            if 500 < nearest / classes['total'] < 2000:
+                out[end] = thousand(classes)
+    return out
+
+
 def _build(flows, stocks, shares):
     rows = []
+    counts = _units(flows, shares)
     for end in sorted(set(flows) | set(stocks)):
         f, s = flows.get(end, {}), stocks.get(end, {})
-        classes = dict(shares.get(end) or {})
+        classes = counts.get(end) or {}
         count = classes.get('total')
         net = f.get('netParent', f.get('netTotal'))
-        # Some filers state the share count in thousands; the year-to-date EPS tells which.
-        if count and f.get('_ytdEps') and f.get('_ytdNet'):
-            implied = f['_ytdNet'] / f['_ytdEps']
-            if implied > 0 and 500 < implied / count < 2000:
-                classes = {k: v * 1000 if v else v for k, v in classes.items()}
-                count = classes['total']
         equity = s.get('equityTotal') - (s.get('minority') or 0) if s.get('equityTotal') is not None else None
         debt, debt_with_leases = _debts(s)
         ebitda = f['ebit'] + f['da'] if f.get('ebit') is not None and f.get('da') is not None else None
