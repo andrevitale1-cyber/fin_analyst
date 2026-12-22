@@ -48,11 +48,11 @@ def test_debt_counts_short_term_borrowings_and_total_long_term_debt():
     assert debt(LongTermDebtNoncurrent=100, DebtCurrent=30, LongTermDebtCurrent=10, ShortTermBorrowings=20) == 130  # DebtCurrent holds both
 
 
-def debt(owed=None, lately=None, signs=0, interest=0, bank=False, **lines):
+def debt(owed=None, lately=None, signs=0, interest=0, bank=False, repaid=None, **lines):
     lines = {'Assets': 1000, 'Liabilities': 400, **lines}
     largest = max((v for k, v in lines.items() if sec_statements.OWED.search(k)), default=0) if owed is None else owed
     series = lambda tag: {'2025-12-31': lines[tag]} if tag in lines else {}
-    return sec_statements._debt(series, '2025-12-31', '2025-12-31', (largest or None, lately if lately is not None else largest, signs), interest, bank)[0]
+    return sec_statements._debt(series, '2025-12-31', '2025-12-31', (largest or None, lately if lately is not None else largest, signs), interest, bank, repaid)[0]
 
 
 def test_no_debt_only_with_evidence():
@@ -61,6 +61,38 @@ def test_no_debt_only_with_evidence():
     assert debt(lately=300) is None  # owed a quarter ago under a line of its own, and nothing says it was paid
     assert debt(signs=200) is None  # a fair value of debt, or money borrowed this year
     assert debt(interest=2e6) is None  # interest paid
+    assert debt(interest=2e6, repaid=20e6) == 0  # that of a debt repaid in the year, which the filing now states as zero
+    assert debt(interest=2e6, repaid=1e6) is None  # too much for it
+    assert debt(interest=2e6, repaid=0, Assets=2e9) == 0  # the fees of an unused credit line (Palantir)
+    assert debt(interest=2e6, repaid=20e6, LiabilitiesSubjectToCompromise=300) is None  # in bankruptcy, the debt is there (PG&E)
+
+
+def company(monkeypatch, flows, stocks, symbol='X'):
+    year = ('2025-01-01', '2025-12-31')
+    facts = {tag: {'units': {'USD': [entry(*year, v, '10-K')] if not isinstance(v, list) else [entry(*x) for x in v]}} for tag, v in flows.items()}
+    facts |= {tag: {'units': {'USD': [{'end': e, 'val': v, 'form': '10-Q', 'filed': e} for e, v in v.items()]}} for tag, v in stocks.items()}
+    monkeypatch.setattr(sec_statements.company_financials, '_KNOWN_CIKS', {symbol: 1})
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts, 'dei': {}})
+    return sec_statements.rows(symbol, 'annual')[-1]
+
+
+def test_a_filed_zero_counts_only_for_the_debt_due_after_a_year(monkeypatch):
+    balance = {'Assets': {'2025-12-31': 11e9}, 'Liabilities': {'2025-12-31': 6e9}}
+    flows = {'NetIncomeLoss': 5e8, 'InterestExpense': 27e6}
+    paid = {**balance, 'LongTermDebtNoncurrent': {'2025-03-31': 1e9, '2025-09-30': 0}}
+    assert company(monkeypatch, flows, paid)['debt'] == 0
+    # ServiceNow in 2022: nothing due within the year, and the notes under a tag it stopped using.
+    short = {**balance, 'LongTermDebtNoncurrent': {'2024-09-30': 1484e6}, 'LongTermDebtCurrent': {'2025-12-31': 0}}
+    assert company(monkeypatch, flows, short)['debt'] is None
+
+
+def test_cash_and_leases_come_whole_from_the_quarters_balance(monkeypatch):
+    # Cava: its short-term investments under the debt securities' own tag, its leases as two parts.
+    row = company(monkeypatch, {'NetIncomeLoss': 60}, {
+        'Assets': {'2025-12-31': 1500}, 'Liabilities': {'2025-12-31': 600}, 'CashAndCashEquivalentsAtCarryingValue': {'2025-12-31': 298},
+        'DebtSecuritiesAvailableForSaleExcludingAccruedInterestCurrent': {'2025-12-31': 130},
+        'OperatingLeaseLiabilityCurrent': {'2025-12-31': 37}, 'OperatingLeaseLiabilityNoncurrent': {'2025-12-31': 500}})
+    assert row['cash'] == 428 and row['debt'] == 0 and row['debtWithLeases'] == 537
 
 
 def test_part_of_the_debt_is_not_the_debt():
@@ -110,6 +142,30 @@ def test_twelve_months_are_never_below_the_year_to_date():
     alone = flow('capex', PaymentsToAcquirePropertyPlantAndEquipment=[(*year, 24), (*before, 35), (*now, 29)])
     assert alone != alone  # nothing else to go by: not a number, which the four quarters don't replace
     assert flow('operatingCash', NetCashProvidedByUsedInOperatingActivities=[(*year, 24), (*before, 35), (*now, 29)]) == 18
+
+
+def test_amortization_adds_to_an_other_depreciation_that_leaves_it_out():
+    year, before, now = ('2025-01-01', '2025-12-31'), ('2025-01-01', '2025-09-30'), ('2026-01-01', '2026-09-30')
+    amortization = [(*year, 2250), (*before, 1700), (*now, 1629)]
+    # AMD states the two apart in its cash flow; only the note, once a year, has the depreciation by itself.
+    assert flow('da', OtherDepreciationAndAmortization=[(*year, 800), (*before, 580), (*now, 700)],
+                Depreciation=[(*year, 570)], AmortizationOfIntangibleAssets=amortization) == 3050 + 2329 - 2280
+    # Cummins' line has the amortization in it.
+    assert flow('da', OtherDepreciationAndAmortization=[(*year, 2830), (*before, 2300), (*now, 2400)],
+                Depreciation=[(*year, 570)], AmortizationOfIntangibleAssets=amortization) == 2930
+
+
+def test_a_small_restatement_of_the_depreciation_still_gives_ebitda(monkeypatch):
+    # eBay: the months a year before came again without what it sold, a fifth of the D&A and 3% of the EBITDA.
+    year, before, now = ('2025-01-01', '2025-12-31'), ('2025-01-01', '2025-09-30'), ('2026-01-01', '2026-09-30')
+    line = lambda y, b, n: {'units': {'USD': [entry(*year, y, '10-K', '2026-02-01'), entry(*before, b, filed='2025-11-01'), entry(*now, n, filed='2026-11-01')]}}
+    facts = {'NetIncomeLoss': line(2000, 1500, 1500), 'OperatingIncomeLoss': line(2400, 1800, 1900), 'DepreciationDepletionAndAmortization': line(420, 330, 330)}
+    facts['DepreciationDepletionAndAmortization']['units']['USD'].append(entry(*before, 250, filed='2026-11-01'))
+    facts['NetIncomeLoss']['units']['USD'].append(entry('2026-07-01', '2026-09-30', 500, filed='2026-11-01'))
+    monkeypatch.setattr(sec_statements.company_financials, '_KNOWN_CIKS', {'X': 1})
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts, 'dei': {}})
+    last = sec_statements.rows('X', 'quarterly')[-1]['ttm']
+    assert last['da'] is None and last['ebitda'] == 2500 + 420
 
 
 def test_an_average_count_is_on_the_basis_of_the_day_it_was_filed(monkeypatch):

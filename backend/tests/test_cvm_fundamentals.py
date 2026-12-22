@@ -186,6 +186,12 @@ def test_results_table_with_the_last_twelve_months(monkeypatch):
     first, last = table['rows']
     assert first['netMargin'] == 10 and first['roe'] == 10 and first['payout'] == 50 and first['dy'] == pytest.approx(50 / 200 * 100)
     assert last['ttm'] and last['revenue'] == 1050 and last['netIncome'] == 115 and last['equity'] == 1100
+    assert table['financial'] is False
+    for r in (*annual, *quarters):
+        r['ebitda'] = None
+    assert asset_market.statement_table('ABCD3', 'annual', 10)['financial'] is True  # a bank: no EBITDA, no current assets
+    quarters[-1]['currentAssets'] = 500.0
+    assert asset_market.statement_table('ABCD3', 'annual', 10)['financial'] is False  # a company that only lacks the EBITDA
     monkeypatch.setattr(cvm_fundamentals, 'rows_for', lambda symbol, kind='quarterly': None)
     assert asset_market.statement_table('ABCD3', 'annual', 10)['pending'] is True
 

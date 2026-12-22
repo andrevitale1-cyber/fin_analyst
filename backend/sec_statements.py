@@ -20,6 +20,7 @@ _cache = {}
 DAY = 86400
 QUARTERS = 28
 
+OTHER_DA = 'OtherDepreciationAndAmortization'
 FLOW_TAGS = {
     'grossProfit': ('GrossProfit',),
     'revenue': ('RevenueFromContractWithCustomerExcludingAssessedTax', 'Revenues', 'SalesRevenueNet', 'RevenueFromContractWithCustomerIncludingAssessedTax',
@@ -29,7 +30,7 @@ FLOW_TAGS = {
     # Microsoft and others report D&A only as "depreciation, amortization and other" in the cash flow statement.
     'da': ('DepreciationDepletionAndAmortization', 'DepreciationAndAmortization', 'DepreciationAmortizationAndOther',
            'DepreciationAmortizationAndAccretionNet', 'DepreciationDepletionAndAmortizationPropertyPlantAndEquipment',
-           'OtherDepreciationAndAmortization'),
+           OTHER_DA),
     'financialResult': ('NonoperatingIncomeExpense',),
     'taxes': ('IncomeTaxExpenseBenefit',),
     'discontinued': ('IncomeLossFromDiscontinuedOperationsNetOfTax',),
@@ -78,12 +79,12 @@ STOCK_TAGS = {
     'cash': ('CashAndCashEquivalentsAtCarryingValue', 'Cash'),
     'cashWithRestricted': ('CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents',
                            'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations'),
-    'investments': ('ShortTermInvestments', 'MarketableSecuritiesCurrent', 'AvailableForSaleSecuritiesDebtSecuritiesCurrent'),
+    'investments': ('ShortTermInvestments', 'MarketableSecuritiesCurrent', 'AvailableForSaleSecuritiesDebtSecuritiesCurrent',
+                    'DebtSecuritiesCurrent', 'DebtSecuritiesAvailableForSaleExcludingAccruedInterestCurrent'),
     'debtCurrent': ('LongTermDebtCurrent',),
     'borrowings': ('ShortTermBorrowings', 'CommercialPaper', 'OtherShortTermBorrowings'),
     'debtNoncurrent': ('LongTermDebtNoncurrent',),
     'debtTotal': ('LongTermDebt',),
-    'operatingLeases': ('OperatingLeaseLiability',),
     'inventories': ('InventoryNet',),
     'ppe': ('PropertyPlantAndEquipmentNet', 'PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization',
             'PublicUtilitiesPropertyPlantAndEquipmentNet', 'RealEstateInvestmentPropertyNet'),
@@ -97,6 +98,10 @@ LONG_DEBT = (('ConvertibleDebtNoncurrent', 'ConvertibleLongTermNotesPayable', 'C
              ('LongTermLineOfCredit',), ('SecuredLongTermDebt', 'LongTermLoansPayable', 'LongTermLoansFromBank'), ('OtherLongTermDebtNoncurrent',))
 SHORT_DEBT = (('ConvertibleDebtCurrent', 'ConvertibleNotesPayableCurrent'), ('NotesPayableCurrent', 'SeniorNotesCurrent', 'NotesAndLoansPayableCurrent'),
               ('SecuredDebtCurrent', 'LoansPayableCurrent'), ('UnsecuredDebtCurrent',), ('LinesOfCreditCurrent',), ('OtherLongTermDebtCurrent',))
+# The lines that hold the debt due after a year, alone or in a total: a zero in one of these says there is none.
+LONG_LINES = (*STOCK_TAGS['debtNoncurrent'], *STOCK_TAGS['debtTotal'], 'LongTermDebtAndCapitalLeaseObligations',
+              'LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities', 'DebtLongtermAndShorttermCombinedAmount',
+              'DebtAndCapitalLeaseObligations', *(tag for group in LONG_DEBT for tag in group))
 # Any line that says money is owed, whatever its reach. What a company lends, its issuance costs and unused credit don't.
 OWED = re.compile(r'Debt|Borrowing|Notes(AndLoans)?Payable|LoansPayable|LineOfCredit|CommercialPaper|SeniorNotes|FederalHomeLoan|JuniorSubordinated|NotesAndLoans$|LoansFromBank')
 NOT_OWED = re.compile(r'Netting|Collateral|Pledged|Unused|BankStock|AssetsCarrying|Securit|Capitalization|FairValue|FaceAmount|Receivable|Unamortized|Cost|Capacity|OtherThan|Conver(sion|ted)|Fee|Extinguish|DebtorIn|Accretion|Discount|Premium|Derivative|Gain|Loss')
@@ -230,13 +235,14 @@ def _facts(cik):
     return facts
 
 
-def _twelve(flow, original, end):
+def _twelve(flow, original, end, beside=0):
     """The twelve months ending at end, with the signs as filed: that full year, or the last full year plus this year to
     date less the same months a year before. None when the filings don't give it. No single quarter is needed, so a line
     stated only year to date, or not at all in some quarter, still adds up.
 
     The full year and the months taken off it are both as first filed (original). When the company has since restated
-    those months, for a business it sold, and that moves the sum by more than 5%, neither basis is right: not a number."""
+    those months, for a business it sold, and that moves the sum by more than 5%, neither basis is right: not a number.
+    beside: what the line is added to, for a sum the 5% are of (D&A on top of the operating income)."""
     start = min((s for s, e in flow if e == end), default=None)
     if start is None:
         return None
@@ -248,7 +254,7 @@ def _twelve(flow, original, end):
     if not before:
         return None
     total = original[year] + flow[start, end] - original[before]
-    return total if abs(flow.get(before, original[before]) - original[before]) <= 0.05 * max(abs(total), abs(original[year])) else math.nan
+    return total if abs(flow.get(before, original[before]) - original[before]) <= 0.05 * (max(abs(total), abs(original[year])) + beside) else math.nan
 
 
 OUTFLOWS = ('capex', 'improvements', 'wells', 'otherCapex', 'dividends', 'buyback', 'interestExpense')
@@ -263,7 +269,16 @@ def _both_parts(depreciation, amortization):
     return {k: v + amortization.get(k, 0) for k, v in depreciation.items() if k in amortization or alone}
 
 
-def _flow(facts, field, years):
+def _with_amortization(other, depreciation, amortization):
+    """The "other" depreciation and amortization plus that of intangibles, for a company that states the two apart in its
+    cash flow (AMD): its last full year says so, by being nearer to the depreciation alone than to both together."""
+    year = max((k for k in other.keys() & depreciation.keys() & amortization.keys() if _days(*k) >= 340), key=lambda k: k[1], default=None)
+    if year is None or other[year] - depreciation[year] >= 0.5 * amortization[year]:
+        return {}
+    return {k: v + amortization[k] for k, v in other.items() if k in amortization}
+
+
+def _flow(facts, field, years, beside=None):
     """({end: quarter}, {end: full year}, {end: twelve months}, {end: scope}) of one line.
 
     Each tag is worked out on its own, because two tags may state the line with different reach, and a quarter taken as
@@ -271,13 +286,14 @@ def _flow(facts, field, years):
     when both agree on the last period they share. The first tag in the list that gives a figure wins (the largest, for
     the lines in WIDEST); the tags put together, whatever they say, fill what is left, for a company that changed tags.
     The scope names the group of agreeing tags behind the figure: two dates with different ones don't compare (American
-    Express states its whole revenue only since 2024, and the fees alone before)."""
+    Express states its whole revenue only since 2024, and the fees alone before). beside: see _twelve, by date."""
     widest, ends = field in WIDEST, sorted({e for _, e in years})
     versions = []
     for original in (False, True):
         each = [_series(facts, (t,), False, original=original) for t in FLOW_TAGS[field]]
         if field == 'da':
-            each.append(_both_parts(*(_series(facts, tags, False, original=original) for tags in (FLOW_TAGS[k] for k in PARTS))))
+            parts = [_series(facts, FLOW_TAGS[k], False, original=original) for k in PARTS]
+            each += [_both_parts(*parts), _with_amortization(each[FLOW_TAGS['da'].index(OTHER_DA)], *parts)]
         if field == 'revenue':  # sales with the taxes on them stand in only where the filing doesn't state them without
             net, taxed = (each[FLOW_TAGS[field].index(f'RevenueFromContractWithCustomer{x}cludingAssessedTax')] for x in ('Ex', 'In'))
             for k in net.keys() & taxed.keys():
@@ -301,7 +317,7 @@ def _flow(facts, field, years):
 
     found, spent, refused = [], {}, {}
     for flow, first in zip(*versions):
-        sums = _yearly_sums(flow, first)
+        sums = _yearly_sums(flow, first, beside)
         if field in ONLY_GROW:  # twelve months below the year to date, in this tag or one before it, miss part of the line
             for (s, e), v in flow.items():
                 if _days(s, e) < 340:
@@ -337,12 +353,13 @@ def _flow(facts, field, years):
     return quarters, full, {**refused, **twelve}, {**by_quarter, **scope, **by_twelve}
 
 
-def _debt(series, end, year_end, owed, interest, bank=False):
+def _debt(series, end, year_end, owed, interest, bank=False, repaid=None):
     """(debt without leases, finance leases) at a balance date; the debt is None when the filings don't give all of it.
 
     series(tag): the balances of a tag by date; year_end: the last fiscal year end, up to end; owed: the largest line that
     says money is owed (OWED) at the date and since the year end, and the largest of the other SIGNS; interest: twelve
-    months of it; bank: whether it takes deposits."""
+    months of it; bank: whether it takes deposits; repaid: when the last of the LONG_LINES filed says zero, the most
+    that was owed in the year up to the date, else None."""
     at = lambda *tags: next((v for tag in tags if (v := series(tag).get(end)) is not None), None)
     lately_at = lambda tag: next((v for d, v in sorted(series(tag).items(), reverse=True) if year_end <= d <= end), None)
 
@@ -397,8 +414,21 @@ def _debt(series, end, year_end, owed, interest, bank=False):
     # year end (unless one now says zero), and there is next to no interest, paid or booked. A missing line alone proves
     # nothing: many companies name their debt their own way.
     liabilities = at('Liabilities') or size - (at(*STOCK_TAGS['equity'], *STOCK_TAGS['equityWithMinority']) or 0)
-    free = size and not now and (owed[0] == 0 or not lately and owed[2] <= 0.01 * size) and interest <= max(1e6, 0.003 * liabilities, 0.15 * (lately or 0))
+    # After a zero in the filing, the interest may also be that of a debt repaid in the year, or the fees of an unused
+    # credit line: at 5% a year, that of a debt of 3% of the assets, the part "fits" lets go (Palantir).
+    paid = max(1e6, 0.003 * liabilities, 0.15 * (lately or 0), *((0.15 * repaid, 0.05 * 0.03 * size) if repaid is not None else ()))
+    free = size and not now and not at('LiabilitiesSubjectToCompromise') and (owed[0] == 0 or not lately and owed[2] <= 0.01 * size) and interest <= paid
     return (0.0 if free else None), leases
+
+
+def _operating_leases(series, year_end, end):
+    """What is owed on operating leases: many state the total only once a year, in a note, and its two parts every quarter.
+    A part missing at the date is the last one stated since the year end."""
+    total, short, long = (series(f'OperatingLeaseLiability{part}') for part in ('', 'Current', 'Noncurrent'))
+    if end in total:
+        return total[end]
+    lately = lambda flow: next((v for d, v in sorted(flow.items(), reverse=True) if year_end <= d <= end), None)
+    return long[end] + (lately(short) or 0) if end in long else lately(total)
 
 
 def rows(symbol, period):
@@ -443,6 +473,12 @@ def rows(symbol, period):
         last = date.fromisoformat(years[-1][1])
         under_way = [((last + timedelta(days=1)).isoformat(), (last + timedelta(days=371)).isoformat())]
     read = {k: _flow(facts, k, years + under_way) for k in FLOW_TAGS if k not in PARTS}
+    # A small restatement of the D&A may be a large part of it and still nothing beside the EBITDA (eBay): then only the
+    # EBITDA has a number.
+    whole_da = {}
+    if any(math.isnan(v) for v in read['da'][2].values()):
+        earned = {e: v for e, v in read['ebit'][2].items() if v > 0}
+        whole_da = _flow(facts, 'da', years + under_way, earned)[2]
     eps = {k: _series(facts, tags, False, 'USD/shares') for k, tags in EPS_TAGS.items()}
     kept = {}
 
@@ -460,6 +496,10 @@ def rows(symbol, period):
         elif SIGNS.search(tag) and not re.search(r'Securit|Receivable|Investment|Premium|Discount|Gain|Loss|Adjustment', tag):
             for end, value in (*series(tag).items(), *((e, v) for (_, e), v in _series(facts, (tag,), False).items())):
                 signs[end] = max(signs.get(end, 0), value)
+    long_owed = {}
+    for tag in LONG_LINES:
+        for end, value in series(tag).items():
+            long_owed[end] = max(long_owed.get(end, 0), value)
     for tag in INTEREST:
         for end, value in _yearly_sums(_series(facts, (tag,), False)).items():
             interest[end] = max(interest.get(end, 0), abs(value))
@@ -492,6 +532,8 @@ def rows(symbol, period):
         if period != 'annual':
             # A line left out here is one the filings don't add up for: the four quarters may. None is one nothing can.
             row['ttm'] = {k: None if math.isnan(v) else v for k, v in _lines({k: twelve.get(end) for k, (_, _, twelve, _) in read.items()}).items() if v is not None}
+            if 'da' in row['ttm'] and row['ttm']['da'] is None and (ebit := row['ttm'].get('ebit')) and not math.isnan(whole_da.get(end, math.nan)):
+                row['ttm']['ebitda'] = ebit + whole_da[end]
             fiscal = next(((name, max(1, min(4, round(_days(fs, end) / 91.3)))) for fs, fe, name in named if fs < end <= fe), None)
             if fiscal:
                 row['fiscalYear'], row['fiscalQuarter'] = fiscal
@@ -508,8 +550,10 @@ def rows(symbol, period):
         investments = at(*STOCK_TAGS['investments'])
         if investments is not None and row['cash'] is not None:
             row['cash'] += investments
-        row['debt'], finance = _debt(series, end, year_end, (owed.get(end), most(owed), most(signs)), most(interest), end in deposits)
-        leases = [x for x in (at(*STOCK_TAGS['operatingLeases']), finance) if x is not None]
+        word = max((d for d in long_owed if d <= end), default=None)
+        repaid = max((v for d, v in owed.items() if d == word or 0 <= _days(d, end) <= 380), default=0) if word and not long_owed[word] else None
+        row['debt'], finance = _debt(series, end, year_end, (owed.get(end), most(owed), most(signs)), most(interest), end in deposits, repaid)
+        leases = [x for x in (_operating_leases(series, year_end, end), finance) if x is not None]
         row['debtWithLeases'] = (row['debt'] or 0) + sum(leases) if row['debt'] is not None or leases else None
         # The count closest after the period end (a filing's cover states it a few weeks later), else the period's
         # average, else the last count before it if it isn't older than a year end.
@@ -526,8 +570,8 @@ def rows(symbol, period):
     return out
 
 
-def _yearly_sums(flow, original=None):
-    return {e: v for e in {e for _, e in flow} if (v := _twelve(flow, original or flow, e)) is not None}
+def _yearly_sums(flow, original=None, beside=None):
+    return {e: v for e in {e for _, e in flow} if (v := _twelve(flow, original or flow, e, (beside or {}).get(e, 0))) is not None}
 
 
 def _lines(v):

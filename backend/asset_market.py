@@ -664,4 +664,6 @@ def statement_table(symbol, period, shares, ratio=None):
             line = _table_row(recent[-1], flows, cap_at(recent[-1]))
             line['ttm'] = True
             out.append(line)
-    return {'rows': out, 'pending': False, 'currency': currency, 'partial': bool(partial)}
+    # Banks and insurers split their balance sheet by no term and have no EBITDA; a company that only lacks the EBITDA isn't one.
+    financial = not any(r.get('currentAssets') is not None or r.get('ebitda') is not None for r in (*found, *(recent or [])))
+    return {'rows': out, 'pending': False, 'currency': currency, 'partial': bool(partial), 'financial': financial}
