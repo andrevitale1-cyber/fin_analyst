@@ -25,7 +25,7 @@ export default function MetaAnalysisSection({ locale }: { locale: string }) {
           <div className={styles.finalScore}><span>AI SCORE</span><strong>{amznScores.overall}<small>/5</small></strong><small>{english ? "Based on 4 fundamentals" : "Com base em 4 fundamentos"}</small></div>
         </header>
         <div className={styles.metrics}>{metrics.map(({label, score, icon: Icon, color}) => <div className={styles.metric} key={label}><div className={styles.icon}><Icon size={19} style={{color}} /></div><div><span>{label}</span><strong style={{color: score <= 3 ? "#ba7800" : "#00875d"}}>{score}<small>/5</small></strong></div></div>)}</div>
-        <h4 className={styles.thesisHeading}><FileText size={22} />{english ? "Investment Thesis" : "Tese de investimento"}</h4>
+        <h4 className={styles.thesisHeading}><FileText size={22} />{english ? "Results summary" : "Resumo do resultado"}</h4>
         <ExampleAnalysis className={styles.text} text={english ? amznQuarter.en : amznQuarter.pt}
           label={english ? "Read the full Amazon analysis" : "Leia a análise completa da Amazon"}
           hint={english ? "Swipe to read the full analysis" : "Arraste para ler a análise completa"} />

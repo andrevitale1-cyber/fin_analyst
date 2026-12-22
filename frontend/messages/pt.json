@@ -134,7 +134,7 @@
       "aiScore": "Score IA",
       "basedOn": "Baseado em {count} fundamentos",
       "transcriptAnalysis": "Transcrição e Análise",
-      "investmentThesis": "Tese de Investimento"
+      "resultSummary": "Resumo do resultado"
     }
   },
   "DeleteDialog": {
