@@ -11,7 +11,7 @@ type Unit = "money" | "pct" | "count" | "volume";
 type Limited = { shown: number; total: number } | null | undefined;
 type ResultId = "revenue" | "ebitda" | "netIncome" | "freeCash" | "ebitdaMargin" | "netMargin" | "roe" | "equity";
 type Row = { end: string; ttm?: boolean; fiscalYear?: number; fiscalQuarter?: number } & Partial<Record<ResultId, number | null>>;
-type Statements = { key: string; rows: Row[]; currency: string; pending: boolean; failed?: boolean; limited?: Limited };
+type Statements = { key: string; rows: Row[]; currency: string; pending: boolean; financial?: boolean; failed?: boolean; limited?: Limited };
 export type Kpi = { id: string; pt: string; en: string; unit: Unit; currency: string | null; unitLabel: string | null; goodUp: boolean | null; rounded: boolean | null; notePt: string | null; noteEn: string | null; points: { year: number; quarter: number; value: number }[] };
 type Kpis = { symbol: string; kpis: Kpi[]; limited?: Limited; releaseUrl?: string | null };
 
@@ -143,7 +143,7 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
     const ask = () => authorized(`/api/assets/${encodeURIComponent(symbol)}/statements?period=${period}`).then(r => r.ok ? r.json() : Promise.reject(new Error("statements")))
       .then(body => { if (!live) return;
         const again = !!body.pending && ++tries <= 100;
-        setStatements({ key, rows: Array.isArray(body.rows) ? body.rows : [], currency: body.currency || "BRL", pending: again, limited: body.limited });
+        setStatements({ key, rows: Array.isArray(body.rows) ? body.rows : [], currency: body.currency || "BRL", pending: again, financial: body.financial, limited: body.limited });
         if (again) timer = window.setTimeout(ask, 6000); })
       .catch(() => { if (live) setStatements({ key, rows: [], currency: "BRL", pending: false, failed: true }); });
     ask();
@@ -156,8 +156,8 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
   // Compared with every row the server sent, so the first columns have their changes too.
   const since = (back: "yoy" | "qoq", id: ResultId, unit: Unit) => rows.map(r => change(r[id], earlier(data?.rows ?? [], r, back)?.[id], unit === "pct"));
   const weeks = period === "quarterly" ? unevenQuarters(rows) : null;
-  // A bank's cash flow is its clients' money coming and going, not a result, so it stays out where there is no EBITDA.
-  const bank = !rows.some(r => known(r.ebitda));
+  // A bank's cash flow is its clients' money coming and going, not a result, so it stays out there.
+  const bank = data?.financial ?? !rows.some(r => known(r.ebitda));
   const ownRoe = kpis?.kpis.some(k => /\bROA?E\b/.test(k.pt));  // the company's own, computed its way, is enough
   const cards = RESULTS.filter(([id]) => rows.filter(r => known(r[id])).length > 1 && !(bank && id === "freeCash") && !(id === "roe" && ownRoe)).slice(0, 6);
   const limited = data?.limited || kpis?.limited;

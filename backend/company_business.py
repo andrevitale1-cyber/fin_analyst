@@ -13,7 +13,7 @@ import time
 import requests
 
 logger = logging.getLogger('uvicorn.error')
-B3 = re.compile(r'[A-Z]{4}\d{1,2}')
+B3 = re.compile(r'(?:[A-Z]{4}|B3SA)\d{1,2}')
 KEEP_DAYS = 90
 # Writing a summary calls the AI (with a web search for B3 companies), so it is bounded for the whole server:
 # a few at a time and a daily total, and only for companies a registry has identified.

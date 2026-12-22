@@ -469,7 +469,7 @@ async def analyze_report_auto(
     prompt = builder.build_prompt(ticker, "[ARQUIVO PDF ANEXADO]", locale=locale, periodo=f"{trimestre}/{ano}")
     prompt += await market_reaction_context(ticker, document.text, document.pdf_bytes)
     brapi_data = None
-    if (os.getenv("BRAPI_API_KEY", "").strip() or ticker in FREE_TICKERS) and re.fullmatch(r"[A-Z]{4}\d{1,2}", ticker):
+    if (os.getenv("BRAPI_API_KEY", "").strip() or ticker in FREE_TICKERS) and re.fullmatch(r"(?:[A-Z]{4}|B3SA)\d{1,2}", ticker):
         try:
             release_text = document.text or await asyncio.to_thread(OpenAIClient.extract_text, document.pdf_bytes)
             quarter_match = re.fullmatch(r"(?:([1-4])[TQ]?|[TQ]([1-4]))", str(trimestre).upper())

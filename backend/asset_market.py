@@ -1,6 +1,7 @@
 """Price history with comparisons, and quarterly multiples computed from the statements, for the asset page."""
 from bisect import bisect_right
 from datetime import date, datetime, timedelta, timezone
+from fractions import Fraction
 import os
 import re
 import threading
@@ -61,7 +62,7 @@ def _with_payouts(symbol, points):
     if len(points) < 2:
         return
     try:
-        payouts = [(e['date'], e['amount']) for e in corporate_events(symbol) if e['kind'] == 'dividend']
+        payouts = [(e['date'], e['amount']) for e in corporate_events(symbol) or () if e['kind'] == 'dividend']
     except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
         return  # the returns then show the price change alone
     days = [_stamp(p['time']).date().isoformat() for p in points]
@@ -143,14 +144,15 @@ _events = {}
 
 def corporate_events(symbol):
     """Every cash payout per share (dividends and, at B3, interest on equity) and every split or reverse split the
-    quote providers list for the ticker, oldest first, cached for six hours. The returns reinvest the payouts."""
+    quote providers list for the ticker, oldest first, cached for six hours; None when they don't answer, which is not
+    the same as having none. The returns reinvest the payouts."""
     cached = _events.get(symbol)
     if cached and cached[0] > time.monotonic():
         return cached[1]
     chart = market_data._json('https://query1.finance.yahoo.com/v8/finance/chart/' + (symbol + '.SA' if B3.fullmatch(symbol) else symbol),
                               {'range': 'max', 'interval': '3mo', 'events': 'div,split'}, {'User-Agent': 'Mozilla/5.0'})
-    found = (((chart.get('chart') or {}).get('result') or [{}])[0].get('events') or {}) if isinstance(chart, dict) else {}
-    out = []
+    answer = ((chart.get('chart') or {}).get('result') or [None])[0] if isinstance(chart, dict) else None
+    found, out = (answer or {}).get('events') or {}, []
     day = lambda event: datetime.fromtimestamp(event['date'], timezone.utc).date().isoformat()
     for event in (found.get('dividends') or {}).values():
         amount = market_data.number(event.get('amount')) if isinstance(event, dict) else None
@@ -160,10 +162,10 @@ def corporate_events(symbol):
         top, bottom = (market_data.number(event.get(k)) if isinstance(event, dict) else None for k in ('numerator', 'denominator'))
         if top and bottom and top > 0 and bottom > 0 and top != bottom and isinstance(event.get('date'), (int, float)):
             out.append({'date': day(event), 'kind': 'split' if top > bottom else 'reverseSplit', 'ratio': [top, bottom]})
-    out.sort(key=lambda e: e['date'])
+    out = sorted(out, key=lambda e: e['date']) if answer else None
     if len(_events) > 1000:
         _events.clear()
-    _events[symbol] = (time.monotonic() + (6 * 3600 if chart else 60), out)
+    _events[symbol] = (time.monotonic() + (6 * 3600 if answer else 60), out)
     return out
 
 
@@ -242,7 +244,9 @@ def years(symbol):
 
 
 def _ttm(rows, i, field):
-    """Sum of the four quarters ending at i, only when they are four consecutive quarters."""
+    """The twelve months ending at i: as filed, or the sum of the four quarters when they are consecutive."""
+    if i >= 0 and field in (rows[i].get('ttm') or {}):
+        return rows[i]['ttm'][field]  # the reader's own twelve months, or its word that there are none to give (SEC)
     if i < 3:
         return None
     window = rows[i - 3:i + 1]
@@ -278,25 +282,35 @@ def diluted_net(net, dilution):
     return net * (dilution or 1) if net > 0 else net
 
 
+def _common(net, common):
+    """What is left for the common shares after preferred dividends and other classes' part, where the company states it."""
+    return common if common is not None and net is not None and common < net else net
+
+
+def known(year):
+    """Twelve months of flows without the lines that can't be below zero over a year and are, because a filing moved them
+    elsewhere, nor what is worked out from them."""
+    below = {k for k in ('da', 'capex', 'interestExpense', 'buyback') if (year.get(k) or 0) < 0}
+    below |= {result for line, result in (('da', 'ebitda'), ('capex', 'freeCash')) if line in below}
+    return {k: None if k in below else v for k, v in year.items()}
+
+
 def metrics_at(rows, i, price, shares, paid_per_share, annual=False):
     """Every multiple at row i: flows over the last four quarters, or the row's own full year when annual."""
     r = rows[i]
     ttm = (lambda field: r.get(field)) if annual else (lambda field: _ttm(rows, i, field))
-    revenue, ebit, ebitda, net, gross = (ttm(f) for f in ('revenue', 'ebit', 'ebitda', 'netIncome', 'grossProfit'))
-    da, fco, fcl, capex, rnd, sbc, interest, buyback = (ttm(f) for f in ('da', 'operatingCash', 'freeCash', 'capex', 'rnd', 'sbc', 'interestExpense', 'buyback'))
+    revenue, ebit, ebitda, net, gross, da, fco, fcl, capex, rnd, sbc, interest, buyback = known({f: ttm(f) for f in (
+        'revenue', 'ebit', 'ebitda', 'netIncome', 'grossProfit', 'da', 'operatingCash', 'freeCash', 'capex', 'rnd', 'sbc', 'interestExpense', 'buyback')}).values()
     cap = price * shares if price and shares else None
     # Earnings per share and P/E are diluted: options, convertibles and other dilutive securities count as shares.
-    diluted = diluted_net(net, r.get('dilution'))
-    net_debt = r['debt'] - (r.get('cash') or 0) if r.get('debt') is not None else None
+    diluted = diluted_net(_common(net, ttm('netCommon')), r.get('dilution'))
+    # Without a cash line the net debt is unknown: taking it for zero would overstate the debt.
+    net_debt = r['debt'] - r['cash'] if r.get('debt') is not None and r.get('cash') is not None else None
     ev = cap + net_debt if cap is not None and net_debt is not None else None
     invested = r['equity'] + net_debt if r.get('equity') is not None and net_debt is not None else None
-    old = i - 20  # five years of quarters back, for the growth rates
-    if annual:
-        # The fiscal year five years before this one, found by its date so a missing year never shortens the span.
-        before = next((row for row in rows[:i] if 1795 <= (r['end'] - row['end']).days <= 1860), None)
-        then = lambda field: before.get(field) if before else None
-    else:
-        then = lambda field: _ttm(rows, old, field) if old >= 3 else None
+    # Five years before, for the growth rates, found by its date so a missing period never shortens the span.
+    old = next((j for j in range(i) if 1795 <= (r['end'] - rows[j]['end']).days <= 1860), None)
+    then = lambda field: None if old is None else rows[old].get(field) if annual else _ttm(rows, old, field)
     cagr = lambda now, before: ((now / before) ** (1 / 5) - 1) * 100 if now and before and now > 0 and before > 0 else None
     positive = lambda v: v if v is not None and v > 0 else None
     dy = _ratio(paid_per_share, price, 100) if paid_per_share else None
@@ -327,8 +341,9 @@ def metrics_at(rows, i, price, shares, paid_per_share, annual=False):
         'roe': _ratio(net, positive(r.get('equity')), 100), 'roa': _ratio(net, r.get('assets'), 100),
         'roic': _ratio(ebit * (1 - TAX_RATE), positive(invested), 100) if ebit is not None else None,
         # Growth over five years
-        'cagrRevenue5y': cagr(revenue, then('revenue')), 'cagrEbit5y': cagr(ebit, then('ebit')),
-        'cagrProfit5y': cagr(net, then('netIncome')), 'cagrEps5y': cagr(ttm('eps'), then('eps')),
+        'cagrRevenue5y': cagr(revenue, then('revenue')) if old is not None and r.get('scope') == rows[old].get('scope') else None,
+        'cagrEbit5y': cagr(ebit, then('ebit')),
+        'cagrProfit5y': cagr(net, then('netIncome')), 'cagrEps5y': cagr(ttm('epsNow'), then('epsNow')),
         'cagrFco5y': cagr(fco, then('operatingCash')),
         # Leverage and liquidity
         'netDebtEbitda': _ratio(net_debt, positive(ebitda)), 'netDebtEquity': _ratio(net_debt, positive(r.get('equity'))),
@@ -413,19 +428,54 @@ def in_shares(rows, shares):
     return [fix(row) for row in rows] if rows else rows
 
 
-def latest_multiples(symbol, price, shares, ratio=None):
-    """Every multiple at today's price: the last four quarters where they give it, else the last full year.
+def _split_factor(splits, since, until):
+    """How many shares of the day until one share of the day since became. splits: (day, top, bottom)."""
+    factor = 1.0
+    for day, top, bottom in splits:
+        # The provider also lists spin-offs as odd ratios (1,118 for 1,000), which adjust the price and give no shares.
+        ratio = Fraction(top / bottom).limit_denominator(100)
+        if since < day <= until and abs(ratio - top / bottom) < 1e-6 and min(ratio.numerator, ratio.denominator) <= 20:
+            factor *= top / bottom
+    return factor
 
-    Five-year growth needs twenty quarters, which the quarterly filings read here don't reach, so it comes from the
-    full years; so does anything the latest quarter leaves out."""
+
+def splits_since_counted(symbol, rows):
+    """What a split after the last filed count multiplies it by, to go with today's price. A count that already moved by
+    that ratio since the period before is on the new basis (the filing was written after the split)."""
+    last, before = rows[-1], rows[-2].get('shares') if len(rows) > 1 else None
+    factor = _split_factor(portfolio.splits(symbol), last.get('counted') or last['end'], date.today())
+    moved = last['shares'] / before if before and last.get('shares') else 1
+    return 1.0 if factor != 1 and abs(moved / factor - 1) < 0.1 else factor
+
+
+def _eps_on_one_basis(symbol, rows):
+    """The rows with 'epsNow': each period's earnings per share on the last row's share basis, for the growth over years.
+    Without the provider's word on splits there is no telling the basis, so the growth stays empty."""
+    events = corporate_events(symbol) if rows else None
+    if events is None:
+        return rows
+    splits = [(date.fromisoformat(e['date']), *e['ratio']) for e in events if e['kind'] != 'dividend']
+    day = lambda r: r.get('counted') or r['end']
+    return [{**r, 'epsNow': r['eps'] / _split_factor(splits, day(r), day(rows[-1]))} if r.get('eps') is not None else r for r in rows]
+
+
+def latest_multiples(symbol, price, shares, ratio=None):
+    """Every multiple at today's price, from the last four quarters.
+
+    The last full year stands in for all of it only while no later quarter is out (or none is ever filed). Past that, a
+    multiple the last twelve months don't give, for a loss or a missing line, stays empty: last year's would pass for
+    today's. Five-year growth needs twenty quarters, more than CVM's reading holds, so it may come from the full years."""
     rows, full = in_shares(quarters(symbol), shares), in_shares(years(symbol), shares) or []
+    rows, full = _eps_on_one_basis(symbol, rows), _eps_on_one_basis(symbol, full)
     payouts = portfolio.dividends(symbol)
     paid = _paid_before(payouts, date.today())
     recent = metrics_at(rows, len(rows) - 1, price, shares, paid) if rows else {}
     yearly = metrics_at(full, len(full) - 1, price, shares, paid, annual=True) if full else {}
     if not recent and not yearly:
         return {}
-    out = {k: recent.get(k) if recent.get(k) is not None else yearly.get(k) for k in set(recent) | set(yearly)}
+    same = not rows or full and full[-1]['end'] >= rows[-1]['end']
+    out = {k: recent.get(k) if recent.get(k) is not None else yearly.get(k) if same or k.startswith('cagr') else None
+           for k in set(recent) | set(yearly)}
     out['dividendYield5y'] = dividend_yield_5y(full, shares, *_long_series(symbol), ratio) if full else None
     return out
 
@@ -494,6 +544,7 @@ def multiples_history(symbol, metric, shares, ratio=None):
         return None
     if not rows:
         return []
+    rows = _eps_on_one_basis(symbol, rows) if metric == 'cagrEps5y' else rows
     first = max(0, len(rows) - HISTORY_YEARS)  # earlier years stay in, for the five-year growth of the first ones shown
     series, traded_basis = _long_series(symbol)
     scale = _scale(rows, shares, ratio)
@@ -543,6 +594,7 @@ QUARTER_ROWS = 28  # every quarter read; Premium picks how many to see, the page
 
 def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=None, quarterly=False):
     """One line of the results table: the period's own figures and the ratios built from them."""
+    flows = flows if quarterly else known(flows)  # one quarter may take back part of the year
     out = {'end': row['end'].isoformat(), **{k: flows.get(k) for k in TABLE_FLOWS}, **{k: row.get(k) for k in TABLE_STOCKS}}
     if quarterly:
         # The company's own fiscal quarter; B3 companies report on the calendar, so theirs follows the end date.
@@ -552,11 +604,12 @@ def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=Non
     if out['da'] is not None:
         out['da'] = -abs(out['da'])  # a cost, shown as it reduces EBITDA down to EBIT
     if out['capex'] is not None:
-        out['capex'] = -abs(out['capex'])  # an outflow, shown as it takes the operating cash flow down to the free one
+        out['capex'] = -out['capex']  # an outflow, shown as it takes the operating cash flow down to the free one
     # A quarter's ratios on a year's basis need four quarters; one quarter alone would overstate debt against EBITDA.
     year_ebitda = ttm_ebitda if quarterly else flows.get('ebitda')
     debt, cash = row.get('debt'), row.get('cash')
-    out['netDebtEbitda'] = _ratio(debt - (cash or 0), year_ebitda if year_ebitda and year_ebitda > 0 else None) if debt is not None else None
+    out['netDebt'] = debt - cash if debt is not None and cash is not None else None
+    out['netDebtEbitda'] = _ratio(out['netDebt'], year_ebitda if year_ebitda and year_ebitda > 0 else None)
     revenue, net = flows.get('revenue'), flows.get('netIncome')
     year_net = ttm_net if quarterly else net
     year_dividends = ttm_dividends if quarterly else flows.get('dividends')
@@ -564,9 +617,8 @@ def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=Non
     out['netMargin'] = _ratio(net, revenue if revenue and revenue > 0 else None, 100)
     out['roe'] = _ratio(year_net, row.get('equity') if row.get('equity') and row['equity'] > 0 else None, 100)
     out['payout'] = _ratio(flows.get('dividends'), net if net and net > 0 else None, 100)
-    out['netDebt'] = debt - (cash or 0) if debt is not None else None
     # The period's own, diluted.
-    out['eps'] = _ratio(diluted_net(net, row.get('dilution')), row.get('shares') if row.get('shares') and row['shares'] > 0 else None)
+    out['eps'] = _ratio(diluted_net(_common(net, flows.get('netCommon')), row.get('dilution')), row.get('shares') if row.get('shares') and row['shares'] > 0 else None)
     out['dy'] = _ratio(year_dividends, cap, 100) if cap else None
     return out
 
@@ -599,7 +651,7 @@ def statement_table(symbol, period, shares, ratio=None):
     for i, row in enumerate(found):
         if i < shown:
             continue
-        flows = {k: row.get(k) for k in TABLE_FLOWS}
+        flows = {k: row.get(k) for k in (*TABLE_FLOWS, 'netCommon')}
         if annual:
             out.append(_table_row(row, flows, cap_at(row)))
         else:
@@ -607,9 +659,11 @@ def statement_table(symbol, period, shares, ratio=None):
     # The last twelve months, when the quarters run past the last full year.
     if annual and recent and len(recent) >= 4 and (not found or recent[-1]['end'] > found[-1]['end']):
         i = len(recent) - 1
-        flows = {k: ttm(recent, i, k) for k in TABLE_FLOWS}
+        flows = {k: ttm(recent, i, k) for k in (*TABLE_FLOWS, 'netCommon')}
         if flows['revenue'] is not None or flows['netIncome'] is not None:
             line = _table_row(recent[-1], flows, cap_at(recent[-1]))
             line['ttm'] = True
             out.append(line)
-    return {'rows': out, 'pending': False, 'currency': currency, 'partial': bool(partial)}
+    # Banks and insurers split their balance sheet by no term and have no EBITDA; a company that only lacks the EBITDA isn't one.
+    financial = not any(r.get('currentAssets') is not None or r.get('ebitda') is not None for r in (*found, *(recent or [])))
+    return {'rows': out, 'pending': False, 'currency': currency, 'partial': bool(partial), 'financial': financial}

@@ -63,6 +63,7 @@ def quarter(end, revenue, net, equity=1000, debt=300, cash=100, eps=None, shares
 def feed_rows(monkeypatch, quarterly, annual):
     import cvm_fundamentals
     monkeypatch.setattr(asset_market, '_fundamentals', {})
+    monkeypatch.setattr(asset_market, 'corporate_events', lambda symbol: [])
     monkeypatch.setattr(cvm_fundamentals, 'rows_for', lambda symbol, kind='quarterly': annual if kind == 'annual' else quarterly)
 
 
@@ -86,8 +87,39 @@ def test_full_years_fill_growth_and_what_the_quarters_leave_out(monkeypatch):
     monkeypatch.setattr(asset_market.portfolio, 'dividends', lambda symbol: [])
     monkeypatch.setattr(asset_market.market_data, 'market_snapshot', lambda s, p, quote_only=False: snapshot([]))
     now = asset_market.latest_multiples('PETR4', None, None)
-    assert now['roe'] == 4.0  # TTM profit over the last full year's equity
-    assert round(now['cagrRevenue5y'], 6) == 10.0 and now['netDebtEbitda'] == 200 / annual[-1]['ebitda']
+    # Three quarters on, last year's equity and debt would pass for today's; five-year growth may still come from the years.
+    assert now['roe'] is None and now['netDebtEbitda'] is None and round(now['cagrRevenue5y'], 6) == 10.0
+    feed_rows(monkeypatch, quarterly[:1], annual)  # no later quarter is out: the full year stands in
+    now = asset_market.latest_multiples('PETR4', None, None)
+    assert now['roe'] == 4.0 and now['netDebtEbitda'] == 200 / annual[-1]['ebitda']
+
+
+def test_a_split_counts_once_and_a_spin_off_is_not_one():
+    since, until = date(2025, 12, 31), date(2026, 12, 1)
+    assert asset_market._split_factor([(date(2026, 6, 1), 4, 1), (date(2025, 6, 1), 2, 1)], since, until) == 4
+    assert asset_market._split_factor([(date(2026, 6, 1), 1, 10)], since, until) == 0.1
+    assert asset_market._split_factor([(date(2026, 6, 1), 1118, 1000)], since, until) == 1
+
+
+def test_eps_growth_needs_the_providers_word_on_splits(monkeypatch):
+    # Amazon: 42.36 a share in 2020, before the 20 for 1 split of 2022, against 7.24 in 2025.
+    rows = [{'end': date(2020, 12, 31), 'eps': 42.36}, {'end': date(2025, 12, 31), 'eps': 7.24}]
+    growth = lambda: asset_market.metrics_at(asset_market._eps_on_one_basis('AMZN', rows), 1, None, None, None, annual=True)['cagrEps5y']
+    monkeypatch.setattr(asset_market, '_events', {})
+    monkeypatch.setattr(asset_market.market_data, '_json', lambda *a, **k: {})  # no answer
+    assert growth() is None
+    monkeypatch.setattr(asset_market, '_events', {})
+    split = {'date': 1654473600, 'numerator': 20, 'denominator': 1}
+    monkeypatch.setattr(asset_market.market_data, '_json', lambda *a, **k: {'chart': {'result': [{'events': {'splits': {'1': split}}}]}})
+    assert round(growth(), 1) == 27.9
+    monkeypatch.setattr(asset_market, '_events', {})
+    monkeypatch.setattr(asset_market.market_data, '_json', lambda *a, **k: {'chart': {'result': [{'meta': {}}]}})  # none
+    assert round(growth(), 1) == -29.8
+
+
+def test_the_table_takes_preferred_dividends_off_the_earnings_per_share():
+    row, flows = {'end': date(2025, 12, 31), 'shares': 10.0}, {'netIncome': 100.0, 'netCommon': 90.0}
+    assert asset_market._table_row(row, flows, None)['eps'] == 9.0
 
 
 def test_history_is_yearly_for_ten_years_at_each_year_end_price(monkeypatch):

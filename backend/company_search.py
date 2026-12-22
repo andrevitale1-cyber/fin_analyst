@@ -47,7 +47,7 @@ def _load(kind):
                 if payload.get("page", {}).get("totalPages") != 1:
                     raise ValueError("Incomplete B3 portfolio")
                 fresh.extend({"name": str(x["asset"]), "ticker": str(x["cod"]), "market": "B3"}
-                             for x in payload["results"] if x.get("asset") and re.fullmatch(r"[A-Z]{4}\d{1,2}", str(x.get("cod", ""))))
+                             for x in payload["results"] if x.get("asset") and re.fullmatch(r"(?:[A-Z]{4}|B3SA)\d{1,2}", str(x.get("cod", ""))))
         if fresh:
             _cache[kind] = (time.monotonic() + 86400, fresh)
             return fresh
