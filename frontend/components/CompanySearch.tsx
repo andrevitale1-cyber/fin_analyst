@@ -74,7 +74,7 @@ export default function CompanySearch({ id, onChoose, onClose, ref }: { id: stri
     {onClose && <button type="button" onClick={onClose} aria-label={en ? "Close search" : "Fechar busca"} className={styles.close}><X size={20} aria-hidden="true" /></button>}
     {listing && (shown.length > 0 || term.length >= 2) && <div className={styles.list}>
       {shown.length === 0 && <p role="status" className={styles.empty}>{waiting ? <><Loader2 size={14} className="animate-spin" aria-hidden="true" />{en ? "Searching…" : "Buscando…"}</> : (en ? "No company found. B3 tickers need their number, like PETR4." : "Nenhuma empresa encontrada. Tickers da B3 levam o número, como PETR4.")}</p>}
-      <ul id={`${id}-list`} role="listbox">{shown.map((c, i) => <li key={`${c.market}-${c.ticker}`} id={`${id}-${i}`} role="option" aria-selected={index === i} onMouseDown={e => e.preventDefault()} onMouseEnter={() => setIndex(i)} onClick={() => choose(c.ticker)} className={`${styles.option} ${index === i ? styles.active : ""}`}>
+      <ul id={`${id}-list`} role="listbox">{shown.map((c, i) => <li key={`${c.market}-${c.ticker}`} id={`${id}-${i}`} role="option" aria-selected={index === i} onMouseDown={e => e.preventDefault()} onMouseMove={() => setIndex(i)} onClick={() => choose(c.ticker)} className={`${styles.option} ${index === i ? styles.active : ""}`}>
         <CompanyLogo small symbol={c.ticker} company={c.name} /><span className={styles.ticker}>{c.ticker}</span><span className={styles.name}>{c.name}</span><span className={styles.market}>{c.market}</span>
       </li>)}</ul>
     </div>}
