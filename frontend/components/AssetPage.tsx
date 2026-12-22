@@ -263,7 +263,7 @@ function formatMetric(id: Metric, v: number | null | undefined, en: boolean, cur
 
 function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbol: string; id: Metric; name: string; authorized: Authorized; en: boolean; currency: string }) {
   const [points, setPoints] = useState<{ time: string; value: number; current?: boolean }[] | null>(null), [failed, setFailed] = useState(false);
-  const [kind, setKind] = useState<"line" | "bar">("line");
+  const [kind, setKind] = useState<"line" | "bar">("bar");
   const auth = useRef(authorized);
   useEffect(() => { auth.current = authorized; }, [authorized]);
   useEffect(() => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export type ChartPoint = { time: string; value: number | null; current?: boolean };
 export type ChartSeries = { points: ChartPoint[]; color: string; name: string; format: (v: number | null) => string; tag?: (v: number | null) => string; kind: "line" | "bar" };
@@ -12,7 +12,13 @@ const date = (t: string) => t.slice(5, 7) === "12" ? t.slice(0, 4) : `${t.slice(
  * With labels (small charts by quarter) they name each point, columns carry their values only up to four and a line
  * gets its highest and lowest values beside it, so a small move doesn't read as a big one. */
 export default function HistoryChart({ series, mean, median, label, labels, en }: { series: ChartSeries[]; mean?: number | null; median?: number | null; label: string; labels?: string[]; en: boolean }) {
-  const box = useRef<HTMLDivElement>(null), [at, setAt] = useState<number | null>(null);
+  const box = useRef<HTMLDivElement>(null), [at, setAt] = useState<number | null>(null), [width, setWidth] = useState(330);
+  useEffect(() => {
+    if (!box.current) return;
+    const seen = new ResizeObserver(([e]) => setWidth(e.contentRect.width || 330));
+    seen.observe(box.current);
+    return () => seen.disconnect();
+  }, []);
   const times = series[0]?.points.map(p => p.time) ?? [], n = times.length;
   // The last point can be today's value rather than a year end: it reads as today.
   const when = (i: number) => labels?.[i] ?? (series[0]?.points[i]?.current ? (en ? "Today" : "Hoje") : date(times[i]));
@@ -38,7 +44,9 @@ export default function HistoryChart({ series, mean, median, label, labels, en }
     if (!r || !n) return;
     setAt(Math.max(0, Math.min(n - 1, Math.floor((clientX - r.left) / r.width * n))));
   };
-  const ticks = (n <= 6 ? times.map((_, i) => i) : [0, 0.25, 0.5, 0.75, 1].map(f => Math.round(f * (n - 1)))).filter((v, i, a) => a.indexOf(v) === i);
+  // Texts wider than a column show on every second one, or third, counting back from the newest, so they never overlap.
+  const every = (texts: string[], px: number) => Math.max(1, Math.ceil((Math.max(...texts.map(t => [...t].reduce((w, c) => w + (/[\s.,/]/.test(c) ? 0.3 : 0.63) * px, 0))) + 3) * n / width));
+  const names = labels ?? times.map((_, i) => when(i)), nameStep = labels ? Math.ceil(n / 5) : every(names, 12);
   const single = series.length === 1 && series[0].kind === "line";
   const lineMean = mean != null && single ? scales[0](mean) : null, lineMedian = median != null && single ? scales[0](median) : null;
   // The reading box sits at the bottom when the points it reads are in the upper half, so it never hides them.
@@ -68,9 +76,13 @@ export default function HistoryChart({ series, mean, median, label, labels, en }
       </svg>
       {/* Dots and labels are HTML, so the stretched drawing doesn't squash them. */}
       {series.map((s, k) => s.kind === "line" && at != null && s.points[at]?.value != null && <span key={`dot-${k}`} aria-hidden="true" className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white" style={{ left: `${x(at)}%`, top: scales[k](s.points[at].value as number), background: s.color }} />)}
-      {series.map((s, k) => s.kind === "bar" && s.points.map((p, i) => p.value == null || (labels && n > 4) ? null : <span key={`lbl-${k}-${i}`} aria-hidden="true"
+      {series.map((s, k) => {
+        if (s.kind !== "bar") return null;
+        const text = s.tag ?? s.format, step = labels ? 1 : every(s.points.map(p => text(p.value)), 10);
+        return s.points.map((p, i) => p.value == null || (labels && n > 4) || (n - 1 - i) % step ? null : <span key={`lbl-${k}-${i}`} aria-hidden="true"
         className="pointer-events-none absolute -translate-x-1/2 whitespace-nowrap text-[10px] font-medium tabular-nums leading-none text-[#4a4a57]"
-        style={{ left: `${x(i)}%`, top: p.value >= 0 ? scales[k](p.value) - 12 : scales[k](p.value) + 2 }}>{(s.tag ?? s.format)(p.value)}</span>))}
+        style={{ left: `${x(i)}%`, top: p.value >= 0 ? scales[k](p.value) - 12 : scales[k](p.value) + 2 }}>{text(p.value)}</span>);
+      })}
       {labels && single && newest[0] >= 0 && <span aria-hidden="true" className="pointer-events-none absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ left: `${x(newest[0])}%`, top: scales[0](series[0].points[newest[0]].value as number), background: series[0].color }} />}
       {/* A year with no neighbor on either side gets a dot, since a line needs two points to show. */}
       {series.map((s, k) => s.kind === "line" && s.points.map((p, i) => {
@@ -83,8 +95,7 @@ export default function HistoryChart({ series, mean, median, label, labels, en }
         {series.map(s => <span key={s.name} className="block tabular-nums">{series.length > 1 ? `${s.name}: ` : ""}{(s.tag ?? s.format)(s.points[at]?.value ?? null)}</span>)}
       </div>}
     </div>
-    {labels ? <p aria-hidden="true" className="relative mt-1 h-4 text-[11px] tabular-nums text-[#70707d]">{labels.map((l, i) => (n - 1 - i) % Math.ceil(n / 5) === 0 && <span key={i} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${x(i)}%` }}>{l}</span>)}</p>
-      : <p aria-hidden="true" className="mt-1 flex justify-between text-xs tabular-nums text-[#70707d]">{ticks.map(i => <span key={i}>{when(i)}</span>)}</p>}
+    <p aria-hidden="true" className={`relative mt-1 h-4 tabular-nums text-[#70707d] ${labels ? "text-[11px]" : "text-xs"}`}>{names.map((l, i) => (n - 1 - i) % nameStep === 0 && <span key={i} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${x(i)}%` }}>{l}</span>)}</p>
     </div>
     {dual && gutter(1)}
     </div>
