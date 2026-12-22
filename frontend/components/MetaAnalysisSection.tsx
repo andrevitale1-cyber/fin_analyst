@@ -19,9 +19,9 @@ export default function MetaAnalysisSection({ locale }: { locale: string }) {
 
   return <section className={styles.section} aria-labelledby="meta-analysis-heading">
     <div className={styles.layout}>
-      <article className={styles.report} aria-label={english ? `FinAnalyser report preview: AMZN, ${period}` : `Prévia do relatório FinAnalyser: AMZN, ${period}`}>
+      <article className={styles.report} aria-label={english ? `FinAnalyser analysis preview: AMZN, ${period}` : `Prévia da análise do FinAnalyser: AMZN, ${period}`}>
         <header className={styles.reportHeader}>
-          <div className={styles.company}><div className={styles.logo}><img src="/benefits/company-logos/AMZN.webp" alt="" width={34} height={34} /></div><div><h3>Amazon <span>AMZN</span></h3><p>{period} · {english ? "Analysis Report" : "Relatório de análise"}</p></div></div>
+          <div className={styles.company}><div className={styles.logo}><img src="/benefits/company-logos/AMZN.webp" alt="" width={34} height={34} /></div><div><h3>Amazon <span>AMZN</span></h3><p>{period} · {english ? "Quarterly analysis" : "Análise trimestral"}</p></div></div>
           <div className={styles.finalScore}><span>AI SCORE</span><strong>{amznScores.overall}<small>/5</small></strong><small>{english ? "Based on 4 fundamentals" : "Com base em 4 fundamentos"}</small></div>
         </header>
         <div className={styles.metrics}>{metrics.map(({label, score, icon: Icon, color}) => <div className={styles.metric} key={label}><div className={styles.icon}><Icon size={19} style={{color}} /></div><div><span>{label}</span><strong style={{color: score <= 3 ? "#ba7800" : "#00875d"}}>{score}<small>/5</small></strong></div></div>)}</div>

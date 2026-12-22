@@ -11,8 +11,6 @@ import CompanyLogosBenefit from "@/components/CompanyLogosBenefit";
 import AggregatedTableSection from "@/components/AggregatedTableSection";
 import MetaAnalysisSection from "@/components/MetaAnalysisSection";
 import CallAnalysisSection from "@/components/CallAnalysisSection";
-import FullReportShowcase from "@/components/FullReportShowcase";
-import { FULL_REPORTS_ENABLED } from "@/lib/publishedReports";
 import ComparisonShowcase from "@/components/ComparisonShowcase";
 import SiteCredit from "@/components/SiteCredit";
 import PricingSection from "@/components/PricingSection";
@@ -71,7 +69,6 @@ function LandingPageContent({ locale }: { locale: string }) {
         <AggregatedTableSection locale={locale} />
         <MetaAnalysisSection locale={locale} />
         <CallAnalysisSection locale={locale} />
-        {FULL_REPORTS_ENABLED && <FullReportShowcase locale={locale} />}
         <ComparisonShowcase locale={locale} />
 
       </div>
