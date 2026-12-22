@@ -3239,6 +3239,8 @@ function MultipleHistory({ symbol, id, name, authorized, en, currency }) {
         return () => { live = false; window.clearTimeout(timer); };
     }, [symbol, id]);
     const show = (v) => formatMetric(id, v, en, currency);
+    // Money over a column drops the currency and the decimals that don't fit; the figures below keep both.
+    const short = MULTIPLE_KIND[id] === "money" ? (v) => v == null ? "—" : new Intl.NumberFormat(en ? "en-US" : "pt-BR", { notation: "compact", maximumSignificantDigits: 3 }).format(v) : undefined;
     const values = (points ?? []).map(p => p.value), min = Math.min(...values), max = Math.max(...values), mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
     const sorted = [...values].sort((a, b) => a - b), half = Math.floor(sorted.length / 2);
     const median = sorted.length ? (sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2) : null;
@@ -3251,7 +3253,7 @@ function MultipleHistory({ symbol, id, name, authorized, en, currency }) {
             : !points ? React.createElement("p", { className: "mt-2 text-sm text-[#70707d]" }, en ? "Loading…" : "Carregando…")
                 : values.length < 2 ? React.createElement("p", { className: "mt-2 text-sm text-[#70707d]" }, ["dividendYield", "payout", "dps", "totalYield", "dividendYield5y"].includes(id) ? (en ? "This indicator shows today's value only for now." : "Por enquanto este indicador mostra só o valor de hoje.") : (en ? "Not enough history yet." : "Ainda não há histórico suficiente."))
                     : React.createElement(React.Fragment, null,
-                        React.createElement(HistoryChart_1.default, { key: kind, en: en, mean: mean, median: median, label: `${name} ${en ? "history" : "série histórica"}`, series: [{ points, color: "#5266eb", name, format: show, kind }] }),
+                        React.createElement(HistoryChart_1.default, { key: kind, en: en, mean: mean, median: median, label: `${name} ${en ? "history" : "série histórica"}`, series: [{ points, color: "#5266eb", name, format: show, tag: short, kind }] }),
                         React.createElement("dl", { className: "mt-3 grid grid-cols-3 gap-x-4 gap-y-2 text-sm sm:grid-cols-5" }, [[en ? "Current" : "Atual", values[values.length - 1]], [en ? "Minimum" : "Mínimo", min], [en ? "Average" : "Média", mean], [en ? "Median" : "Mediana", median], [en ? "Maximum" : "Máximo", max]].map(([label, v]) => React.createElement("div", { key: label },
                             React.createElement("dt", { className: "text-xs text-[#70707d]" }, label),
                             React.createElement("dd", { className: "tabular-nums" }, show(v))))),
@@ -4589,7 +4591,7 @@ function HistoryChart({ series, mean, median, label, labels, en }) {
     const times = series[0]?.points.map(p => p.time) ?? [], n = times.length;
     // The last point can be today's value rather than a year end: it reads as today.
     const when = (i) => labels?.[i] ?? (series[0]?.points[i]?.current ? (en ? "Today" : "Hoje") : date(times[i]));
-    const H = 150, top = series.some(s => s.kind === "bar") ? 18 : 8, bottom = 4, inner = H - top - bottom;
+    const H = 150, top = series.some(s => s.kind === "bar") ? 18 : 8, bottom = series.some(s => s.kind === "bar" && s.points.some(p => (p.value ?? 0) < 0)) ? 14 : 4, inner = H - top - bottom;
     // Each series keeps zero in view when it has columns, so a bar's height reads as its size.
     const scales = series.map(s => {
         const vs = s.points.map(p => p.value).filter((v) => v != null && Number.isFinite(v));
@@ -4665,7 +4667,7 @@ function HistoryChart({ series, mean, median, label, labels, en }) {
                         React.createElement("span", { className: "block font-medium" }, when(at)),
                         series.map(s => React.createElement("span", { key: s.name, className: "block tabular-nums" },
                             series.length > 1 ? `${s.name}: ` : "",
-                            (s.tag ?? s.format)(s.points[at]?.value ?? null))))),
+                            (labels && s.tag ? s.tag : s.format)(s.points[at]?.value ?? null))))),
                 React.createElement("p", { "aria-hidden": "true", className: `relative mt-1 h-4 tabular-nums text-[#70707d] ${labels ? "text-[11px]" : "text-xs"}` }, names.map((l, i) => (n - 1 - i) % nameStep === 0 && React.createElement("span", { key: i, className: "absolute -translate-x-1/2 whitespace-nowrap", style: { left: `${x(i)}%` } }, l)))),
             dual && gutter(1)),
         React.createElement("table", { className: "sr-only" },
