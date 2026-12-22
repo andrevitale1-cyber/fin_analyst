@@ -61,7 +61,7 @@ export default function AssetShowcase({ locale }: { locale: string }) {
     return kind === "money" ? (en ? `R$${number(v / 1e9, 1)}B` : `R$ ${number(v / 1e9, 1)} bi`) : `${number(v, kind === "num" ? 2 : 1)}${kind === "x" ? "x" : kind === "pct" ? "%" : ""}`; };
   const rows = data[period] as Row[];
   const name = (row: Row) => row.ttm ? `${row.end.slice(5, 7)}/${row.end.slice(2, 4)} ${en ? "LTM" : "12m"}` : period === "annual" ? row.end.slice(0, 4) : `${en ? "Q" : ""}${Number(row.end.slice(5, 7)) / 3}${en ? " " : "T"}${row.end.slice(2, 4)}`;
-  const roe = data.roe.map(p => p.value), sorted = [...roe].sort((a, b) => a - b), mean = roe.reduce((a, b) => a + b, 0) / roe.length, median = sorted[(sorted.length - 1) / 2];
+  const roe = data.roe.map(p => p.value), sorted = [...roe].sort((a, b) => a - b), mean = roe.reduce((a, b) => a + b, 0) / roe.length;
   const percent = (v: number | null) => v == null ? "—" : `${number(v, 1)}%`;
   const dates = en ? `WEG · price on ${day(data.priceDate)} · statements through ${day(data.balanceDate)}` : `WEG · cotação de ${day(data.priceDate)} · balanço até ${day(data.balanceDate)}`;
   const features: [typeof LineChart, string, string][] = en ? [
@@ -103,7 +103,7 @@ export default function AssetShowcase({ locale }: { locale: string }) {
         <article className={`${styles.card} ${styles.multiples}`}>
           <div className={styles.visual}>
             <div role="tablist" aria-label={en ? "Indicator groups" : "Grupos de indicadores"} className={`${styles.tabs} no-scrollbar`}>
-              {TABS.map(([pt, enName, Icon], i) => <button key={pt} type="button" role="tab" id={`asset-tab-${i}`} aria-controls="asset-tabpanel" aria-selected={tab === i} onClick={() => setTab(i)}><Icon size={15} aria-hidden="true" />{en ? enName : pt}</button>)}
+              {TABS.map(([pt, enName, Icon], i) => <button key={pt} type="button" role="tab" id={`asset-tab-${i}`} aria-controls="asset-tabpanel" aria-selected={tab === i} onClick={e => { setTab(i); e.currentTarget.scrollIntoView({ block: "nearest", inline: "center" }); }}><Icon size={15} aria-hidden="true" />{en ? enName : pt}</button>)}
             </div>
             <div id="asset-tabpanel" role="tabpanel" aria-labelledby={`asset-tab-${tab}`}><dl className={styles.tiles}>
               {TABS[tab][3].map(([id, pt, enName, kind, help, enHelp]) => <div key={id}><dt>{en ? enName : pt}</dt><dd>{metric(id, kind)}</dd><dd className={styles.help}>{en ? enHelp : help}</dd></div>)}
@@ -116,9 +116,9 @@ export default function AssetShowcase({ locale }: { locale: string }) {
         <article className={`${styles.card} ${styles.history}`}>
           <div className={styles.visual}>
             <p className={styles.chartTitle}>ROE · WEG</p>
-            <HistoryChart en={en} mean={mean} median={median} label={en ? "WEG's ROE, yearly history" : "ROE da WEG, série histórica anual"} series={[{ points: data.roe, color: "#5266eb", name: "ROE", format: percent, kind: "line" }]} />
+            <HistoryChart en={en} mean={mean} label={en ? "WEG's ROE, yearly history" : "ROE da WEG, série histórica anual"} series={[{ points: data.roe, color: "#5266eb", name: "ROE", format: percent, kind: "line" }]} />
             <dl className={styles.stats}>{([[en ? "Latest" : "Atual", roe[roe.length - 1]], [en ? "Minimum" : "Mínimo", sorted[0]], [en ? "Average" : "Média", mean], [en ? "Maximum" : "Máximo", sorted[sorted.length - 1]]] as [string, number][]).map(([label, v]) => <div key={label}><dt>{label}</dt><dd>{percent(v)}</dd></div>)}</dl>
-            <p className={styles.note}>{en ? "Years 2016 to 2025 and the 12 months through 09/2026." : "Anos de 2016 a 2025 e 12 meses até 09/2026."}</p>
+            <p className={styles.note}>{en ? "Years 2016 to 2025 and the 12 months through 09/2026. The dashed line is the average." : "Anos de 2016 a 2025 e 12 meses até 09/2026. A linha tracejada é a média."}</p>
           </div>
           <div className={styles.copy}><h3>{en ? "Ten years of history" : "Dez anos de histórico"}</h3><p>{en ? "Open an indicator to see how it moved over the years." : "Abra um indicador e veja como ele andou ao longo dos anos."}</p></div>
         </article>

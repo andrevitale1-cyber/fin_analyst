@@ -51,7 +51,8 @@
 
 .kpis { grid-column: 1 / -1; }
 .kpis .copy { padding-bottom: 4px; }
-.kpiRow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 16px; }
+/* relative: the charts' screen-reader tables are absolute and would otherwise widen the page on phones */
+.kpiRow { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 16px; }
 .kpi { min-width: 0; padding: 14px 14px 0; border: 1px solid #e4e6ef; border-radius: 12px; background: white; }
 .kpi > p { color: #70707d; font-size: 13px; }
 .kpi > p strong { color: #1e1e2a; font-weight: 600; }
