@@ -35,6 +35,17 @@ assert.equal(v.deeper, true); near(v.change, 50); assert.equal(v.yearly, null);
 v = variation('capex', 'm', at(2020, -100), at(2024, -200));
 assert.equal(v.deeper, false); near(v.change, 100); near(v.yearly, 18.9);
 
+// Single quarters: a yearly rate from 1Q to 1Q, none between seasons, however far apart.
+const q = (end, value) => ({ end, value });
+v = variation('revenue', 'm', q('2025-04-20', 100), q('2026-04-19', 130), true);
+near(v.yearly, 30); assert.equal(v.why, null);
+near(variation('revenue', 'm', q('2024-03-31', 100), q('2026-03-31', 144), true).yearly, 20);
+for (const end of ['2025-06-30', '2026-06-30']) for (const kind of ['m', 'pct']) {
+  v = variation(kind === 'm' ? 'revenue' : 'netMargin', kind, q('2025-03-31', 100), q(end, 142), true);
+  assert.deepEqual([v.yearly, v.why], [null, 'season']); near(v.change, 42);
+}
+assert.equal(variation('netIncome', 'm', q('2025-03-31', -5), q('2025-06-30', 9), true).why, 'crossed');
+
 for (const empty of [null, undefined, NaN]) assert.equal(variation('revenue', 'm', at(2020, empty), at(2024, 1)), null);
 
 assert.equal(mood('revenue', 5), 1);

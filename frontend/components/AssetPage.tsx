@@ -777,7 +777,7 @@ function StatementsTable({ symbol, authorized, en, onUpgrade }: { symbol: string
             </tr>)}</tbody>
           </table>
         </div>
-        <VariationBubble box={box} range={range} id={metric?.[0] ?? ""} name={metric?.[en ? 2 : 1] ?? ""} kind={metric?.[3] ?? "m"} older={reading(span?.[0])} newer={reading(span?.[1])} format={cell} annualize={period === "annual"} en={en} />
+        <VariationBubble box={box} range={range} id={metric?.[0] ?? ""} name={metric?.[en ? 2 : 1] ?? ""} kind={metric?.[3] ?? "m"} older={reading(span?.[0])} newer={reading(span?.[1])} format={cell} quarterly={period === "quarterly"} en={en} />
         </div>
         {/* The free plan sees the newest periods only; the full table comes with Premium. */}
         {data.limited && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f3f4fe] px-3 py-2.5 text-sm text-[#3b4bc8]">
