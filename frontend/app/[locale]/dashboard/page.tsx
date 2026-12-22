@@ -807,7 +807,7 @@ export default function FinancialDashboard() {
                   ? `/${locale}/dashboard/reports?company=${encodeURIComponent(String(company))}`
                   : `/${locale}/dashboard/reports?analysisId=${encodeURIComponent(String(result.id))}`);
               }} disabled={!result?.id} className="w-full md:w-auto justify-center px-6 py-2.5 rounded-lg font-bold flex items-center gap-2 shadow-lg transition-all bg-sky-600 hover:bg-sky-700 text-white disabled:opacity-50">
-                <BookOpen size={18} /> {t('result.exploreFullReport')}
+                <BookOpen size={18} /> {locale === 'en' ? 'Explore full report' : 'Explorar relatório completo'}
               </button>}
               </div>
             </div>

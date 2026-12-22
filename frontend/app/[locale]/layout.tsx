@@ -3,6 +3,7 @@ import { Inter, Playfair_Display } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
 import { Analytics } from "@vercel/analytics/next";
 import { NextIntlClientProvider } from 'next-intl';
+import { FULL_REPORTS_ENABLED } from "@/lib/publishedReports";
 import { getMessages } from 'next-intl/server';
 import "../globals.css";
 import CookieConsent from "../../components/CookieConsent";
@@ -104,7 +105,8 @@ export default async function RootLayout({
   params: Promise<{ locale: string }>;
 }>) {
   const { locale } = await params;
-  const messages = await getMessages();
+  // Every page carries these strings in its source, so the full reports ones only travel while the feature is on.
+  const messages = Object.fromEntries(Object.entries(await getMessages()).filter(([name]) => FULL_REPORTS_ENABLED || name !== "FullReports"));
 
   return (
     <ClerkProvider>
