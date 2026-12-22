@@ -15,7 +15,7 @@ import unicodedata
 import requests
 
 logger = logging.getLogger('uvicorn.error')
-B3 = re.compile(r'[A-Z]{4}\d{1,2}')
+B3 = re.compile(r'(?:[A-Z]{4}|B3SA)\d{1,2}')
 _lock = threading.Lock()
 _sectors, _profiles = {}, {}
 WEEK, HOUR = 7 * 86400, 3600

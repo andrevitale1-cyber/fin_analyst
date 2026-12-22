@@ -22,7 +22,7 @@ export function companyLogoSources(symbol?: string | null, company = ""): string
   const local = LOCAL_ALIASES[ticker] || ticker;
   const sources = local === "NKE" ? ["/report-logos/NKE.svg"] : ["AMD", "MU", "NOW", "CAVA"].includes(local) ? [`/report-logos/${local}.png`]
     : LOCAL_LOGOS.has(local) ? [`/benefits/company-logos/${local}.webp`] : [];
-  const remote = /^[A-Z]{4}\d{1,2}$/.test(ticker) ? `${ticker}.SA` : ticker.replace(/^BRK\.([AB])$/, "BRK-$1");
+  const remote = /^([A-Z]{4}|B3SA)\d{1,2}$/.test(ticker) ? `${ticker}.SA` : ticker.replace(/^BRK\.([AB])$/, "BRK-$1");
   sources.push(`https://financialmodelingprep.com/image-stock/${encodeURIComponent(remote)}.png`);
   return sources;
 }

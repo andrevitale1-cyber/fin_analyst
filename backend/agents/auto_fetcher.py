@@ -68,7 +68,7 @@ class AutoFetcher:
     def resolve_ticker(self, ticker):
         """Accept common Brazilian symbols typed without their share-class suffix."""
         ticker = ticker.strip().upper()
-        ticker = re.sub(r"^([A-Z]{4}\d{1,2})\.SA$", r"\1", ticker)
+        ticker = re.sub(r"^((?:[A-Z]{4}|B3SA)\d{1,2})\.SA$", r"\1", ticker)
         company_aliases = {
             "ITAU": "ITUB4", "ITAU UNIBANCO": "ITUB4", "ITAU UNIBANCO HOLDING": "ITUB4",
             "PETROBRAS": "PETR4", "PETROLEO BRASILEIRO": "PETR4", "VALE": "VALE3",
@@ -128,7 +128,7 @@ class AutoFetcher:
             target = SECFetcher._company_name(company)
             matches = {row.get("cod") for row in (AutoFetcher._small_caps or []) if isinstance(row, dict)
                        and SECFetcher._company_name(str(row.get("asset", ""))) == target
-                       and re.fullmatch(r"[A-Z]{4}\d{1,2}", str(row.get("cod", "")))}
+                       and re.fullmatch(r"(?:[A-Z]{4}|B3SA)\d{1,2}", str(row.get("cod", "")))}
             if len(matches) == 1:
                 return next(iter(matches))
         except (requests.RequestException, ValueError, TypeError, AttributeError):
@@ -145,7 +145,7 @@ class AutoFetcher:
                      and target in {SECFetcher._company_name(str(row.get("companyName", ""))),
                                     SECFetcher._company_name(str(row.get("tradingName", "")))}}
             matches = [symbol for symbol in self.ir_urls if any(
-                isinstance(root, str) and re.fullmatch(r"[A-Z]{4}", root) and symbol.startswith(root) for root in roots)]
+                isinstance(root, str) and re.fullmatch(r"[A-Z]{4}|B3SA", root) and symbol.startswith(root) for root in roots)]
             return matches[0] if len(matches) == 1 else None
         except (requests.RequestException, ValueError, TypeError, AttributeError):
             return None
@@ -202,7 +202,7 @@ class AutoFetcher:
         if not match or not re.fullmatch(r"\d{4}", str(ano)) or not 1900 <= int(ano) <= 2100:
             raise ValueError("Ano ou trimestre inválido. Use ano com quatro dígitos e trimestre de 1T a 4T.")
         year, quarter = int(ano), int(match.group(1) or match.group(2))
-        if ticker == original_ticker and ticker != "SK HYNIX" and ticker not in self.ir_urls and not re.fullmatch(r"[A-Z]{4}\d{1,2}", ticker):
+        if ticker == original_ticker and ticker != "SK HYNIX" and ticker not in self.ir_urls and not re.fullmatch(r"(?:[A-Z]{4}|B3SA)\d{1,2}", ticker):
             ticker = SECFetcher().resolve_name(ticker) or self._resolve_b3_name(ticker) or ticker
         logger.info("release_lookup issuer=%s year=%s quarter=%s", ticker, year, quarter)
         cache_path = self.cache_dir / f"fiscal-v7-{ticker}-{year}-{quarter}.json"
@@ -268,7 +268,7 @@ class AutoFetcher:
             raise ValueError("Informe um nome de empresa ou ticker válido.")
         year, quarter = int(ano), int(match.group(1) or match.group(2))
         issuer = self.resolve_ticker(company)
-        if not re.fullmatch(r"[A-Z]{1,5}(?:[.-][A-Z])?|[A-Z]{4}\d{1,2}", issuer):
+        if not re.fullmatch(r"[A-Z]{1,5}(?:[.-][A-Z])?|(?:[A-Z]{4}|B3SA)\d{1,2}", issuer):
             issuer = SECFetcher().resolve_name(issuer) or issuer
         query_name = self.transcript_issuers.get(issuer, (company,))[0]
         logger.info("transcript_lookup issuer=%s year=%s quarter=%s", issuer, year, quarter)
@@ -408,7 +408,7 @@ class AutoFetcher:
         # A public text archive avoids paid web search when IR only offers audio.
         if re.fullmatch(r"[A-Z]{1,5}(?:[.-][A-Z])?", issuer):
             return self._download_transcript(f"https://stockanalysis.com/stocks/{issuer.lower()}/transcripts/", year, quarter, company)
-        if re.fullmatch(r"[A-Z]{4}\d{1,2}", issuer):  # B3 issuers (VIVA3, WEGE3) have the same archive under /quote/bvmf/
+        if re.fullmatch(r"(?:[A-Z]{4}|B3SA)\d{1,2}", issuer):  # B3 issuers (VIVA3, WEGE3) have the same archive under /quote/bvmf/
             return self._download_transcript(f"https://stockanalysis.com/quote/bvmf/{issuer}/transcripts/", year, quarter, company)
         return None
 

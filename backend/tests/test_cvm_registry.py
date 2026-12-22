@@ -9,14 +9,15 @@ def form(year):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w') as z:
         z.writestr(f'fca_cia_aberta_valor_mobiliario_{year}.csv',
-                   'CNPJ_Companhia;Data_Referencia;Versao;Codigo_Negociacao;Data_Fim_Negociacao\n'
+                   'CNPJ_Companhia;Data_Referencia;Versao;Codigo_Negociacao;Data_Fim_Negociacao;Data_Inicio_Negociacao\n'
                    '84.429.695/0001-11;2025-01-01;1;WEGE3;\n'
                    '84.429.695/0001-11;2026-01-01;2;WEGE3;\n'
                    '11.111.111/0001-11;2026-01-01;1;OLDX3;2020-01-01\n'
                    '22.222.222/0001-22;2025-01-01;1;GONE3;\n'
                    '22.222.222/0001-22;2026-01-01;2;GONE3;2026-06-30\n'
                    '33.333.333/0001-33;2026-01-01;1;LIVE3;\n'
-                   '33.333.333/0001-33;2026-01-01;1;LIVE3;2019-01-01\n'.encode('latin-1'))
+                   '33.333.333/0001-33;2026-01-01;1;LIVE3;2019-01-01\n'
+                   '45.242.914/0001-05;2026-01-01;1;CEAB3;2019-10-28;2019-10-28\n'.encode('latin-1'))
         z.writestr(f'fca_cia_aberta_geral_{year}.csv',
                    'CNPJ_Companhia;Data_Referencia;Versao;Codigo_CVM;Nome_Empresarial\n'
                    '84.429.695/0001-11;2026-01-01;2;005410;WEG S.A.\n'.encode('latin-1'))
@@ -29,6 +30,7 @@ def test_reference_form_maps_trading_codes_to_the_company():
     assert index['WEGE3'] == {'cnpj': '84.429.695/0001-11', 'cvm': '5410', 'name': 'WEG S.A.'}
     assert 'OLDX3' not in index and 'GONE3' not in index  # no longer traded, as the latest form says
     assert index['LIVE3']['cnpj'] == '33.333.333/0001-33'  # an ended row beside an open one in the same form
+    assert 'CEAB3' in index  # an "end" on the day trading began
 
 
 def test_identity_falls_back_to_last_years_form(monkeypatch):

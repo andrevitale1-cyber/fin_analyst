@@ -36,7 +36,7 @@ def _key(value):
 def _root(ticker):
     """"PETR4" and "PETR3" are one company; ".SA" goes. B3 roots keep a mark, so "VALE3" and a foreign "VALE" stay apart."""
     plain = _key(re.sub(r'\.SA$', '', ticker.strip(), flags=re.I))
-    b3 = re.fullmatch(r'([A-Z]{4})\d{1,2}', plain)
+    b3 = re.fullmatch(r'([A-Z]{4}|B3SA)\d{1,2}', plain)
     return f'B3:{b3.group(1)}' if b3 else CLASSES.get(plain, plain)
 
 

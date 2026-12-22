@@ -21,4 +21,4 @@ export function Flag({ country, size = 14, className = "" }: { country: Country;
 }
 
 // The country of a ticker: B3 codes carry their class number; the rest of the app trades in the US.
-export const countryOf = (symbol: string): Country => /^[A-Z]{4}\d{1,2}$/.test(symbol.toUpperCase()) ? "BR" : "US";
+export const countryOf = (symbol: string): Country => /^([A-Z]{4}|B3SA)\d{1,2}$/.test(symbol.toUpperCase()) ? "BR" : "US";

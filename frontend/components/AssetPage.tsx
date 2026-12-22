@@ -600,7 +600,7 @@ function About({ symbol, profile, en, rating, favorite }: { symbol: string; prof
   if (profile === undefined) return <p className="flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>;
   const name = displayName(profile?.name) || symbol;
   const kinds = [profile?.sector, profile?.industry && profile.industry !== profile.sector ? profile.industry : null].filter(Boolean) as string[];
-  const filings = /^[A-Z]{4}\d{1,2}$/.test(symbol) ? null : `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(symbol)}&type=10-K`;
+  const filings = /^([A-Z]{4}|B3SA)\d{1,2}$/.test(symbol) ? null : `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(symbol)}&type=10-K`;
   const link = "inline-flex items-center gap-1 text-sm font-medium text-[#5266eb] hover:underline focus-visible:outline-2 focus-visible:outline-[#5266eb]";
   const paragraphs = (profile?.about || "").split(/\n+/).filter(Boolean), long = (profile?.about || "").length > 420;
   return <div>
@@ -859,7 +859,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
     const form = new FormData();
     form.append("ano", String(q.year)); form.append("trimestre", `${q.quarter}T`); form.append("user_id", user.id); form.append("locale", locale);
     if (kind === "call") form.append("company", symbol);
-    else { form.append("ticker", symbol); if (/^[A-Z]{4}\d{1,2}$/.test(symbol)) form.append("market", "B3"); }
+    else { form.append("ticker", symbol); if (/^([A-Z]{4}|B3SA)\d{1,2}$/.test(symbol)) form.append("market", "B3"); }
     try {
       const response = await authorized(kind === "call" ? "/api/analyze-call-auto" : "/api/analyze-auto", { method: "POST", body: form });
       if (response.status === 403) { onUpgrade?.(); return; }
@@ -977,7 +977,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
               <span className="block text-base">{label(item)}</span>
               <span className="block text-xs text-[#70707d]">{item.results || item.call ? (en ? "Analyzed" : "Analisado") : item.released ? (en ? "Released" : "Divulgado") : (en ? "Check release" : "A confirmar")}</span>
             </button>
-            {i === 0 && onNewAnalysis && <a href={`/${locale}/dashboard?view=new&company=${encodeURIComponent(symbol)}`} onClick={e => { if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); onNewAnalysis({ name: profile?.name || symbol, ticker: symbol, market: /^[A-Z]{4}\d{1,2}$/.test(symbol) ? "B3" : "Nasdaq" }); }}
+            {i === 0 && onNewAnalysis && <a href={`/${locale}/dashboard?view=new&company=${encodeURIComponent(symbol)}`} onClick={e => { if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); onNewAnalysis({ name: profile?.name || symbol, ticker: symbol, market: /^([A-Z]{4}|B3SA)\d{1,2}$/.test(symbol) ? "B3" : "Nasdaq" }); }}
               className="flex min-w-[124px] shrink-0 items-center gap-2 rounded-xl border border-dashed border-[#c9d0f7] px-3 py-2.5 text-left text-[#3b4bc8] transition hover:bg-[#f5f6fe]">
               <Plus size={18} aria-hidden="true" className="shrink-0" /><span><span className="block text-sm font-medium">{en ? "New analysis" : "Nova análise"}</span><span className="block text-xs text-[#70707d]">{en ? "Any quarter or a PDF" : "Outro trimestre ou PDF"}</span></span>
             </a>}</Fragment>)}

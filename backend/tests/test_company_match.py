@@ -10,7 +10,7 @@ import openai_client
     ('WEGE4', 'WEGE3', True), ('PETR4.SA', 'PETR4', True), ('Petrobras', 'PETR4', True), ('Petróleo Brasileiro S.A.', 'PETR3', True),
     ('Microsoft Corporation (MSFT)', 'MSFT', True), ('Microsoft', 'MSFT', True), ('GOOG', 'GOOGL', True), ('Apple Inc.', 'AAPL', True),
     ('Costco', 'COST', True), ('Visa Inc.', 'V', True), ('Berkshire Hathaway', 'BRK-B', True), ('Itaú Unibanco', 'ITUB4', True),
-    ('Itaúsa', 'ITUB4', False), ('META3', 'META', False), ('Vale', 'PETR4', False), ('Apple', 'MSFT', False), ('', 'MSFT', False), (None, 'MSFT', False),
+    ('Itaúsa', 'ITUB4', False), ('META3', 'META', False), ('B3 (B3SA3)', 'B3SA3', True), ('B3SA', 'B3SA3', False), ('Vale', 'PETR4', False), ('Apple', 'MSFT', False), ('', 'MSFT', False), (None, 'MSFT', False),
 ])
 def test_same_company(label, symbol, expected):
     assert same_company(label, symbol) is expected

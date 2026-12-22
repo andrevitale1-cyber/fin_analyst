@@ -83,7 +83,7 @@ class XReplierAgent:
             return dollar_tickers[0]
             
         # 2. Procura por tickers brasileiros comuns (4 letras + número ex: WEGE3, PETR4, VALE3, SAPR11)
-        br_tickers = re.findall(r'\b([A-Z]{4}\d{1,2})\b', text.upper())
+        br_tickers = re.findall(r'\b((?:[A-Z]{4}|B3SA)\d{1,2})\b', text.upper())
         if br_tickers:
             return br_tickers[0]
             

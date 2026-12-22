@@ -17,3 +17,6 @@ def isolate_runtime_side_effects(monkeypatch):
     # CVM archives are read in a background thread; tests that need them stub the read itself.
     import cvm_fundamentals
     monkeypatch.setattr(cvm_fundamentals, "rows_for", lambda symbol, kind='quarterly': [])
+    # Splits come from the quote provider; tests that need one stub it themselves.
+    import portfolio
+    monkeypatch.setattr(portfolio, "splits", lambda symbol: [])
