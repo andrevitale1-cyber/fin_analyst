@@ -4,6 +4,7 @@ import { useLocale } from "next-intl";
 import AudienceCards from "@/components/AudienceCards";
 import LandingIntro from "@/components/LandingIntro";
 import AnalysisStory from "@/components/AnalysisStory";
+import AssetShowcase from "@/components/AssetShowcase";
 import SearchBenefit from "@/components/SearchBenefit";
 import RatingHistoryBenefit from "@/components/RatingHistoryBenefit";
 import ScoreScaleBenefit from "@/components/ScoreScaleBenefit";
@@ -11,8 +12,6 @@ import CompanyLogosBenefit from "@/components/CompanyLogosBenefit";
 import AggregatedTableSection from "@/components/AggregatedTableSection";
 import MetaAnalysisSection from "@/components/MetaAnalysisSection";
 import CallAnalysisSection from "@/components/CallAnalysisSection";
-import FullReportShowcase from "@/components/FullReportShowcase";
-import { FULL_REPORTS_ENABLED } from "@/lib/publishedReports";
 import ComparisonShowcase from "@/components/ComparisonShowcase";
 import SiteCredit from "@/components/SiteCredit";
 import PricingSection from "@/components/PricingSection";
@@ -41,6 +40,8 @@ function LandingPageContent({ locale }: { locale: string }) {
       <AudienceCards locale={locale} />
 
       <AnalysisStory locale={locale} />
+
+      <AssetShowcase locale={locale} />
 
       {/* --- SECÇÃO: FUNCIONALIDADES --- */}
       <div id="funcionalidades" className="flex flex-col">
@@ -71,7 +72,6 @@ function LandingPageContent({ locale }: { locale: string }) {
         <AggregatedTableSection locale={locale} />
         <MetaAnalysisSection locale={locale} />
         <CallAnalysisSection locale={locale} />
-        {FULL_REPORTS_ENABLED && <FullReportShowcase locale={locale} />}
         <ComparisonShowcase locale={locale} />
 
       </div>
