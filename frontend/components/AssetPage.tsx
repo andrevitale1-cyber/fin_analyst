@@ -10,7 +10,7 @@ import AssetCharts from "./AssetCharts";
 import CompanyLogo from "./CompanyLogo";
 import HistoryChart from "./HistoryChart";
 import TickerPicker from "./TickerPicker";
-import { publishedReportForCompany } from "../lib/publishedReports";
+import { FULL_REPORTS_ENABLED, publishedReportForCompany } from "../lib/publishedReports";
 import { reportMatches } from "../lib/reportMatch";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api-finanalyzer.onrender.com";
@@ -788,7 +788,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
   const [asset, setAsset] = useState<Asset | null>(null), [error, setError] = useState("");
   const [view, setView] = useState<Window | null>(null), [section, setSection] = useState("sec-about"), lockUntil = useRef(0);
   const [open, setOpen] = useState<string | null>(null), [job, setJob] = useState<Job | null>(null), [jobError, setJobError] = useState("");
-  const NAV: [string, string, string, typeof TrendingUp][] = [["sec-about", "Sobre", "About", Building2], ["sec-quote", "Cotação", "Quote", TrendingUp], ["sec-multiples", "Múltiplos", "Multiples", LayoutGrid], ["sec-table", "Demonstrativos", "Statements", Table2], ["sec-charts", "Gráficos", "Charts", ChartColumn], ["sec-results", "Resultados", "Results", FileText], ["sec-highlights", "Destaques", "Highlights", Sparkles], ["sec-reports", "Relatórios", "Reports", BookOpen]];
+  const NAV: [string, string, string, typeof TrendingUp][] = [["sec-about", "Sobre", "About", Building2], ["sec-quote", "Cotação", "Quote", TrendingUp], ["sec-multiples", "Múltiplos", "Multiples", LayoutGrid], ["sec-table", "Demonstrativos", "Statements", Table2], ["sec-charts", "Gráficos", "Charts", ChartColumn], ["sec-results", "Resultados", "Results", FileText], ["sec-highlights", "Destaques", "Highlights", Sparkles], ...(FULL_REPORTS_ENABLED ? [["sec-reports", "Relatórios", "Reports", BookOpen] as [string, string, string, typeof TrendingUp]] : [])];
   const label = (q: { year: number; quarter: number }) => en ? `Q${q.quarter} ${String(q.year).slice(2)}` : `${q.quarter}T${String(q.year).slice(2)}`;
   const keyOf = (q: Quarter) => `${q.year}-${q.quarter}`;
 
@@ -1024,7 +1024,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
             : <div className="grid items-start gap-5 lg:grid-cols-2">{groups}</div>}
         </Card></div>
 
-        <div id="sec-reports" className="scroll-mt-24"><Card title={en ? "Full reports" : "Relatórios completos"}><ReportsSection symbol={symbol} authorized={authorized} en={en} locale={locale} /></Card></div>
+        {FULL_REPORTS_ENABLED && <div id="sec-reports" className="scroll-mt-24"><Card title={en ? "Full reports" : "Relatórios completos"}><ReportsSection symbol={symbol} authorized={authorized} en={en} locale={locale} /></Card></div>}
       </div>}
     </div>
   </div>;

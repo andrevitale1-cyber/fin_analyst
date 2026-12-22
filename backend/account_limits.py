@@ -132,6 +132,11 @@ def require_premium_user(user: str = Depends(require_active_user)):
     return user
 
 
+def full_reports_enabled():
+    # Off unless set: no route, worker or job serves or generates a full report. Saved rows stay in the database.
+    return os.getenv('FULL_REPORTS_ENABLED', '0') == '1'
+
+
 def unlimited_analyses(user):
     # Match only the authenticated Clerk ID configured on the server, never a submitted email.
     return str(user) in {value.strip() for value in os.getenv('UNLIMITED_ANALYSIS_USER_IDS', '').split(',') if value.strip()}
@@ -208,13 +213,14 @@ def access_snapshot(user):
         conn.commit()
     finally:
         conn.close()
+    reports = plan == 'premium' and full_reports_enabled()
     if plan == 'free' and remaining == 0 and not unlimited:
         notify_limit_reached_async(user)
     return {"plan": plan, "status": plan, "has_access": True,
-            "can_analyze": unlimited or remaining > 0, "can_generate_full_report": plan == 'premium',
+            "can_analyze": unlimited or remaining > 0, "can_generate_full_report": reports,
             "days_left": None, "trial_end": None,
             "analysis_remaining": remaining, "analysis_limit": None if unlimited else limit, "analysis_unlimited": unlimited,
-            "full_report_remaining": None if plan == 'premium' else 0, "full_report_limit": None if plan == 'premium' else 0,
+            "full_report_remaining": None if reports else 0, "full_report_limit": None if reports else 0,
             "resets_at": end.isoformat() if plan == 'premium' and not unlimited else None}
 
 
