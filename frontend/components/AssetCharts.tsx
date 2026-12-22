@@ -38,7 +38,7 @@ function ChartCard({ title, note, labels, values, yearAgo, unit, currency, unitL
   // From a loss, a percentage would mislead, so no change shows.
   const change = !known(now) || !known(yearAgo) ? null : unit === "pct" ? now - yearAgo : yearAgo > 0 ? (now / yearAgo - 1) * 100 : null;
   const text = change == null ? "" : `${new Intl.NumberFormat(en ? "en-US" : "pt-BR", { signDisplay: "exceptZero", minimumFractionDigits: unit === "pct" ? digits : 1, maximumFractionDigits: unit === "pct" ? digits : 1 }).format(change)}${unit === "pct" ? (en ? " pp" : " p.p.") : "%"}`;
-  const tone = change == null || goodUp == null || Math.abs(change) < 0.005 ? "text-[#70707d]" : (change > 0) === goodUp ? "text-[#1f8a4c]" : "text-[#b83535]";
+  const tone = change == null || goodUp == null || Math.abs(change) < (digits > 1 ? 0.005 : 0.05) ? "text-[#70707d]" : (change > 0) === goodUp ? "text-[#1f8a4c]" : "text-[#b83535]";
   return <li className="min-w-0 rounded-xl border border-[#ededf0] p-4">
     <h5 className="text-sm font-medium leading-5">{title}</h5>
     <p className="mt-1 flex flex-wrap items-baseline gap-x-2"><span className="text-xl tabular-nums">{show(now)}</span><span className="text-xs text-[#70707d]">{labels[last]}</span>
@@ -111,7 +111,7 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
           {(["annual", "quarterly"] as const).map(p => <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)} className={`inline-flex h-8 items-center rounded-md px-3 text-sm transition focus-visible:outline-2 focus-visible:outline-[#5266eb] ${period === p ? "bg-white text-[#1e1e2a] shadow-sm" : "text-[#70707d]"}`}>{p === "annual" ? (en ? "Annual" : "Anual") : (en ? "Quarterly" : "Trimestral")}</button>)}
         </div>
       </div>
-      {!data || (data.pending && !rows.length) ? <p className="mt-4 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>
+      {!data || !kpis || (data.pending && !rows.length) ? <p className="mt-4 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>
         : !cards.length ? <p className="mt-4 text-sm text-[#70707d]">{data.failed ? (en ? "Could not load the charts right now." : "Não foi possível carregar os gráficos agora.") : (en ? "Not enough history for charts yet." : "Ainda não há histórico suficiente para os gráficos.")}</p>
         : <ul className={GRID}>{cards.map(([id, pt, enName, unit]) => <ChartCard key={id} title={en ? enName : pt} labels={labels} values={rows.map(r => r[id] ?? null)} yearAgo={before?.[id] ?? null} unit={unit} currency={data.currency} kind={unit === "pct" ? "line" : "bar"} color={RESULT_COLOR} en={en} />)}</ul>}
     </section>
