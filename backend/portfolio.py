@@ -24,7 +24,7 @@ def private_response(response: Response):
 router = APIRouter(prefix='/api/portfolio', tags=['Portfolio'], dependencies=[Depends(private_response)])
 logger = logging.getLogger('uvicorn.error')
 SYMBOL = re.compile(r'[A-Z0-9][A-Z0-9.-]{0,14}')
-B3 = re.compile(r'[A-Z]{4}\d{1,2}')  # same rule market_data uses to pick brapi
+B3 = re.compile(r'(?:[A-Z]{4}|B3SA)\d{1,2}')  # same rule market_data uses to pick brapi
 EPSILON = 1e-9
 # Each held ticker costs quote and dividend calls on shared provider keys, so bound what one account can store.
 MAX_SYMBOLS, MAX_TRADES = 50, 2000
@@ -456,7 +456,7 @@ async def get_portfolio(user: str = Depends(require_active_user)):
 def complete_ticker(symbol):
     """Turn away a B3 ticker typed without its class number ("PETR" for PETR3 or PETR4), which would be read as a US stock
     with no quote. A US ticker spelled the same way ("VALE") is still taken."""
-    if not re.fullmatch(r'[A-Z]{4}', symbol):
+    if not re.fullmatch(r'[A-Z]{4}|B3SA', symbol):
         return
     import company_search
     found = [item['ticker'].upper() for item in company_search.search_companies(symbol)]

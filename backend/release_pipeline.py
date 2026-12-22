@@ -54,7 +54,7 @@ def issuer_identity(symbol):
         return cached[1]
     result = {'symbol': symbol}
     try:
-        if re.fullmatch(r'[A-Z]{4}\d{1,2}', symbol):
+        if re.fullmatch(r'(?:[A-Z]{4}|B3SA)\d{1,2}', symbol):
             query = base64.b64encode(json.dumps({'language':'pt-br','pageNumber':1,'pageSize':50,
                                                  'company':symbol[:4]}, separators=(',', ':')).encode()).decode()
             response = requests.get('https://sistemaswebb3-listados.b3.com.br/listedCompaniesProxy/CompanyCall/GetInitialCompanies/' + query, timeout=5)
@@ -74,7 +74,7 @@ def issuer_identity(symbol):
                 result['fiscal_year_end'] = info.get('fiscalYearEnd')
     except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError):
         logger.info('release_identity issuer=%s outcome=catalog_unavailable', symbol)
-    if not result.get('name') and re.fullmatch(r'[A-Z]{4}\d{1,2}', symbol):
+    if not result.get('name') and re.fullmatch(r'(?:[A-Z]{4}|B3SA)\d{1,2}', symbol):
         # B3's service fails at times; CVM's reference form names the company behind each trading code too.
         import cvm_registry
         found = cvm_registry.identity(symbol)
@@ -249,7 +249,7 @@ def fetch_release(symbol, year, quarter, *, connection=None, refresh=False, allo
         cached = stored(connection, symbol, year, quarter) if not refresh else None
         previous_identity = cached.get('_issuer', {}) if cached else {}
         identity = previous_identity if previous_identity.get('symbol') == symbol and previous_identity.get('name') else issuer_identity(symbol)
-        if market and ((market.upper() == 'B3') != bool(re.fullmatch(r'[A-Z]{4}\d{1,2}', symbol))) and market.upper() in ('B3','NASDAQ','NYSE','AMEX'):
+        if market and ((market.upper() == 'B3') != bool(re.fullmatch(r'(?:[A-Z]{4}|B3SA)\d{1,2}', symbol))) and market.upper() in ('B3','NASDAQ','NYSE','AMEX'):
             raise ReleaseError('issuer_mismatch')
         if identity.get('name'):
             fetcher.transcript_issuers = {**fetcher.transcript_issuers,

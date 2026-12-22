@@ -278,12 +278,20 @@ def diluted_net(net, dilution):
     return net * (dilution or 1) if net > 0 else net
 
 
+def known(year):
+    """Twelve months of flows without the lines that can't be below zero over a year and are, because a filing moved them
+    elsewhere, nor what is worked out from them."""
+    below = {k for k in ('da', 'capex', 'interestExpense', 'buyback') if (year.get(k) or 0) < 0}
+    below |= {result for line, result in (('da', 'ebitda'), ('capex', 'freeCash')) if line in below}
+    return {k: None if k in below else v for k, v in year.items()}
+
+
 def metrics_at(rows, i, price, shares, paid_per_share, annual=False):
     """Every multiple at row i: flows over the last four quarters, or the row's own full year when annual."""
     r = rows[i]
     ttm = (lambda field: r.get(field)) if annual else (lambda field: _ttm(rows, i, field))
-    revenue, ebit, ebitda, net, gross = (ttm(f) for f in ('revenue', 'ebit', 'ebitda', 'netIncome', 'grossProfit'))
-    da, fco, fcl, capex, rnd, sbc, interest, buyback = (ttm(f) for f in ('da', 'operatingCash', 'freeCash', 'capex', 'rnd', 'sbc', 'interestExpense', 'buyback'))
+    revenue, ebit, ebitda, net, gross, da, fco, fcl, capex, rnd, sbc, interest, buyback = known({f: ttm(f) for f in (
+        'revenue', 'ebit', 'ebitda', 'netIncome', 'grossProfit', 'da', 'operatingCash', 'freeCash', 'capex', 'rnd', 'sbc', 'interestExpense', 'buyback')}).values()
     cap = price * shares if price and shares else None
     # Earnings per share and P/E are diluted: options, convertibles and other dilutive securities count as shares.
     diluted = diluted_net(net, r.get('dilution'))
@@ -543,6 +551,7 @@ QUARTER_ROWS = 28  # every quarter read; Premium picks how many to see, the page
 
 def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=None, quarterly=False):
     """One line of the results table: the period's own figures and the ratios built from them."""
+    flows = flows if quarterly else known(flows)  # one quarter may take back part of the year
     out = {'end': row['end'].isoformat(), **{k: flows.get(k) for k in TABLE_FLOWS}, **{k: row.get(k) for k in TABLE_STOCKS}}
     if quarterly:
         # The company's own fiscal quarter; B3 companies report on the calendar, so theirs follows the end date.
@@ -552,7 +561,7 @@ def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=Non
     if out['da'] is not None:
         out['da'] = -abs(out['da'])  # a cost, shown as it reduces EBITDA down to EBIT
     if out['capex'] is not None:
-        out['capex'] = -abs(out['capex'])  # an outflow, shown as it takes the operating cash flow down to the free one
+        out['capex'] = -out['capex']  # an outflow, shown as it takes the operating cash flow down to the free one
     # A quarter's ratios on a year's basis need four quarters; one quarter alone would overstate debt against EBITDA.
     year_ebitda = ttm_ebitda if quarterly else flows.get('ebitda')
     debt, cash = row.get('debt'), row.get('cash')

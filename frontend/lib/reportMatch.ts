@@ -28,7 +28,7 @@ const ENDINGS = /(INCORPORATED|INC|CORPORATION|CORP|COMPANY|CO|HOLDINGS|HOLDING|
 // "VALE3" and a foreign ticker spelled "VALE" stay apart.
 function root(ticker: string) {
   const plain = key(ticker.replace(/\.SA$/i, ""));
-  const b3 = plain.match(/^([A-Z]{4})\d{1,2}$/);
+  const b3 = plain.match(/^([A-Z]{4}|B3SA)\d{1,2}$/);
   return b3 ? `B3:${b3[1]}` : CLASSES[plain] ?? plain;
 }
 
