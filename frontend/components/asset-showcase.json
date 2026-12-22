@@ -1,0 +1,155 @@
+{
+ "symbol": "WEGE3",
+ "price": 47.64,
+ "priceDate": "2026-12-21",
+ "balanceDate": "2026-09-30",
+ "indicators": 48,
+ "kpiCompanies": 81,
+ "annual": [
+  { "end": "2016-12-31", "revenue": 9367008000, "ebitda": 1406931000, "ebitdaMargin": 15.0201, "netIncome": 1117624000, "netMargin": 11.9315, "roe": 18.743, "netDebt": 1009663000, "netDebtEbitda": 0.7176, "operatingCash": 2130912000, "capex": -362625000, "freeCash": 1768287000 },
+  { "end": "2017-12-31", "revenue": 9523830000, "ebitda": 1466287000, "ebitdaMargin": 15.396, "netIncome": 1142149000, "netMargin": 11.9925, "roe": 16.9939, "netDebt": 893757000, "netDebtEbitda": 0.6095, "operatingCash": 1290136000, "capex": -265777000, "freeCash": 1024359000 },
+  { "end": "2018-12-31", "revenue": 11970090000, "ebitda": 1824054000, "ebitdaMargin": 15.2384, "netIncome": 1338319000, "netMargin": 11.1805, "roe": 17.3486, "netDebt": 1566414000, "netDebtEbitda": 0.8588, "operatingCash": 1299655000, "capex": -429403000, "freeCash": 870252000 },
+  { "end": "2019-12-31", "revenue": 13347434000, "ebitda": 2244517000, "ebitdaMargin": 16.8161, "netIncome": 1614581000, "netMargin": 12.0966, "roe": 18.5217, "netDebt": 338925000, "netDebtEbitda": 0.151, "operatingCash": 1907853000, "capex": -524482000, "freeCash": 1383371000 },
+  { "end": "2020-12-31", "revenue": 17469557000, "ebitda": 3267683000, "ebitdaMargin": 18.705, "netIncome": 2340873000, "netMargin": 13.3997, "roe": 20.2442, "netDebt": -2205560000, "netDebtEbitda": -0.675, "operatingCash": 3930032000, "capex": -558546000, "freeCash": 3371486000 },
+  { "end": "2021-12-31", "revenue": 23563338000, "ebitda": 4678521000, "ebitdaMargin": 19.8551, "netIncome": 3585947000, "netMargin": 15.2183, "roe": 26.3576, "netDebt": -925312000, "netDebtEbitda": -0.1978, "operatingCash": 939385000, "capex": -847344000, "freeCash": 92041000 },
+  { "end": "2022-12-31", "revenue": 29904722000, "ebitda": 5617144000, "ebitdaMargin": 18.7835, "netIncome": 4208084000, "netMargin": 14.0716, "roe": 28.3663, "netDebt": -991310000, "netDebtEbitda": -0.1765, "operatingCash": 2982930000, "capex": -1174410000, "freeCash": 1808520000 },
+  { "end": "2023-12-31", "revenue": 32503601000, "ebitda": 7090167000, "ebitdaMargin": 21.8135, "netIncome": 5731670000, "netMargin": 17.634, "roe": 33.0506, "netDebt": -3653393000, "netDebtEbitda": -0.5153, "operatingCash": 7021823000, "capex": -1658625000, "freeCash": 5363198000 },
+  { "end": "2024-12-31", "revenue": 37986941000, "ebitda": 8503013000, "ebitdaMargin": 22.384, "netIncome": 6042593000, "netMargin": 15.907, "roe": 27.2137, "netDebt": -3752362000, "netDebtEbitda": -0.4413, "operatingCash": 7252269000, "capex": -1850322000, "freeCash": 5401947000 },
+  { "end": "2025-12-31", "revenue": 40804110000, "ebitda": 9000037000, "ebitdaMargin": 22.0567, "netIncome": 6376219000, "netMargin": 15.6264, "roe": 36.6088, "netDebt": -1705676000, "netDebtEbitda": -0.1895, "operatingCash": 6451033000, "capex": -2691321000, "freeCash": 3759712000 },
+  { "end": "2026-09-30", "ttm": true, "revenue": 40719467000, "ebitda": 8952604000, "ebitdaMargin": 21.9861, "netIncome": 6268804000, "netMargin": 15.3951, "roe": 31.4118, "netDebt": -1729571000, "netDebtEbitda": -0.1932, "operatingCash": 6085319000, "capex": -3078186000, "freeCash": 3007133000 }
+ ],
+ "quarterly": [
+  { "end": "2025-03-31", "revenue": 10078571000, "ebitda": 2172994000, "ebitdaMargin": 21.5605, "netIncome": 1546036000, "netMargin": 15.3398, "roe": null, "netDebt": -1753936000, "netDebtEbitda": null, "operatingCash": 540543000, "capex": -621241000, "freeCash": -80698000 },
+  { "end": "2025-06-30", "revenue": 10207227000, "ebitda": 2259539000, "ebitdaMargin": 22.1367, "netIncome": 1591952000, "netMargin": 15.5963, "roe": null, "netDebt": -2399379000, "netDebtEbitda": null, "operatingCash": 1426302000, "capex": -583401000, "freeCash": 842901000 },
+  { "end": "2025-09-30", "revenue": 10271522000, "ebitda": 2275499000, "ebitdaMargin": 22.1535, "netIncome": 1650469000, "netMargin": 16.0684, "roe": null, "netDebt": -2565732000, "netDebtEbitda": null, "operatingCash": 2271486000, "capex": -672584000, "freeCash": 1598902000 },
+  { "end": "2025-12-31", "revenue": 10246790000, "ebitda": 2292005000, "ebitdaMargin": 22.368, "netIncome": 1587762000, "netMargin": 15.4952, "roe": 36.6088, "netDebt": -1705676000, "netDebtEbitda": -0.1895, "operatingCash": 2212702000, "capex": -814095000, "freeCash": 1398607000 },
+  { "end": "2026-03-31", "revenue": 9468313000, "ebitda": 2102802000, "ebitdaMargin": 22.2088, "netIncome": 1457187000, "netMargin": 15.3901, "roe": 35.4296, "netDebt": -2268066000, "netDebtEbitda": -0.254, "operatingCash": 1262449000, "capex": -622236000, "freeCash": 640213000 },
+  { "end": "2026-06-30", "revenue": 10143555000, "ebitda": 2212630000, "ebitdaMargin": 21.8132, "netIncome": 1558633000, "netMargin": 15.3657, "roe": 33.1579, "netDebt": -2683910000, "netDebtEbitda": -0.3021, "operatingCash": 1188789000, "capex": -778868000, "freeCash": 409921000 },
+  { "end": "2026-09-30", "revenue": 10860809000, "ebitda": 2345167000, "ebitdaMargin": 21.5929, "netIncome": 1665222000, "netMargin": 15.3324, "roe": 31.4118, "netDebt": -1729571000, "netDebtEbitda": -0.1932, "operatingCash": 1421379000, "capex": -862987000, "freeCash": 558392000 }
+ ],
+ "multiples": { "marketCap": 199889326479.24, "pe": 31.8935, "pb": 10.0161, "psr": 4.9089, "evEbitda": 22.1343, "pFcl": 66.4717, "grossMargin": 32.9581, "ebitdaMargin": 21.9861, "netMargin": 15.3951, "roe": 31.4118, "roic": 28.5493, "roa": 13.7367, "cagrRevenue5y": 18.4907, "cagrEbit5y": 23.2162, "cagrProfit5y": 22.1904, "cagrFco5y": 10.4197, "netDebtEbitda": -0.1932, "netDebtEquity": -0.0867, "debtEquity": 0.1881, "currentRatio": 1.5392, "quickRatio": 0.9355, "interestCoverage": 5.0623 },
+ "roe": [
+  { "time": "2016-12-31", "value": 18.743 },
+  { "time": "2017-12-31", "value": 16.9939 },
+  { "time": "2018-12-31", "value": 17.3486 },
+  { "time": "2019-12-31", "value": 18.5217 },
+  { "time": "2020-12-31", "value": 20.2442 },
+  { "time": "2021-12-31", "value": 26.3576 },
+  { "time": "2022-12-31", "value": 28.3663 },
+  { "time": "2023-12-31", "value": 33.0506 },
+  { "time": "2024-12-31", "value": 27.2137 },
+  { "time": "2025-12-31", "value": 36.6088 },
+  { "time": "2026-09-30", "value": 31.4118 }
+ ],
+ "kpis": [
+  {
+   "symbol": "VIVA3",
+   "company": "Vivara",
+   "kpi": {
+    "id": "stores",
+    "pt": "Número de lojas",
+    "en": "Stores",
+    "unit": "count",
+    "currency": null,
+    "unitLabel": null,
+    "chart": "bar",
+    "goodUp": true,
+    "rounded": null,
+    "notePt": "Lojas Vivara, Life, Panamá e quiosques.",
+    "noteEn": "Vivara, Life and Panama stores plus kiosks.",
+    "points": [
+     { "year": 2024, "quarter": 4, "value": 457 },
+     { "year": 2025, "quarter": 1, "value": 461 },
+     { "year": 2025, "quarter": 2, "value": 469 },
+     { "year": 2025, "quarter": 3, "value": 474 },
+     { "year": 2025, "quarter": 4, "value": 498 },
+     { "year": 2026, "quarter": 1, "value": 503 },
+     { "year": 2026, "quarter": 2, "value": 520 },
+     { "year": 2026, "quarter": 3, "value": 533 }
+    ]
+   }
+  },
+  {
+   "symbol": "RDOR3",
+   "company": "Rede D'Or",
+   "kpi": {
+    "id": "beds",
+    "pt": "Leitos operacionais",
+    "en": "Operating beds",
+    "unit": "count",
+    "currency": null,
+    "unitLabel": null,
+    "chart": "bar",
+    "goodUp": true,
+    "rounded": null,
+    "notePt": null,
+    "noteEn": null,
+    "points": [
+     { "year": 2024, "quarter": 3, "value": 9830 },
+     { "year": 2024, "quarter": 4, "value": 9857 },
+     { "year": 2025, "quarter": 1, "value": 10148 },
+     { "year": 2025, "quarter": 2, "value": 10413 },
+     { "year": 2025, "quarter": 3, "value": 10443 },
+     { "year": 2025, "quarter": 4, "value": 10351 },
+     { "year": 2026, "quarter": 1, "value": 10486 },
+     { "year": 2026, "quarter": 2, "value": 10596 },
+     { "year": 2026, "quarter": 3, "value": 10585 }
+    ]
+   }
+  },
+  {
+   "symbol": "MULT3",
+   "company": "Multiplan",
+   "kpi": {
+    "id": "occupancy",
+    "pt": "Taxa de ocupação",
+    "en": "Occupancy rate",
+    "unit": "pct",
+    "currency": null,
+    "unitLabel": null,
+    "chart": "line",
+    "goodUp": true,
+    "rounded": null,
+    "notePt": null,
+    "noteEn": null,
+    "points": [
+     { "year": 2024, "quarter": 4, "value": 96.7 },
+     { "year": 2025, "quarter": 1, "value": 96.3 },
+     { "year": 2025, "quarter": 2, "value": 96.1 },
+     { "year": 2025, "quarter": 3, "value": 96.3 },
+     { "year": 2025, "quarter": 4, "value": 96.6 },
+     { "year": 2026, "quarter": 1, "value": 96.4 },
+     { "year": 2026, "quarter": 2, "value": 96.2 },
+     { "year": 2026, "quarter": 3, "value": 96 }
+    ]
+   }
+  },
+  {
+   "symbol": "CAVA",
+   "company": "CAVA",
+   "kpi": {
+    "id": "restaurants",
+    "pt": "Número de restaurantes",
+    "en": "Restaurants, end of period",
+    "unit": "count",
+    "currency": null,
+    "unitLabel": null,
+    "chart": "bar",
+    "goodUp": true,
+    "rounded": null,
+    "notePt": null,
+    "noteEn": null,
+    "points": [
+     { "year": 2024, "quarter": 4, "value": 367 },
+     { "year": 2025, "quarter": 1, "value": 382 },
+     { "year": 2025, "quarter": 2, "value": 398 },
+     { "year": 2025, "quarter": 3, "value": 415 },
+     { "year": 2025, "quarter": 4, "value": 439 },
+     { "year": 2026, "quarter": 1, "value": 459 },
+     { "year": 2026, "quarter": 2, "value": 476 },
+     { "year": 2026, "quarter": 3, "value": 500 }
+    ]
+   }
+  }
+ ]
+}
