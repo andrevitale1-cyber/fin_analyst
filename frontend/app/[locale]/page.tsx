@@ -4,6 +4,7 @@ import { useLocale } from "next-intl";
 import AudienceCards from "@/components/AudienceCards";
 import LandingIntro from "@/components/LandingIntro";
 import AnalysisStory from "@/components/AnalysisStory";
+import AssetShowcase from "@/components/AssetShowcase";
 import SearchBenefit from "@/components/SearchBenefit";
 import RatingHistoryBenefit from "@/components/RatingHistoryBenefit";
 import ScoreScaleBenefit from "@/components/ScoreScaleBenefit";
@@ -39,6 +40,8 @@ function LandingPageContent({ locale }: { locale: string }) {
       <AudienceCards locale={locale} />
 
       <AnalysisStory locale={locale} />
+
+      <AssetShowcase locale={locale} />
 
       {/* --- SECÇÃO: FUNCIONALIDADES --- */}
       <div id="funcionalidades" className="flex flex-col">
