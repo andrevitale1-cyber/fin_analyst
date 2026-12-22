@@ -378,14 +378,12 @@ def multiples(symbol, price):
 
 def cvm_shares(symbol, price):
     """This ticker's share basis from the statements: CVM's per-class counts for B3, the SEC filing's count for US."""
-    if not B3.fullmatch(symbol):
-        rows = asset_market.quarters(symbol)
-        return rows[-1].get('shares') if rows else None
-    rows = asset_market.quarters(symbol)
-    if not rows or 'sharesOn' not in rows[-1]:
+    rows = asset_market.quarters(symbol) or asset_market.years(symbol)  # some companies only file their full years
+    if not rows:
         return None
-    # Without a quote there is no basis for this ticker: the company's raw count would misstate units and other classes.
-    return asset_market.class_basis(symbol, price, rows[-1])
+    # Without a quote there is no basis for a B3 ticker: the company's raw count would misstate units and other classes.
+    shares = asset_market.class_basis(symbol, price, rows[-1]) if B3.fullmatch(symbol) else rows[-1].get('shares')
+    return shares * asset_market.splits_since_counted(symbol, rows) if shares else None
 
 
 def shares_of(found, price):

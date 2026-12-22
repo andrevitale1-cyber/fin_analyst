@@ -43,9 +43,170 @@ def test_later_tags_fill_the_periods_the_first_tag_lacks():
 
 
 def test_debt_counts_short_term_borrowings_and_total_long_term_debt():
-    assert sec_statements._debt(10, 5, 100, None) == 115
-    assert sec_statements._debt(None, 5, None, 120) == 125
-    assert sec_statements._debt(None, None, None, None) is None
+    assert debt(LongTermDebtCurrent=10, ShortTermBorrowings=5, LongTermDebtNoncurrent=100) == 115
+    assert debt(ShortTermBorrowings=5, LongTermDebt=120) == 125
+    assert debt(LongTermDebtNoncurrent=100, DebtCurrent=30, LongTermDebtCurrent=10, ShortTermBorrowings=20) == 130  # DebtCurrent holds both
+
+
+def debt(owed=None, lately=None, signs=0, interest=0, bank=False, repaid=None, **lines):
+    lines = {'Assets': 1000, 'Liabilities': 400, **lines}
+    largest = max((v for k, v in lines.items() if sec_statements.OWED.search(k)), default=0) if owed is None else owed
+    series = lambda tag: {'2025-12-31': lines[tag]} if tag in lines else {}
+    return sec_statements._debt(series, '2025-12-31', '2025-12-31', (largest or None, lately if lately is not None else largest, signs), interest, bank, repaid)[0]
+
+
+def test_no_debt_only_with_evidence():
+    assert debt() == 0  # the balance sheet is there and nothing says money is owed
+    assert debt(Assets=0) is None  # no balance sheet
+    assert debt(lately=300) is None  # owed a quarter ago under a line of its own, and nothing says it was paid
+    assert debt(signs=200) is None  # a fair value of debt, or money borrowed this year
+    assert debt(interest=2e6) is None  # interest paid
+    assert debt(interest=2e6, repaid=20e6) == 0  # that of a debt repaid in the year, which the filing now states as zero
+    assert debt(interest=2e6, repaid=1e6) is None  # too much for it
+    assert debt(interest=2e6, repaid=0, Assets=2e9) == 0  # the fees of an unused credit line (Palantir)
+    assert debt(interest=2e6, repaid=20e6, LiabilitiesSubjectToCompromise=300) is None  # in bankruptcy, the debt is there (PG&E)
+
+
+def company(monkeypatch, flows, stocks, symbol='X'):
+    year = ('2025-01-01', '2025-12-31')
+    facts = {tag: {'units': {'USD': [entry(*year, v, '10-K')] if not isinstance(v, list) else [entry(*x) for x in v]}} for tag, v in flows.items()}
+    facts |= {tag: {'units': {'USD': [{'end': e, 'val': v, 'form': '10-Q', 'filed': e} for e, v in v.items()]}} for tag, v in stocks.items()}
+    monkeypatch.setattr(sec_statements.company_financials, '_KNOWN_CIKS', {symbol: 1})
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts, 'dei': {}})
+    return sec_statements.rows(symbol, 'annual')[-1]
+
+
+def test_a_filed_zero_counts_only_for_the_debt_due_after_a_year(monkeypatch):
+    balance = {'Assets': {'2025-12-31': 11e9}, 'Liabilities': {'2025-12-31': 6e9}}
+    flows = {'NetIncomeLoss': 5e8, 'InterestExpense': 27e6}
+    paid = {**balance, 'LongTermDebtNoncurrent': {'2025-03-31': 1e9, '2025-09-30': 0}}
+    assert company(monkeypatch, flows, paid)['debt'] == 0
+    # ServiceNow in 2022: nothing due within the year, and the notes under a tag it stopped using.
+    short = {**balance, 'LongTermDebtNoncurrent': {'2024-09-30': 1484e6}, 'LongTermDebtCurrent': {'2025-12-31': 0}}
+    assert company(monkeypatch, flows, short)['debt'] is None
+
+
+def test_cash_and_leases_come_whole_from_the_quarters_balance(monkeypatch):
+    # Cava: its short-term investments under the debt securities' own tag, its leases as two parts.
+    row = company(monkeypatch, {'NetIncomeLoss': 60}, {
+        'Assets': {'2025-12-31': 1500}, 'Liabilities': {'2025-12-31': 600}, 'CashAndCashEquivalentsAtCarryingValue': {'2025-12-31': 298},
+        'DebtSecuritiesAvailableForSaleExcludingAccruedInterestCurrent': {'2025-12-31': 130},
+        'OperatingLeaseLiabilityCurrent': {'2025-12-31': 37}, 'OperatingLeaseLiabilityNoncurrent': {'2025-12-31': 500}})
+    assert row['cash'] == 428 and row['debt'] == 0 and row['debtWithLeases'] == 537
+
+
+def test_part_of_the_debt_is_not_the_debt():
+    assert debt(LongTermDebtCurrent=20, owed=300) is None  # only the part due within a year, beside a larger line
+    assert debt(ConvertibleDebtNoncurrent=250) == 250
+    assert debt(LongTermDebtNoncurrent=100, LongTermDebtCurrent=10, DebtLongtermAndShorttermCombinedAmount=300) == 300
+
+
+def test_leases_stay_out_of_a_line_that_mixes_them():
+    assert debt(LongTermDebtAndCapitalLeaseObligations=100, LongTermDebtAndCapitalLeaseObligationsCurrent=10, FinanceLeaseLiabilityNoncurrent=40, FinanceLeaseLiabilityCurrent=4) == 66
+
+
+def test_one_line_under_two_names_counts_once():
+    # IBM states its short-term debt both ways; the finance leases don't come off only one of them.
+    ibm = dict(LongTermDebtAndCapitalLeaseObligations=570, LongTermDebtAndCapitalLeaseObligationsCurrent=68, ShortTermBorrowings=68, FinanceLeaseLiabilityCurrent=2)
+    assert debt(**ibm) == 638
+
+
+def test_a_total_smaller_than_the_convertibles_beside_it_is_not_the_debt():
+    # Supermicro: the "long-term debt" is its loans alone.
+    assert debt(LongTermDebt=40, ConvertibleLongTermNotesPayable=47) is None
+    assert debt(LongTermDebt=50, ConvertibleLongTermNotesPayable=47) == 50
+
+
+def test_a_banks_interest_is_its_deposits_too():
+    lines = dict(LongTermDebt=100, ShortTermBorrowings=20)
+    assert debt(interest=60, **lines) is None  # more interest than that debt bears: some of it is missing
+    assert debt(interest=60, bank=True, **lines) == 120
+    assert debt(interest=60, bank=True, LongTermDebt=100) is None  # nothing says the short-term part isn't missing
+    assert debt(interest=60, bank=True, DebtLongtermAndShorttermCombinedAmount=130) == 130
+    assert debt(interest=2e6, bank=True) is None  # and never zero
+
+
+def flow(field, **tags):
+    facts = {tag: {'units': {'USD': [entry(s, e, v) for s, e, v in spans]}} for tag, spans in tags.items()}
+    return sec_statements._flow(facts, field, [('2025-01-01', '2025-12-31'), ('2026-01-01', '2026-12-31')])[2].get('2026-09-30')
+
+
+def test_twelve_months_are_never_below_the_year_to_date():
+    year, before, now = ('2025-01-01', '2025-12-31'), ('2025-01-01', '2025-09-30'), ('2026-01-01', '2026-09-30')
+    # Devon: a full year filed below its own nine months; the next tag states it right.
+    assert flow('dividends', PaymentsOfDividends=[(*year, 319), (*before, 470), (*now, 887)],
+                PaymentsOfOrdinaryDividends=[(*year, 619), (*before, 470), (*now, 887)]) == 1036
+    # Fortinet: this year the second tag covers only part of the purchases.
+    assert flow('capex', PaymentsToAcquirePropertyPlantAndEquipment=[(*before, 322), (*now, 213)],
+                PaymentsToAcquireProductiveAssets=[(*year, 365), (*before, 322), (*now, 96)]) == 365 + 213 - 322
+    alone = flow('capex', PaymentsToAcquirePropertyPlantAndEquipment=[(*year, 24), (*before, 35), (*now, 29)])
+    assert alone != alone  # nothing else to go by: not a number, which the four quarters don't replace
+    assert flow('operatingCash', NetCashProvidedByUsedInOperatingActivities=[(*year, 24), (*before, 35), (*now, 29)]) == 18
+
+
+def test_amortization_adds_to_an_other_depreciation_that_leaves_it_out():
+    year, before, now = ('2025-01-01', '2025-12-31'), ('2025-01-01', '2025-09-30'), ('2026-01-01', '2026-09-30')
+    amortization = [(*year, 2250), (*before, 1700), (*now, 1629)]
+    # AMD states the two apart in its cash flow; only the note, once a year, has the depreciation by itself.
+    assert flow('da', OtherDepreciationAndAmortization=[(*year, 800), (*before, 580), (*now, 700)],
+                Depreciation=[(*year, 570)], AmortizationOfIntangibleAssets=amortization) == 3050 + 2329 - 2280
+    # Cummins' line has the amortization in it.
+    assert flow('da', OtherDepreciationAndAmortization=[(*year, 2830), (*before, 2300), (*now, 2400)],
+                Depreciation=[(*year, 570)], AmortizationOfIntangibleAssets=amortization) == 2930
+
+
+def test_a_small_restatement_of_the_depreciation_still_gives_ebitda(monkeypatch):
+    # eBay: the months a year before came again without what it sold, a fifth of the D&A and 3% of the EBITDA.
+    year, before, now = ('2025-01-01', '2025-12-31'), ('2025-01-01', '2025-09-30'), ('2026-01-01', '2026-09-30')
+    line = lambda y, b, n: {'units': {'USD': [entry(*year, y, '10-K', '2026-02-01'), entry(*before, b, filed='2025-11-01'), entry(*now, n, filed='2026-11-01')]}}
+    facts = {'NetIncomeLoss': line(2000, 1500, 1500), 'OperatingIncomeLoss': line(2400, 1800, 1900), 'DepreciationDepletionAndAmortization': line(420, 330, 330)}
+    facts['DepreciationDepletionAndAmortization']['units']['USD'].append(entry(*before, 250, filed='2026-11-01'))
+    facts['NetIncomeLoss']['units']['USD'].append(entry('2026-07-01', '2026-09-30', 500, filed='2026-11-01'))
+    monkeypatch.setattr(sec_statements.company_financials, '_KNOWN_CIKS', {'X': 1})
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts, 'dei': {}})
+    last = sec_statements.rows('X', 'quarterly')[-1]['ttm']
+    assert last['da'] is None and last['ebitda'] == 2500 + 420
+
+
+def test_an_average_count_is_on_the_basis_of_the_day_it_was_filed(monkeypatch):
+    # Alphabet files its counts by class. Its 2021 average was stated again after the 2022 split.
+    old, new = entry('2021-01-01', '2021-12-31', 1), entry('2021-01-01', '2021-12-31', 20)
+    old['filed'], new['filed'] = '2022-02-01', '2023-02-02'
+    income = {'units': {'USD': [entry('2021-01-01', '2021-12-31', 40, '10-K')]}}
+    facts = {'NetIncomeLoss': income, 'WeightedAverageNumberOfSharesOutstandingBasic': {'units': {'shares': [old, new]}}}
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts, 'dei': {}})
+    monkeypatch.setattr(sec_statements.company_financials, '_ticker_index', lambda: {'GOOGL': 1})
+    row, = sec_statements.rows('GOOGL', 'annual')
+    assert row['shares'] == 20 and row['counted'] == date(2023, 2, 2)
+
+
+def test_a_balance_sheet_count_is_on_the_basis_of_the_day_it_was_last_filed(monkeypatch):
+    # Alphabet's count at the end of 2021 came again, twenty times larger, in the reports after the 2022 split.
+    facts = {'us-gaap': {'NetIncomeLoss': {'units': {'USD': [entry('2021-01-01', '2021-12-31', 100, '10-K', '2022-02-02')]}},
+                         'CommonStockSharesOutstanding': {'units': {'shares': [
+                             {'end': '2021-12-31', 'val': 1, 'form': '10-K', 'filed': '2022-02-02'},
+                             {'end': '2021-12-31', 'val': 20, 'form': '10-Q', 'filed': '2022-07-27'}]}}}}
+    monkeypatch.setattr(sec_statements.company_financials, '_KNOWN_CIKS', {'X': 1})
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: facts)
+    [row] = sec_statements.rows('X', 'annual')
+    assert row['shares'] == 20 and row['counted'] == date(2022, 7, 27)
+
+
+def test_twelve_months_across_a_sold_business_are_not_a_number():
+    original = {('2025-01-01', '2025-12-31'): 400.0, ('2025-01-01', '2025-03-31'): 100.0, ('2026-01-01', '2026-03-31'): 80.0}
+    assert sec_statements._twelve(original, original, '2026-03-31') == 380
+    restated = {**original, ('2025-01-01', '2025-03-31'): 60.0}  # the quarter a year before, without what was sold
+    assert sec_statements._twelve(restated, original, '2026-03-31') != sec_statements._twelve(restated, original, '2026-03-31')
+
+
+def test_cash_flows_filed_for_any_twelve_months_are_no_fiscal_years(monkeypatch):
+    # Amazon files its cash flows for the twelve months to each quarter's end.
+    facts = {'Revenues': {'units': {'USD': [entry('2024-01-01', '2024-12-31', 90, '10-K'), entry('2025-01-01', '2025-12-31', 100, '10-K')]}},
+             'NetCashProvidedByUsedInOperatingActivities': {'units': {'USD': [entry('2024-01-01', '2024-12-31', 9, '10-K'), entry('2025-01-01', '2025-12-31', 10, '10-K'),
+                                                                              entry('2024-10-01', '2025-09-30', 8), entry('2025-04-01', '2026-03-31', 11)]}}}
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts, 'dei': {}})
+    monkeypatch.setattr(sec_statements.company_financials, '_ticker_index', lambda: {'AMZN': 1})
+    assert [r['end'].isoformat() for r in sec_statements.rows('AMZN', 'annual')] == ['2024-12-31', '2025-12-31']
 
 
 def test_microsofts_depreciation_line_gives_ebitda():
@@ -157,3 +318,30 @@ def test_a_company_that_files_its_counts_by_class_takes_its_weighted_shares(monk
     year = sec_statements.rows('META', 'annual')[-1]
     assert year['shares'] == 10 and asset_market._table_row(year, year, None)['eps'] == pytest.approx(23)
     assert [r['shares'] for r in sec_statements.rows('META', 'quarterly')] == [10, 12, 10, 10]  # the quarter's own, not the half year
+
+
+def revenue(**tags):
+    names = {'net': 'RevenueFromContractWithCustomerExcludingAssessedTax', 'taxed': 'RevenueFromContractWithCustomerIncludingAssessedTax',
+             'total': 'Revenues', 'bank': 'RevenuesNetOfInterestExpense'}
+    facts = {names[k]: {'units': {'USD': [entry(f'{y}-01-01', f'{y}-12-31', v, '10-K') for y, v in years.items()]}} for k, years in tags.items()}
+    years = [(f'{y}-01-01', f'{y}-12-31') for y in sorted({y for t in tags.values() for y in t})]
+    _, full, _, scope = sec_statements._flow(facts, 'revenue', years)
+    return {int(e[:4]): (v, scope[e]) for e, v in full.items()}
+
+
+def test_revenue_keeps_its_meaning_over_the_years():
+    # Mastercard: fees before rebates were larger, but the revenue it states today is after them.
+    found = revenue(net={2020: 236, 2021: 298}, total={2020: 153, 2021: 189, 2026: 363})
+    assert [found[y][0] for y in (2020, 2021, 2026)] == [153, 189, 363] and found[2021][1] == found[2026][1]
+    # American Express: the whole revenue only since 2024, the fees alone before; the two don't compare.
+    found = revenue(net={2021: 277, 2025: 413}, bank={2025: 722})
+    assert found[2021][0] == 277 and found[2025][0] == 722 and found[2021][1] != found[2025][1]
+    # Brown-Forman: sales with the excise on them are not the revenue when the filing also states them without.
+    assert [v for v, _ in revenue(net={2024: 42, 2025: 40}, taxed={2024: 53, 2025: 51}).values()] == [42, 40]
+
+
+def test_growth_needs_both_ends_on_one_scope():
+    rows = [{'end': date(y, 12, 31), 'revenue': v, 'scope': s, 'equity': 1.0} for y, v, s in ((2021, 100.0, 0), (2026, 200.0, 1))]
+    assert asset_market.metrics_at(rows, 1, None, None, None, annual=True)['cagrRevenue5y'] is None
+    rows[0]['scope'] = 1
+    assert round(asset_market.metrics_at(rows, 1, None, None, None, annual=True)['cagrRevenue5y'], 2) == 14.87

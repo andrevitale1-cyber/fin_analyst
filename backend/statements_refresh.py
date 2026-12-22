@@ -11,7 +11,11 @@ logger = logging.getLogger('uvicorn.error')
 BRASILIA = timezone(timedelta(hours=-3))
 NIGHT = range(2, 6)  # 2 to 6 AM in Brasília, when few people use the site
 STALE = timedelta(hours=30)  # older than this, the refresh runs at once instead of waiting for the night
-EQUITY = re.compile(r'[A-Z]{4}(3|4|5|6|7|8|11)')
+EQUITY = re.compile(r'(?:[A-Z]{4}|B3SA)(3|4|5|6|7|8|11)')  # B3's own code is the only one with a digit in its root
+# Trading codes missing or wrong in the company's own reference form, by CNPJ: a CVM code or "ADR" where the ticker
+# should be (BTG, CSN, CSN Mineração, MBRF), an end of trading that never was (Raízen), a class left out (Axia).
+CODES = {'30306294000145': ['BPAC11', 'BPAC3', 'BPAC5'], '33042730000104': ['CSNA3'], '08902291000115': ['CMIN3'],
+         '03853896000140': ['MBRF3'], '33453598000123': ['RAIZ4'], '00001180000126': ['AXIA6']}
 
 
 def listed():
@@ -29,6 +33,8 @@ def listed():
         digits = re.sub(r'\D', '', company.get('cnpj') or '')
         if EQUITY.fullmatch(ticker) and len(digits) == 14:
             out.setdefault(digits, []).append(ticker)
+    for digits, codes in CODES.items() if out else ():
+        out[digits] = [*out.get(digits, []), *(t for t in codes if t not in out.get(digits, []))]
     return out
 
 

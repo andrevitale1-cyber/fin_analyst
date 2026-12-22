@@ -16,7 +16,7 @@ def line(ref, start, end, code, desc, value, version=1, cnpj=CNPJ, scale='MIL'):
     return f'{cnpj};{ref};{version};BANCO PINE;20575;x;REAL;{scale};ÚLTIMO;{start};{end};{code};{desc};{value};S'
 
 
-def archive(kind, year, dre, bpa, bpp, shares, versions=((1,),), encoding='utf-8', individual=None):
+def archive(kind, year, dre, bpa, bpp, shares, versions=((1,),), encoding='utf-8', individual=None, consolidated=None):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w') as z:
         refs = sorted({r.split(';')[1] for r in dre + bpa + bpp})
@@ -26,8 +26,8 @@ def archive(kind, year, dre, bpa, bpp, shares, versions=((1,),), encoding='utf-8
         z.writestr(f'{kind}_cia_aberta_DRE_con_{year}.csv', (HEAD + '\n' + '\n'.join(dre)).encode(encoding))
         z.writestr(f'{kind}_cia_aberta_BPA_con_{year}.csv', (HEAD + '\n' + '\n'.join(bpa)).encode(encoding))
         z.writestr(f'{kind}_cia_aberta_BPP_con_{year}.csv', (HEAD + '\n' + '\n'.join(bpp)).encode(encoding))
-        for statement, lines in (individual or {}).items():
-            z.writestr(f'{kind}_cia_aberta_{statement}_ind_{year}.csv', (HEAD + '\n' + '\n'.join(lines)).encode(encoding))
+        for scope, statement, lines in ((s, *item) for s, extra in (('ind', individual), ('con', consolidated)) for item in (extra or {}).items()):
+            z.writestr(f'{kind}_cia_aberta_{statement}_{scope}_{year}.csv', (HEAD + '\n' + '\n'.join(lines)).encode(encoding))
         z.writestr(f'{kind}_cia_aberta_composicao_capital_{year}.csv',
                    'CNPJ_CIA;DT_REFER;VERSAO;DENOM_CIA;QT_ACAO_ORDIN_CAP_INTEGR;QT_ACAO_PREF_CAP_INTEGR;QT_ACAO_TOTAL_CAP_INTEGR;'
                    'QT_ACAO_ORDIN_TESOURO;QT_ACAO_PREF_TESOURO;QT_ACAO_TOTAL_TESOURO\n'
@@ -186,6 +186,12 @@ def test_results_table_with_the_last_twelve_months(monkeypatch):
     first, last = table['rows']
     assert first['netMargin'] == 10 and first['roe'] == 10 and first['payout'] == 50 and first['dy'] == pytest.approx(50 / 200 * 100)
     assert last['ttm'] and last['revenue'] == 1050 and last['netIncome'] == 115 and last['equity'] == 1100
+    assert table['financial'] is False
+    for r in (*annual, *quarters):
+        r['ebitda'] = None
+    assert asset_market.statement_table('ABCD3', 'annual', 10)['financial'] is True  # a bank: no EBITDA, no current assets
+    quarters[-1]['currentAssets'] = 500.0
+    assert asset_market.statement_table('ABCD3', 'annual', 10)['financial'] is False  # a company that only lacks the EBITDA
     monkeypatch.setattr(cvm_fundamentals, 'rows_for', lambda symbol, kind='quarterly': None)
     assert asset_market.statement_table('ABCD3', 'annual', 10)['pending'] is True
 
@@ -199,9 +205,37 @@ def test_debt_without_and_with_leases():
 
 
 def test_a_dividend_line_missing_in_the_quarter_before_counts_as_none_paid():
-    ytd = {'2025-03-31': {'revenue': 100.0}, '2025-06-30': {'revenue': 210.0, 'dividends': 30.0}}
+    ytd = {'2025-03-31': {'operatingCash': 100.0}, '2025-06-30': {'operatingCash': 210.0, 'dividends': -30.0}}
     quarters = cvm_fundamentals._quarterly(ytd)
-    assert quarters['2025-06-30'] == {'revenue': 110.0, 'dividends': 30.0}
+    assert quarters['2025-06-30'] == {'operatingCash': 110.0, 'dividends': -30.0}
+
+
+def test_a_line_renamed_in_one_quarter_is_not_booked_twice():
+    ytd = {f'2025-{e}': {'operatingCash': 1.0, **d} for e, d in (('03-31', {}), ('06-30', {'dividends': -50.0}), ('09-30', {}), ('12-31', {'dividends': -100.0}))}
+    quarters = cvm_fundamentals._quarterly(ytd)
+    assert quarters['2025-06-30']['dividends'] == -50.0
+    assert 'dividends' not in quarters['2025-09-30'] and 'dividends' not in quarters['2025-12-31']  # not the whole year in one quarter
+
+
+def test_financial_expenses_keep_the_sign_of_the_filing():
+    # Petrobras in 2025: a currency gain made the first quarter's expense an income; the year still adds up.
+    ytd = {f'2025-{e}': {'netTotal': 1.0, 'interestExpense': v} for e, v in (('03-31', 88.0), ('06-30', 124.0), ('09-30', 115.0), ('12-31', -33.0))}
+    rows = cvm_fundamentals._build(cvm_fundamentals._quarterly(ytd), {}, {})
+    assert [r['interestExpense'] for r in rows] == [-88.0, -36.0, 9.0, 148.0]
+    rows = [{**r, 'ebit': 90.0} for r in rows]
+    assert asset_market.metrics_at(rows, 3, None, None, None)['interestCoverage'] == 360 / 33
+
+
+def test_a_quarter_that_takes_back_part_of_the_year_keeps_its_sign():
+    ytd = {'2025-03-31': {'revenue': 100.0, 'capex': -50.0}, '2025-06-30': {'revenue': 210.0, 'capex': -40.0}}
+    assert cvm_fundamentals._quarterly(ytd)['2025-06-30']['capex'] == 10.0  # the two quarters still add up to 40 spent
+
+
+def test_a_fiscal_year_that_closes_in_june():
+    ytd = {'2025-06-30': {'revenue': 400.0, '_start': '2024-07-01'}, '2025-09-30': {'revenue': 90.0, '_start': '2025-07-01'},
+           '2025-12-31': {'revenue': 200.0, '_start': '2025-07-01'}}
+    quarters = cvm_fundamentals._quarterly(ytd)
+    assert quarters['2025-09-30']['revenue'] == 90.0 and quarters['2025-12-31']['revenue'] == 110.0 and '2025-06-30' not in quarters
 
 
 def test_new_cvm_lines_feed_the_indicators():
@@ -279,8 +313,46 @@ def test_buybacks_count_purchases_only():
     f = cvm_fundamentals._field
     assert f('DFC_MI', '6.03.04', 'AQUISICAO DE ACOES EM TESOURARIA') == 'buyback'
     assert f('DFC_MI', '6.03.04', 'RECOMPRA DE ACOES') == 'buyback'
-    assert f('DFC_MI', '6.03.04', 'ALIENACAO DE ACOES EM TESOURARIA') is None
-    assert f('DFC_MI', '6.03.04', 'ACOES EM TESOURARIA') is None
+    assert f('DFC_MI', '6.03.04', 'ALIENACAO DE ACOES EM TESOURARIA') == 'treasury'
+    assert f('DFC_MI', '6.03.04', 'ACOES EM TESOURARIA') == 'buyback'
+    assert f('DFC_MI', '6.03.04', '(COMPRA) VENDA DE ACOES EM TESOURARIA') == 'treasury'
+
+
+def test_a_direct_consolidated_cash_flow_is_not_added_to_the_indirect_individual_one():
+    ref = '2025-12-31'
+    flow = lambda total: [line(ref, '2025-01-01', ref, '6.01', 'Caixa Líquido Atividades Operacionais', total),
+                          line(ref, '2025-01-01', ref, '6.03.04', 'Juros sobre o Capital Próprio Pagos', -124)]
+    ytd = {}
+    zipped = archive('dfp', 2025, net(ref, 400), *balance(ref, 9000, 1010), [(ref, 1000, 0)], individual={'DFC_MI': flow(50)}, consolidated={'DFC_MD': flow(70)})
+    cvm_fundamentals._read(zipped, 'dfp', 2025, '62144175000120', None, ytd, {}, {})
+    assert ytd[ref]['dividends'] == -124_000 and ytd[ref]['operatingCash'] == 70_000
+
+
+def test_buybacks_netted_against_sales_are_unknown():
+    settled = lambda **v: cvm_fundamentals._settle({'2025-12-31': v})['2025-12-31'].get('buyback')
+    assert settled(buyback=-2.7) == -2.7 and settled() is None
+    assert settled(buyback=-19.0, treasury=-0.1) == -19.0  # a trace beside the purchases
+    ytd = {f'2025-{e}': {'operatingCash': 1.0, **d} for e, d in (('03-31', {'buyback': -2.0}), ('06-30', {'buyback': -2.0, 'treasury': -475.0}))}
+    rows = cvm_fundamentals._build(cvm_fundamentals._quarterly(ytd), {}, {})
+    assert [r['buyback'] for r in rows] == [2.0, None]
+    assert settled(buyback=59.0) != settled(buyback=59.0)  # a "purchase" that brought money in
+
+
+def test_dividends_stated_gross_of_their_tax_count():
+    f = lambda desc: cvm_fundamentals._field('DFC_MI', '6.03.04', desc)
+    assert f('PAGAMENTO DE DIVIDENDOS E JCP BRUTO DE IMPOSTO DE RENDA') == 'dividends'
+    assert f('PAGAMENTO DE JUROS SOBRE O CAPITAL PROPRIO E IMPOSTO DE RENDA') == 'dividends'
+    assert f('DIVIDENDOS PAGOS (CONTROLADORES E NAO CONTROLADORES)') == 'dividends'
+    assert f('DIVIDENDOS PAGOS A ACIONISTAS NAO CONTROLADORES') is None
+    assert f('IMPOSTO DE RENDA NA FONTE DO JUROS SOBRE CAPITAL PROPRIO PAGOS') is None
+
+
+def test_a_year_of_negative_capex_is_unknown_in_the_table():
+    row, flows = {'end': date(2025, 12, 31)}, {'operatingCash': 10.0, 'capex': -4.0, 'freeCash': 14.0}
+    year = asset_market._table_row(row, flows, None)
+    assert year['capex'] is None and year['freeCash'] is None
+    quarter = asset_market._table_row(row, flows, None, quarterly=True)  # one quarter may take back part of the year
+    assert quarter['capex'] == 4.0 and quarter['freeCash'] == 14.0
 
 
 def test_annual_growth_finds_the_year_five_years_back_by_date():
@@ -419,7 +491,7 @@ def test_kept_rows_carry_the_rules_they_were_read_under():
 
 
 def test_ev_over_free_cash_flow():
-    rows = [{'end': date(2025, 12, 31), 'netIncome': 100.0, 'operatingCash': 300.0, 'capex': -100.0, 'freeCash': 200.0,
+    rows = [{'end': date(2025, 12, 31), 'netIncome': 100.0, 'operatingCash': 300.0, 'capex': 100.0, 'freeCash': 200.0,
              'debt': 600.0, 'cash': 100.0, 'equity': 500.0}]
     m = asset_market.metrics_at(rows, 0, 10.0, 50.0, None, annual=True)
     assert m['evFcl'] == pytest.approx((500 + 500) / 200) and m['pFcl'] == pytest.approx(500 / 200)

@@ -36,7 +36,7 @@ def search_b3(query):
         return []
     return [{"name": x["name"], "ticker": x["symbol"], "market": "B3"}
             for x in data["results"] if isinstance(x, dict) and x.get("isActive") is True
-            and isinstance(x.get("name"), str) and re.fullmatch(r"[A-Z]{4}\d{1,2}", str(x.get("symbol", "")))
+            and isinstance(x.get("name"), str) and re.fullmatch(r"(?:[A-Z]{4}|B3SA)\d{1,2}", str(x.get("symbol", "")))
             and x.get("subType") in ("stock", "unit")]
 
 def _date_position(text, end_date):
@@ -52,7 +52,7 @@ def _date_position(text, end_date):
     return min(found) if found else -1
 
 def quarterly_context(ticker, document_text, year, quarter):
-    if (not _token() and ticker not in FREE_TICKERS) or not re.fullmatch(r"[A-Z]{4}\d{1,2}", ticker) or not document_text:
+    if (not _token() and ticker not in FREE_TICKERS) or not re.fullmatch(r"(?:[A-Z]{4}|B3SA)\d{1,2}", ticker) or not document_text:
         return None
     def fetch(kind):
         payload = _get(f"/stocks/{kind}", {"symbols": ticker, "period": "quarterly"}, public=ticker in FREE_TICKERS)

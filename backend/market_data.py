@@ -58,7 +58,7 @@ def complete_event_prices(snapshot, event):
 
 
 def completed_price_day(symbol):
-    b3 = bool(re.fullmatch(r'[A-Z]{4}\d{1,2}', symbol.replace('.SA', '')))
+    b3 = bool(re.fullmatch(r'(?:[A-Z]{4}|B3SA)\d{1,2}', symbol.replace('.SA', '')))
     now = datetime.now(ZoneInfo('America/Sao_Paulo' if b3 else 'America/New_York'))
     # Exclude an unfinished daily candle; allow time for the delayed consolidated feed to settle.
     day = now.date() if (now.hour, now.minute) >= ((18, 15) if b3 else (16, 15)) else now.date() - timedelta(days=1)
@@ -167,7 +167,7 @@ def publication_date(symbol, text, call=False):
         logger.info('market_reaction issuer=%s outcome=publication_date_unresolved candidates=%s', symbol, len(candidates))
         return ""
     event = next(iter(candidates))
-    if event > datetime.now(ZoneInfo('America/Sao_Paulo' if re.fullmatch(r'[A-Z]{4}\d{1,2}', symbol) else 'America/New_York')).date().isoformat():
+    if event > datetime.now(ZoneInfo('America/Sao_Paulo' if re.fullmatch(r'(?:[A-Z]{4}|B3SA)\d{1,2}', symbol) else 'America/New_York')).date().isoformat():
         return ''
     return event
 
@@ -333,7 +333,7 @@ def earnings_prices(symbol, event):
 
 def fetch_earnings_prices(symbol,event):
     day = datetime.strptime(event, '%Y-%m-%d')
-    if re.fullmatch(r'[A-Z]{4}\d{1,2}', symbol):
+    if re.fullmatch(r'(?:[A-Z]{4}|B3SA)\d{1,2}', symbol):
         snapshot = market_snapshot(symbol,'5y')
         return snapshot if complete_event_prices(snapshot,event) else yahoo_earnings_prices(symbol+'.SA',day)
     token = os.getenv('TWELVE_DATA_API_KEY', '').strip()
@@ -467,7 +467,7 @@ def _market_snapshot(symbol, period, quote_only=False):
     key = (symbol, "quote" if quote_only else period)
     if key in _cache and _cache[key][0] > time.monotonic():
         return _cache[key][1]
-    b3 = bool(re.fullmatch(r"[A-Z]{4}\d{1,2}", symbol))
+    b3 = bool(re.fullmatch(r"(?:[A-Z]{4}|B3SA)\d{1,2}", symbol))
     token = os.getenv("BRAPI_API_KEY" if b3 else "TWELVE_DATA_API_KEY", "").strip()
     try:
         if b3:

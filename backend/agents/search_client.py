@@ -74,7 +74,7 @@ class SearchClient:
             f'"{company}" Q{quarter} {year} earnings call transcript',
             f'"{company}" {quarter}T{str(year)[-2:]} transcrição teleconferência resultados',
         ]
-        if ticker and re.fullmatch(r"[A-Z]{4}\d{1,2}", ticker):
+        if ticker and re.fullmatch(r"(?:[A-Z]{4}|B3SA)\d{1,2}", ticker):
             queries.append(f'{ticker} {quarter}T{str(year)[-2:]} transcrição teleconferência')
         results, seen, failures = [], set(), 0
         for query in queries:

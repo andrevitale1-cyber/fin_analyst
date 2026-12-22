@@ -17,7 +17,7 @@ type Card = { analysis: { year: number; quarter: number; score: number | null } 
 const POPULAR: Company[] = [["Microsoft", "MSFT"], ["NVIDIA", "NVDA"], ["Apple", "AAPL"], ["Alphabet", "GOOGL"], ["Amazon", "AMZN"], ["Meta", "META"], ["Petrobras", "PETR4"], ["WEG", "WEGE3"], ["Vivara", "VIVA3"]]
   .map(([name, ticker]) => ({ name, ticker, market: /\d$/.test(ticker) ? "B3" : "Nasdaq" }));
 // The asset page reads B3 and US tickers; other exchanges' codes stay out of the list.
-const OPENS = /^[A-Z]{4}\d{1,2}$|^[A-Z]{1,5}([.-][A-Z]{1,2})?$/;
+const OPENS = /^([A-Z]{4}|B3SA)\d{1,2}$|^[A-Z]{1,5}([.-][A-Z]{1,2})?$/;
 
 export default function Home({ onOpenAnalysis, onNewAnalysis, onUpgrade, onUsageChange }: { onOpenAnalysis?: (id: number) => void; onNewAnalysis?: (company: { name: string; ticker: string; market: string }) => void; onUpgrade?: () => void; onUsageChange?: () => void }) {
   const en = useLocale() === "en";
