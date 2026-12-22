@@ -3,6 +3,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import BaseModel
+from account_limits import full_reports_enabled
 from report_auth import require_report_user
 
 router = APIRouter(prefix="/api/report-feedback", tags=["Report feedback"])
@@ -27,6 +28,8 @@ class Rating(BaseModel):
 
 
 def check_access(cur, kind, report_id, user_id):
+    if kind == "full" and not full_reports_enabled():
+        raise HTTPException(404, "Report not found")
     if kind == "full" and report_id in EDITORIAL_REPORTS:
         return
     if kind == "analysis":

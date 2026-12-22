@@ -12,10 +12,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params;
   const en = locale === "en";
   return {
-    title: en ? "Free stock research reports and investment theses" : "Relatórios de ações grátis: análises e teses de investimento",
+    title: en ? "Quarterly results analyses" : "Análises de resultados trimestrais",
     description: en
-      ? "Free in-depth reports on companies like Apple and NVIDIA: business quality, financials, risks and analyst views, with links to official sources."
-      : "Relatórios gratuitos e aprofundados sobre empresas como Apple e NVIDIA: qualidade do negócio, finanças, riscos e visão dos analistas, com links para as fontes oficiais.",
+      ? "Examples of AI analyses of companies' quarterly results, written from their official releases."
+      : "Exemplos de análises por IA de resultados trimestrais de empresas, feitas a partir dos releases oficiais.",
     alternates: pageAlternates(locale, "/relatorios"),
   };
 }
@@ -52,15 +52,15 @@ export default async function ReportsHub({ params }: Props) {
 
       <main className="max-w-5xl mx-auto px-6 py-16">
         <h1 className="text-4xl md:text-5xl font-bold text-white tracking-tight">
-          {en ? "Stock research reports" : "Relatórios de ações"}
+          {en ? "Results analyses" : "Análises de resultados"}
         </h1>
         <p className="mt-4 max-w-2xl text-lg text-gray-400">
           {en
-            ? "Free, in-depth reports on business quality, financials, risks and what analysts expect. Every figure links to its source."
-            : "Relatórios gratuitos e aprofundados sobre qualidade do negócio, finanças, riscos e o que os analistas esperam. Cada número tem link para a fonte."}
+            ? "Examples of what the AI writes from a company's official quarterly release."
+            : "Exemplos do que a IA escreve a partir do release oficial de cada trimestre."}
         </p>
 
-        <ul className="mt-12 grid gap-4 sm:grid-cols-2">
+        {reports.length > 0 && <ul className="mt-12 grid gap-4 sm:grid-cols-2">
           {reports.map(report => (
             <li key={report.id}>
               <a href={report.url} className="group flex items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.03] p-5 hover:border-white/30 hover:bg-white/[0.06] transition-colors">
@@ -77,7 +77,7 @@ export default async function ReportsHub({ params }: Props) {
               </a>
             </li>
           ))}
-        </ul>
+        </ul>}
 
         {(["quarterly", "call"] as const).map(kind => {
           const items = PUBLIC_ANALYSES.filter(a => a.kind === kind);

@@ -7,6 +7,7 @@ import { formatPeriod } from "../../../lib/analysisText";
 import DashboardSidebar from "../../../components/DashboardSidebar";
 import Home from "../../../components/Home";
 import ReportFeedback from "../../../components/ReportFeedback";
+import { FULL_REPORTS_ENABLED } from "../../../lib/publishedReports";
 import LanguageSwitcher from "../../../components/LanguageSwitcher";
 import QuarterlyUpdateNotice from "../../../components/QuarterlyUpdateNotice";
 import CompanyLogo from "../../../components/CompanyLogo";
@@ -72,8 +73,8 @@ function UpgradeModal({ onClose, userId, billingCycle: initialBillingCycle = 'mo
     if (checkout) requestTikTokEvent('InitiateCheckout', billingCycle);
   };
   const plans = [
-    { premium: true, name: 'Premium', description: en ? 'More tools for your investment research.' : 'Mais ferramentas para suas pesquisas de investimento.', features: en ? ['50 monthly analyses: results, calls and duels', 'Aggregated table and analysis history', 'Public and private company reports', 'Company comparison and PDF export'] : ['50 análises mensais: resultados, calls e duelos', 'Tabela agregada e histórico de análises', 'Relatórios públicos e privados', 'Comparação de empresas e exportação em PDF'] },
-    { premium: false, name: en ? 'Free' : 'Grátis', description: en ? 'Start exploring financial research.' : 'Comece a explorar pesquisas financeiras.', features: en ? ['10 quarterly or call analyses with no expiry date', 'Aggregated table and analysis history', 'Access to public company reports', 'No automatic renewal'] : ['10 análises de resultados ou calls sem prazo de validade', 'Tabela agregada e histórico de análises', 'Acesso aos relatórios públicos', 'Sem renovação automática'] },
+    { premium: true, name: 'Premium', description: en ? 'More tools for your investment research.' : 'Mais ferramentas para suas pesquisas de investimento.', features: en ? ['50 monthly analyses: results, calls and duels', 'Aggregated table and analysis history', 'Company comparison and PDF export'] : ['50 análises mensais: resultados, calls e duelos', 'Tabela agregada e histórico de análises', 'Comparação de empresas e exportação em PDF'] },
+    { premium: false, name: en ? 'Free' : 'Grátis', description: en ? 'Start exploring financial research.' : 'Comece a explorar pesquisas financeiras.', features: en ? ['10 quarterly or call analyses with no expiry date', 'Aggregated table and analysis history', 'No automatic renewal'] : ['10 análises de resultados ou calls sem prazo de validade', 'Tabela agregada e histórico de análises', 'Sem renovação automática'] },
   ];
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#050519]/80 p-3 backdrop-blur-sm sm:p-4">
@@ -799,15 +800,15 @@ export default function FinancialDashboard() {
               
               <div className="flex w-full flex-col gap-3 md:w-auto md:flex-row">
               <ExportAnalysisPdf analysisId={result.id} locale={locale} premium={isPremium} onUpgrade={() => setShowUpgradeModal(true)} />
-              <button onClick={() => {
+              {FULL_REPORTS_ENABLED && <button onClick={() => {
                 if (!result?.id) return;
                 const company = result.metadata?.ticker || result.metadata?.symbol || result.metadata?.empresa || result.metadata?.company || "";
                 router.push(company
                   ? `/${locale}/dashboard/reports?company=${encodeURIComponent(String(company))}`
                   : `/${locale}/dashboard/reports?analysisId=${encodeURIComponent(String(result.id))}`);
               }} disabled={!result?.id} className="w-full md:w-auto justify-center px-6 py-2.5 rounded-lg font-bold flex items-center gap-2 shadow-lg transition-all bg-sky-600 hover:bg-sky-700 text-white disabled:opacity-50">
-                <BookOpen size={18} /> {t('result.exploreFullReport')}
-              </button>
+                <BookOpen size={18} /> {locale === 'en' ? 'Explore full report' : 'Explorar relatório completo'}
+              </button>}
               </div>
             </div>
             

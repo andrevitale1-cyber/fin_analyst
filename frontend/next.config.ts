@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from 'next-intl/plugin';
-import { PUBLISHED_REPORTS, reportFile } from './lib/publishedReports';
+import { FULL_REPORTS_ENABLED, PUBLISHED_REPORTS, reportFile } from './lib/publishedReports';
 
 const withNextIntl = createNextIntlPlugin('./i18n/request.ts');
 
@@ -8,7 +8,8 @@ const nextConfig: NextConfig = {
   // Friendly report URLs serve the static HTML; old file URLs 308 to them.
   async rewrites() {
     return {
-      beforeFiles: PUBLISHED_REPORTS.flatMap(report => (["pt", "en"] as const).map(locale => ({
+      // While reports are off, the files in public/ answer 404: no page exists at this destination.
+      beforeFiles: !FULL_REPORTS_ENABLED ? [{ source: "/published-reports/:path*", destination: "/pt/published-reports" }] : PUBLISHED_REPORTS.flatMap(report => (["pt", "en"] as const).map(locale => ({
         source: `/${locale}/relatorios/${report.slug}`,
         destination: reportFile(report, locale),
       }))),
