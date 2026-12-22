@@ -9,7 +9,7 @@ const date = (t: string) => t.slice(5, 7) === "12" ? t.slice(0, 4) : `${t.slice(
 
 /** Yearly history as a line or as columns. Columns carry their values; on the line, a finger or the pointer over
  * the chart shows the year and the value of the point beneath it. With two series each gets its own scale.
- * With labels (small charts by quarter) they name each point, only the newest column carries its value and a line
+ * With labels (small charts by quarter) they name each point, columns carry their values only up to four and a line
  * gets its highest and lowest values beside it, so a small move doesn't read as a big one. */
 export default function HistoryChart({ series, mean, median, label, labels, en }: { series: ChartSeries[]; mean?: number | null; median?: number | null; label: string; labels?: string[]; en: boolean }) {
   const box = useRef<HTMLDivElement>(null), [at, setAt] = useState<number | null>(null);
@@ -68,7 +68,7 @@ export default function HistoryChart({ series, mean, median, label, labels, en }
       </svg>
       {/* Dots and labels are HTML, so the stretched drawing doesn't squash them. */}
       {series.map((s, k) => s.kind === "line" && at != null && s.points[at]?.value != null && <span key={`dot-${k}`} aria-hidden="true" className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white" style={{ left: `${x(at)}%`, top: scales[k](s.points[at].value as number), background: s.color }} />)}
-      {series.map((s, k) => s.kind === "bar" && s.points.map((p, i) => p.value == null || (labels && n > 4 && i !== newest[k]) ? null : <span key={`lbl-${k}-${i}`} aria-hidden="true"
+      {series.map((s, k) => s.kind === "bar" && s.points.map((p, i) => p.value == null || (labels && n > 4) ? null : <span key={`lbl-${k}-${i}`} aria-hidden="true"
         className="pointer-events-none absolute -translate-x-1/2 whitespace-nowrap text-[10px] font-medium tabular-nums leading-none text-[#4a4a57]"
         style={{ left: `${x(i)}%`, top: p.value >= 0 ? scales[k](p.value) - 12 : scales[k](p.value) + 2 }}>{(s.tag ?? s.format)(p.value)}</span>))}
       {labels && single && newest[0] >= 0 && <span aria-hidden="true" className="pointer-events-none absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ left: `${x(newest[0])}%`, top: scales[0](series[0].points[newest[0]].value as number), background: series[0].color }} />}
@@ -77,10 +77,10 @@ export default function HistoryChart({ series, mean, median, label, labels, en }
         const has = (j: number) => s.points[j]?.value != null && Number.isFinite(s.points[j].value);
         return has(i) && !has(i - 1) && !has(i + 1) ? <span key={`solo-${k}-${i}`} aria-hidden="true" className="pointer-events-none absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ left: `${x(i)}%`, top: scales[k](p.value as number), background: s.color }} /> : null;
       }))}
-      {at != null && <div className={`pointer-events-none absolute z-10 -translate-x-1/2 rounded-lg bg-[#1e1e2a] px-2 py-1 text-[11px] leading-4 text-white shadow ${highest < H / 2 ? "bottom-0" : "top-0"}`}
+      {at != null && <div className={`pointer-events-none absolute z-10 -translate-x-1/2 whitespace-nowrap rounded-lg bg-[#1e1e2a] px-2 py-1 text-[11px] leading-4 text-white shadow ${highest < H / 2 ? "bottom-0" : "top-0"}`}
         style={{ left: `${Math.max(14, Math.min(86, x(at)))}%` }}>
         <span className="block font-medium">{when(at)}</span>
-        {series.map(s => <span key={s.name} className="block tabular-nums">{series.length > 1 ? `${s.name}: ` : ""}{s.format(s.points[at]?.value ?? null)}</span>)}
+        {series.map(s => <span key={s.name} className="block tabular-nums">{series.length > 1 ? `${s.name}: ` : ""}{(s.tag ?? s.format)(s.points[at]?.value ?? null)}</span>)}
       </div>}
     </div>
     {labels ? <p aria-hidden="true" className="relative mt-1 h-4 text-[11px] tabular-nums text-[#70707d]">{labels.map((l, i) => (n - 1 - i) % Math.ceil(n / 5) === 0 && <span key={i} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${x(i)}%` }}>{l}</span>)}</p>

@@ -1,6 +1,6 @@
 {
  "AAOI": {"kpis": [
-   {"id": "revenueDataCenter", "pt": "Receita: data center", "en": "Revenue: data center", "unit": "money", "currency": "USD", "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": "O release do 1T26 não está guardado.", "noteEn": "The 1Q26 release is not stored.", "points": [
+   {"id": "revenueDataCenter", "pt": "Receita: data center", "en": "Revenue: data center", "unit": "money", "currency": "USD", "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": "Falta o 1T26.", "noteEn": "Q1 26 is missing.", "points": [
     {"year": 2024, "quarter": 4, "value": 44242000, "release": "2024Q4", "quote": "Datacenter\n$\n44,242\n$\n44,481"},
     {"year": 2025, "quarter": 1, "value": 32049000, "release": "2025Q1", "quote": "Datacenter\n32,049\n28,986"},
     {"year": 2025, "quarter": 2, "value": 44791000, "release": "2025Q2", "quote": "Datacenter\n44,791\n34,352"},
@@ -8,7 +8,7 @@
     {"year": 2025, "quarter": 4, "value": 74876000, "release": "2025Q4", "quote": "Datacenter\n74,876\n44,242"},
     {"year": 2026, "quarter": 2, "value": 107662000, "release": "2026Q2", "quote": "Datacenter\n107,662\n44,791"},
     {"year": 2026, "quarter": 3, "value": 155609000, "release": "2026Q3", "quote": "Datacenter\n155,609\n43,935"}]},
-   {"id": "revenueCatv", "pt": "Receita: TV a cabo", "en": "Revenue: cable TV (CATV)", "unit": "money", "currency": "USD", "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": "O release do 1T26 não está guardado.", "noteEn": "The 1Q26 release is not stored.", "points": [
+   {"id": "revenueCatv", "pt": "Receita: TV a cabo", "en": "Revenue: cable TV (CATV)", "unit": "money", "currency": "USD", "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": "Falta o 1T26.", "noteEn": "Q1 26 is missing.", "points": [
     {"year": 2024, "quarter": 4, "value": 52212000, "release": "2024Q4", "quote": "CATV\n52,212\n12,551"},
     {"year": 2025, "quarter": 1, "value": 64501000, "release": "2025Q1", "quote": "CATV\n$\n64,501\n$\n8,736"},
     {"year": 2025, "quarter": 2, "value": 56019000, "release": "2025Q2", "quote": "CATV\n$\n56,019\n$\n5,818"},
@@ -16,7 +16,7 @@
     {"year": 2025, "quarter": 4, "value": 54002000, "release": "2025Q4", "quote": "CATV\n$\n54,002\n$\n52,212"},
     {"year": 2026, "quarter": 2, "value": 80578000, "release": "2026Q2", "quote": "CATV\n$\n80,578\n$\n56,019"},
     {"year": 2026, "quarter": 3, "value": 110879000, "release": "2026Q3", "quote": "CATV\n$\n110,879\n$\n70,602"}]},
-   {"id": "revenueTelecom", "pt": "Receita: telecomunicações", "en": "Revenue: telecom", "unit": "money", "currency": "USD", "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": "O release do 1T26 não está guardado.", "noteEn": "The 1Q26 release is not stored.", "points": [
+   {"id": "revenueTelecom", "pt": "Receita: telecomunicações", "en": "Revenue: telecom", "unit": "money", "currency": "USD", "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": "Falta o 1T26.", "noteEn": "Q1 26 is missing.", "points": [
     {"year": 2024, "quarter": 4, "value": 3535000, "release": "2024Q4", "quote": "Telecom\n3,535\n2,818"},
     {"year": 2025, "quarter": 1, "value": 2937000, "release": "2025Q1", "quote": "Telecom\n2,937\n2,269"},
     {"year": 2025, "quarter": 2, "value": 1940000, "release": "2025Q2", "quote": "Telecom\n1,940\n2,379"},
@@ -338,7 +338,7 @@
     {"year": 2026, "quarter": 1, "value": 53800000000, "release": "2026Q3", "quote": "Total Gross Bookings $ 43.4 $ 37.2 $ 46.7 $ 46.7 $ 49.7 $ 43.0 $ 53.8 $ 51.0 $ 54.5"},
     {"year": 2026, "quarter": 2, "value": 51000000000, "release": "2026Q3", "quote": "Total Gross Bookings $ 43.4 $ 37.2 $ 46.7 $ 46.7 $ 49.7 $ 43.0 $ 53.8 $ 51.0 $ 54.5"},
     {"year": 2026, "quarter": 3, "value": 54500000000, "release": "2026Q3", "quote": "Total Gross Bookings $ 43.4 $ 37.2 $ 46.7 $ 46.7 $ 49.7 $ 43.0 $ 53.8 $ 51.0 $ 54.5"}]},
-   {"id": "flightTickets", "pt": "Passagens aéreas vendidas", "en": "Flight tickets", "unit": "count", "currency": null, "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": null, "noteEn": null, "points": [
+   {"id": "flightTickets", "pt": "Passagens aéreas vendidas", "en": "Flight tickets", "unit": "count", "currency": null, "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": null, "noteEn": null, "rounded": true, "points": [
     {"year": 2024, "quarter": 3, "value": 13000000, "release": "2026Q3", "quote": "Flight Tickets  13  14  16  16  17  18  21  17  21"},
     {"year": 2024, "quarter": 4, "value": 14000000, "release": "2026Q3", "quote": "Flight Tickets  13  14  16  16  17  18  21  17  21"},
     {"year": 2025, "quarter": 1, "value": 16000000, "release": "2026Q3", "quote": "Flight Tickets  13  14  16  16  17  18  21  17  21"},
@@ -681,7 +681,7 @@
     {"year": 2026, "quarter": 1, "value": 47500000, "release": "2026Q1", "quote": "volume de exames totalizou 47,5 milhões"},
     {"year": 2026, "quarter": 2, "value": 46700000, "release": "2026Q2", "quote": "volume de exames totalizou 46,7 milhões"},
     {"year": 2026, "quarter": 3, "value": 50600000, "release": "2026Q3", "quote": "volume de exames totalizou 50,6 milhões"}]},
-   {"id": "visits", "pt": "Atendimentos nas unidades", "en": "Patient visits", "unit": "count", "currency": null, "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": null, "noteEn": null, "points": [
+   {"id": "visits", "pt": "Atendimentos nas unidades", "en": "Patient visits", "unit": "count", "currency": null, "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": null, "noteEn": null, "rounded": true, "points": [
     {"year": 2024, "quarter": 4, "value": 3800000, "release": "2024Q4", "quote": "atendimentos atingiram 3,8 milhões"},
     {"year": 2025, "quarter": 1, "value": 3700000, "release": "2025Q1", "quote": "atendimentos atingiram 3,7 milhões"},
     {"year": 2025, "quarter": 2, "value": 4000000, "release": "2025Q2", "quote": "atendimentos atingiram 4,0 milhões"},
@@ -836,7 +836,7 @@
     {"year": 2026, "quarter": 1, "value": 17700000000, "release": "2026Q1", "quote": "Net Deposits\nwere $17.7 billion, an annualized growth rate of 22%"},
     {"year": 2026, "quarter": 2, "value": 21700000000, "release": "2026Q2", "quote": "Net Deposits\nwere $21.7 billion, an annualized growth rate of 28%"},
     {"year": 2026, "quarter": 3, "value": 15700000000, "release": "2026Q3", "quote": "Net Deposits\nwere $15.7 billion, an annualized growth rate of 17%"}]},
-   {"id": "goldSubscribers", "pt": "Assinantes do Robinhood Gold", "en": "Robinhood Gold subscribers", "unit": "count", "currency": null, "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": null, "noteEn": null, "points": [
+   {"id": "goldSubscribers", "pt": "Assinantes do Robinhood Gold", "en": "Robinhood Gold subscribers", "unit": "count", "currency": null, "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": null, "noteEn": null, "rounded": true, "points": [
     {"year": 2024, "quarter": 4, "value": 2600000, "release": "2024Q4", "quote": "Gold Subscribers\nincreased by 1.2 million, or 86%, year-over-year to 2.6 million."},
     {"year": 2025, "quarter": 1, "value": 3200000, "release": "2025Q1", "quote": "Gold Subscribers\nincreased by 1.5 million, or 90%, year-over-year to 3.2 million."},
     {"year": 2025, "quarter": 2, "value": 3500000, "release": "2025Q2", "quote": "Gold Subscribers\nincreased by 1.5 million, or 76%, year-over-year to 3.5 million."},
@@ -941,7 +941,7 @@
     {"year": 2026, "quarter": 1, "value": 7300000, "release": "2026Q1", "quote": "AI Cloud Services Revenue 7.3 7.0"},
     {"year": 2026, "quarter": 3, "value": 33600000, "release": "2026Q4", "quote": "AI Cloud Services Revenue 70.5 33.6"},
     {"year": 2026, "quarter": 4, "value": 70500000, "release": "2026Q4", "quote": "AI Cloud Services Revenue 70.5 33.6"},
-    {"year": 2027, "quarter": 1, "value": 135000000, "release": "2027Q1", "quote": "AI Cloud Services revenue 135 71"}]},
+    {"year": 2027, "quarter": 1, "value": 200000000, "release": "2027Q1", "quote": "Total AI Cloud revenue 200 71"}]},
    {"id": "revenueBitcoin", "pt": "Receita: mineração de Bitcoin", "en": "Revenue: Bitcoin mining", "unit": "money", "currency": "USD", "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": null, "noteEn": null, "points": [
     {"year": 2025, "quarter": 4, "value": 180300000, "release": "2026Q1", "quote": "Bitcoin Mining Revenue 232.9 180.3"},
     {"year": 2026, "quarter": 1, "value": 232900000, "release": "2026Q1", "quote": "Bitcoin Mining Revenue 232.9 180.3"},
@@ -1144,7 +1144,7 @@
     {"year": 2026, "quarter": 4, "value": 59300000000, "release": "2026Q4", "quote": "Microsoft Cloud revenue was $59.3 billion and increased 27%"},
     {"year": 2027, "quarter": 1, "value": 63900000000, "release": "2027Q1", "quote": "Microsoft Cloud revenue increased 30% to $63.9 billion."}]}]},
  "MU": {"kpis": [
-   {"id": "revenueCloudMemory", "pt": "Receita: memória para nuvem", "en": "Revenue: cloud memory", "unit": "money", "currency": "USD", "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": "A divisão atual por unidades vai até o 4T24 fiscal, e o 2T25 não foi publicado nela.", "noteEn": "The current unit split goes back to fiscal 4Q24; 2Q25 was not published on this basis.", "points": [
+   {"id": "revenueCloudMemory", "pt": "Receita: memória para nuvem", "en": "Revenue: cloud memory", "unit": "money", "currency": "USD", "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": "Falta o 2T25.", "noteEn": "Q2 25 is missing.", "points": [
     {"year": 2024, "quarter": 4, "value": 1449000000, "release": "2025Q4", "quote": "Cloud Memory Business Unit\nRevenue\n$\n4,543\n$\n3,386\n$\n1,449"},
     {"year": 2025, "quarter": 1, "value": 2648000000, "release": "2026Q1", "quote": "Cloud Memory Business Unit\nRevenue\n$\n5,284\n$\n4,543\n$\n2,648"},
     {"year": 2025, "quarter": 3, "value": 3386000000, "release": "2025Q4", "quote": "Cloud Memory Business Unit\nRevenue\n$\n4,543\n$\n3,386\n$\n1,449"},
@@ -1154,7 +1154,7 @@
     {"year": 2026, "quarter": 3, "value": 13769000000, "release": "2026Q3", "quote": "Cloud Memory Business Unit\nRevenue\n$\n13,769\n$\n7,749\n$\n3,386"},
     {"year": 2026, "quarter": 4, "value": 16283000000, "release": "2026Q4", "quote": "Cloud Memory Business Unit\nRevenue\n$\n16,283\n$\n13,769\n$\n4,543"},
     {"year": 2027, "quarter": 1, "value": 20909000000, "release": "2027Q1", "quote": "Cloud Memory Business Unit\nRevenue\n$\n20,909\n$\n16,283\n$\n5,284"}]},
-   {"id": "revenueCoreDataCenter", "pt": "Receita: data center", "en": "Revenue: core data center", "unit": "money", "currency": "USD", "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": "A divisão atual por unidades vai até o 4T24 fiscal, e o 2T25 não foi publicado nela.", "noteEn": "The current unit split goes back to fiscal 4Q24; 2Q25 was not published on this basis.", "points": [
+   {"id": "revenueCoreDataCenter", "pt": "Receita: data center", "en": "Revenue: core data center", "unit": "money", "currency": "USD", "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": "Falta o 2T25.", "noteEn": "Q2 25 is missing.", "points": [
     {"year": 2024, "quarter": 4, "value": 2048000000, "release": "2025Q4", "quote": "Core Data Center Business Unit\nRevenue\n$\n1,577\n$\n1,530\n$\n2,048"},
     {"year": 2025, "quarter": 1, "value": 2292000000, "release": "2026Q1", "quote": "Core Data Center Business Unit\nRevenue\n$\n2,379\n$\n1,577\n$\n2,292"},
     {"year": 2025, "quarter": 3, "value": 1530000000, "release": "2025Q4", "quote": "Core Data Center Business Unit\nRevenue\n$\n1,577\n$\n1,530\n$\n2,048"},
@@ -1164,7 +1164,7 @@
     {"year": 2026, "quarter": 3, "value": 11524000000, "release": "2026Q3", "quote": "Core Data Center Business Unit\nRevenue\n$\n11,524\n$\n5,687\n$\n1,530"},
     {"year": 2026, "quarter": 4, "value": 18002000000, "release": "2026Q4", "quote": "Core Data Center Business Unit\nRevenue\n$\n18,002\n$\n11,524\n$\n1,577"},
     {"year": 2027, "quarter": 1, "value": 20892000000, "release": "2027Q1", "quote": "Core Data Center Business Unit\nRevenue\n$\n20,892\n$\n18,002\n$\n2,379"}]},
-   {"id": "revenueMobileClient", "pt": "Receita: celulares e PCs", "en": "Revenue: mobile and client", "unit": "money", "currency": "USD", "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": "A divisão atual por unidades vai até o 4T24 fiscal, e o 2T25 não foi publicado nela.", "noteEn": "The current unit split goes back to fiscal 4Q24; 2Q25 was not published on this basis.", "points": [
+   {"id": "revenueMobileClient", "pt": "Receita: celulares e PCs", "en": "Revenue: mobile and client", "unit": "money", "currency": "USD", "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": "Falta o 2T25.", "noteEn": "Q2 25 is missing.", "points": [
     {"year": 2024, "quarter": 4, "value": 3019000000, "release": "2025Q4", "quote": "Mobile and Client Business Unit\nRevenue\n$\n3,760\n$\n3,255\n$\n3,019"},
     {"year": 2025, "quarter": 1, "value": 2608000000, "release": "2026Q1", "quote": "Mobile and Client Business Unit\nRevenue\n$\n4,255\n$\n3,760\n$\n2,608"},
     {"year": 2025, "quarter": 3, "value": 3255000000, "release": "2025Q4", "quote": "Mobile and Client Business Unit\nRevenue\n$\n3,760\n$\n3,255\n$\n3,019"},
@@ -1390,7 +1390,7 @@
     {"year": 2025, "quarter": 4, "value": 14.7, "release": "2025Q4", "quote": "SSS) apresentou crescimento de 14,7% no 4T25"},
     {"year": 2026, "quarter": 1, "value": 11.5, "release": "2026Q1", "quote": "SSS) apresentou crescimento de 11,5% no 1T26"},
     {"year": 2026, "quarter": 3, "value": 13.3, "release": "2026Q3", "quote": "SSS) apresentou crescimento de 13,3% no 3T26"}]},
-   {"id": "digitalShare", "pt": "Vendas digitais no varejo", "en": "Digital share of retail sales", "unit": "pct", "currency": null, "unitLabel": null, "chart": "line", "goodUp": true, "notePt": null, "noteEn": null, "points": [
+   {"id": "digitalShare", "pt": "Vendas digitais no varejo", "en": "Digital share of retail sales", "unit": "pct", "currency": null, "unitLabel": null, "chart": "line", "goodUp": true, "notePt": "Desde abril de 2026 inclui compras feitas na loja com o aplicativo.", "noteEn": "Since April 2026 it includes purchases made in the store with the app.", "points": [
     {"year": 2024, "quarter": 4, "value": 21.9, "release": "2024Q4", "quote": "participação recorde de 21,9%\ndas vendas do varejo no 4T24"},
     {"year": 2025, "quarter": 1, "value": 22.5, "release": "2025Q1", "quote": "as vendas do canal Digital representaram 22,5% da receita bruta de varejo"},
     {"year": 2025, "quarter": 2, "value": 24.4, "release": "2025Q2", "quote": "as vendas do canal Digital representaram 24,4% da receita bruta de varejo"},
@@ -1422,7 +1422,7 @@
     {"year": 2026, "quarter": 1, "value": 9.4, "release": "2026Q1", "quote": "O lifting cost do 1T26 foi de US$ 9,4/bbl"},
     {"year": 2026, "quarter": 2, "value": 8.9, "release": "2026Q2", "quote": "Lifting cost de US$ 8,9 por barril"},
     {"year": 2026, "quarter": 3, "value": 7.9, "release": "2026Q3", "quote": "O lifting cost do 3T26 foi de US$ 7,9/bbl"}]},
-   {"id": "salesVolume", "pt": "Barris vendidos", "en": "Barrels sold", "unit": "volume", "currency": null, "unitLabel": "milhões de barris", "chart": "bar", "goodUp": true, "notePt": null, "noteEn": null, "points": [
+   {"id": "salesVolume", "pt": "Barris vendidos", "en": "Barrels sold", "unit": "volume", "currency": null, "unitLabel": "milhões de barris", "chart": "bar", "goodUp": true, "notePt": null, "noteEn": null, "rounded": true, "points": [
     {"year": 2025, "quarter": 3, "value": 8.8, "release": "2025Q3", "quote": "In 3Q25, PRIO sold a total of 8.8 million barrels"},
     {"year": 2025, "quarter": 4, "value": 10.6, "release": "2025Q4", "quote": "In 4Q25, PRIO sold a total of 10.6 million barrels"},
     {"year": 2026, "quarter": 1, "value": 14.8, "release": "2026Q1", "quote": "No 1T26, a PRIO vendeu 14,8 milhões de barris"},
@@ -1455,7 +1455,7 @@
     {"year": 2025, "quarter": 4, "value": 1184000, "release": "2025Q4", "quote": "O Seguro Odonto atingiu 1.184 mil vidas"},
     {"year": 2026, "quarter": 1, "value": 1211000, "release": "2026Q1", "quote": "O Seguro Odonto atingiu 1.211 mil vidas"},
     {"year": 2026, "quarter": 2, "value": 1267000, "release": "2026Q2", "quote": "O Seguro Odonto atingiu 1.267 mil vidas"}]},
-   {"id": "insuredFleet", "pt": "Veículos segurados", "en": "Insured vehicles", "unit": "count", "currency": null, "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": "A empresa publica o número arredondado.", "noteEn": "The company reports a rounded figure.", "points": [
+   {"id": "insuredFleet", "pt": "Veículos segurados", "en": "Insured vehicles", "unit": "count", "currency": null, "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": "A empresa publica o número arredondado.", "noteEn": "The company reports a rounded figure.", "rounded": true, "points": [
     {"year": 2024, "quarter": 4, "value": 6000000, "release": "2024Q4", "quote": "• 6 milhıes de veículos na frota do 4T24"},
     {"year": 2025, "quarter": 1, "value": 6200000, "release": "2025Q1", "quote": "• 6,2 milhıes de veículos na frota do 1T25"},
     {"year": 2025, "quarter": 2, "value": 6200000, "release": "2025Q2", "quote": "• 6,2 milhıes de veículos na frota do 2T25"},
@@ -1728,7 +1728,7 @@
     {"year": 2026, "quarter": 2, "value": 152.91, "release": "2026Q3", "quote": "Postpaid ARPA\n$\n146.22\n$\n149.87\n$\n149.44\n$\n150.17\n$\n151.93\n$\n152.91\n$\n155.73"},
     {"year": 2026, "quarter": 3, "value": 155.73, "release": "2026Q3", "quote": "Postpaid ARPA\n$\n146.22\n$\n149.87\n$\n149.44\n$\n150.17\n$\n151.93\n$\n152.91\n$\n155.73"}]}]},
  "TOST": {"kpis": [
-   {"id": "arr", "pt": "Receita recorrente anual (ARR)", "en": "Annual recurring revenue (ARR)", "unit": "money", "currency": "USD", "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": "A empresa publica o número arredondado.", "noteEn": "The company reports a rounded figure.", "points": [
+   {"id": "arr", "pt": "Receita recorrente anual (ARR)", "en": "Annual recurring revenue (ARR)", "unit": "money", "currency": "USD", "unitLabel": null, "chart": "bar", "goodUp": true, "notePt": "A empresa publica o número arredondado.", "noteEn": "The company reports a rounded figure.", "rounded": true, "points": [
     {"year": 2024, "quarter": 4, "value": 1600000000, "release": "2024Q4", "quote": "Annualized recurring run-rate (ARR) increased 34% to over $1.6 billion as of December 31, 2024"},
     {"year": 2025, "quarter": 1, "value": 1700000000, "release": "2025Q1", "quote": "Annualized recurring run-rate (ARR) as of March 31, 2025 grew 31% to $1.7 billion"},
     {"year": 2025, "quarter": 2, "value": 1900000000, "release": "2025Q2", "quote": "Annualized recurring run-rate (ARR) as of June 30, 2025 grew 31% to $1.9 billion"},
@@ -1781,21 +1781,21 @@
     {"year": 2026, "quarter": 2, "value": 8704, "release": "2026Q3", "quote": "Supercharger stations 7,753 8,182 8,463 8,704 8,904"},
     {"year": 2026, "quarter": 3, "value": 8904, "release": "2026Q3", "quote": "Supercharger stations 7,753 8,182 8,463 8,704 8,904"}]}]},
  "TSM": {"kpis": [
-   {"id": "advancedNodeShare", "pt": "Chips avançados na receita (até 7 nm)", "en": "Advanced chips share (7 nm or less)", "unit": "pct", "currency": null, "unitLabel": null, "chart": "line", "goodUp": true, "notePt": "Parte da receita de wafers. O documento guardado do 4T25 não traz o dado.", "noteEn": "Share of wafer revenue. The stored 4Q25 document does not include it.", "points": [
+   {"id": "advancedNodeShare", "pt": "Chips avançados na receita (até 7 nm)", "en": "Advanced chips share (7 nm or less)", "unit": "pct", "currency": null, "unitLabel": null, "chart": "line", "goodUp": true, "notePt": "Parte da receita de wafers. Falta o 4T25.", "noteEn": "Share of wafer revenue. Q4 25 is missing.", "points": [
     {"year": 2025, "quarter": 1, "value": 73, "release": "2025Q1", "quote": "Advanced technologies, defined as 7-nanometer and more advanced technologies, accounted for 73% of total wafer revenue."},
     {"year": 2025, "quarter": 2, "value": 74, "release": "2025Q2", "quote": "Advanced technologies, defined as 7-nanometer and more advanced technologies, accounted for 74% of total wafer revenue."},
     {"year": 2025, "quarter": 3, "value": 74, "release": "2025Q3", "quote": "Advanced technologies, defined as 7-nanometer and more advanced technologies, accounted for 74% of total wafer revenue."},
     {"year": 2026, "quarter": 1, "value": 74, "release": "2026Q1", "quote": "Advanced technologies, defined as 7-nanometer and more advanced technologies, accounted for 74% of total wafer revenue."},
     {"year": 2026, "quarter": 2, "value": 77, "release": "2026Q2", "quote": "Advanced technologies, defined as 7-nanometer and more advanced technologies, accounted for 77% of total wafer revenue."},
     {"year": 2026, "quarter": 3, "value": 79, "release": "2026Q3", "quote": "Advanced technologies, defined as 7-nanometer and more advanced technologies, accounted for 79% of total wafer revenue."}]},
-   {"id": "node3Share", "pt": "Chips de 3 nm na receita", "en": "3 nm chips share of revenue", "unit": "pct", "currency": null, "unitLabel": null, "chart": "line", "goodUp": true, "notePt": "Parte da receita de wafers. O documento guardado do 4T25 não traz o dado.", "noteEn": "Share of wafer revenue. The stored 4Q25 document does not include it.", "points": [
+   {"id": "node3Share", "pt": "Chips de 3 nm na receita", "en": "3 nm chips share of revenue", "unit": "pct", "currency": null, "unitLabel": null, "chart": "line", "goodUp": true, "notePt": "Parte da receita de wafers. Falta o 4T25.", "noteEn": "Share of wafer revenue. Q4 25 is missing.", "points": [
     {"year": 2025, "quarter": 1, "value": 22, "release": "2025Q1", "quote": "shipments of 3-nanometer accounted for 22% of total wafer revenue"},
     {"year": 2025, "quarter": 2, "value": 24, "release": "2025Q2", "quote": "shipments of 3-nanometer accounted for 24% of total wafer revenue"},
     {"year": 2025, "quarter": 3, "value": 23, "release": "2025Q3", "quote": "shipments of 3-nanometer accounted for 23% of total wafer revenue"},
     {"year": 2026, "quarter": 1, "value": 25, "release": "2026Q1", "quote": "shipments of 3-nanometer accounted for 25% of total wafer revenue"},
     {"year": 2026, "quarter": 2, "value": 30, "release": "2026Q2", "quote": "3-nanometer accounted for 30%"},
     {"year": 2026, "quarter": 3, "value": 33, "release": "2026Q3", "quote": "3-nanometer accounted for 33%"}]},
-   {"id": "node5Share", "pt": "Chips de 5 nm na receita", "en": "5 nm chips share of revenue", "unit": "pct", "currency": null, "unitLabel": null, "chart": "line", "goodUp": true, "notePt": "Parte da receita de wafers. O documento guardado do 4T25 não traz o dado.", "noteEn": "Share of wafer revenue. The stored 4Q25 document does not include it.", "points": [
+   {"id": "node5Share", "pt": "Chips de 5 nm na receita", "en": "5 nm chips share of revenue", "unit": "pct", "currency": null, "unitLabel": null, "chart": "line", "goodUp": true, "notePt": "Parte da receita de wafers. Falta o 4T25.", "noteEn": "Share of wafer revenue. Q4 25 is missing.", "points": [
     {"year": 2025, "quarter": 1, "value": 36, "release": "2025Q1", "quote": "5-nanometer accounted for 36%"},
     {"year": 2025, "quarter": 2, "value": 36, "release": "2025Q2", "quote": "5-nanometer accounted for 36%"},
     {"year": 2025, "quarter": 3, "value": 37, "release": "2025Q3", "quote": "5-nanometer accounted for 37%"},

@@ -936,7 +936,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
   });
 
   return <div className="-mx-4 -mb-4 min-h-full bg-white p-4 text-[#1e1e2a] md:-m-8 md:p-8">
-    <div className="mx-auto max-w-[1360px] pb-20">
+    <div className="mx-auto max-w-[1600px] pb-20">
       {/* The bar sticks to the very top of the scrolling area, whose padding would otherwise leave a strip of page above it. */}
       <nav aria-label={en ? "Asset sections" : "Seções do ativo"} className="sticky -top-4 z-10 -mx-4 -mt-4 border-b border-[#ededf0] bg-white px-4 md:-top-8 md:-mx-8 md:-mt-8 md:px-8">
         <div className="flex items-center gap-3 overflow-x-auto no-scrollbar sm:gap-4">

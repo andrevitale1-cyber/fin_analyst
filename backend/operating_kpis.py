@@ -10,7 +10,7 @@ from portfolio import B3
 DATA = json.loads((Path(__file__).parent / 'data' / 'operating_kpis.json').read_text(encoding='utf-8'))
 _BY_ROOT = {symbol[:4]: symbol for symbol in DATA if B3.fullmatch(symbol)}
 FREE_QUARTERS = 3
-FIELDS = ('id', 'pt', 'en', 'unit', 'currency', 'unitLabel', 'chart', 'goodUp', 'notePt', 'noteEn')
+FIELDS = ('id', 'pt', 'en', 'unit', 'currency', 'unitLabel', 'chart', 'goodUp', 'rounded', 'notePt', 'noteEn')
 
 
 def source_symbol(symbol):

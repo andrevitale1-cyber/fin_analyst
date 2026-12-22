@@ -11,7 +11,7 @@ type Limited = { shown: number; total: number } | null | undefined;
 type ResultId = "revenue" | "ebitda" | "netIncome" | "freeCash" | "ebitdaMargin" | "netMargin" | "roe" | "equity";
 type Row = { end: string; ttm?: boolean; fiscalYear?: number; fiscalQuarter?: number } & Partial<Record<ResultId, number | null>>;
 type Statements = { key: string; rows: Row[]; currency: string; pending: boolean; failed?: boolean; limited?: Limited };
-type Kpi = { id: string; pt: string; en: string; unit: Unit; currency: string | null; unitLabel: string | null; chart: "bar" | "line"; goodUp: boolean | null; notePt: string | null; noteEn: string | null; points: { year: number; quarter: number; value: number }[] };
+type Kpi = { id: string; pt: string; en: string; unit: Unit; currency: string | null; unitLabel: string | null; chart: "bar" | "line"; goodUp: boolean | null; rounded: boolean | null; notePt: string | null; noteEn: string | null; points: { year: number; quarter: number; value: number }[] };
 type Kpis = { symbol: string; kpis: Kpi[]; limited?: Limited; releaseUrl?: string | null };
 
 // In order of interest: the first six the company has are shown, so a bank without EBITDA gets ROE and equity instead.
@@ -20,30 +20,30 @@ const SHOWN: Record<Period, number> = { annual: 10, quarterly: 12 };
 const KPI_COLOR = "#5266eb", RESULT_COLOR = "#1f8a5c";
 const known = (v: number | null | undefined): v is number => v != null && Number.isFinite(v);
 
-function formatter(unit: Unit, currency: string | null, unitLabel: string | null, en: boolean) {
+function formatter(unit: Unit, currency: string | null, unitLabel: string | null, en: boolean, digits = 1) {
   const locale = en ? "en-US" : "pt-BR";
   return (v: number | null) => !known(v) ? "—"
-    : unit === "pct" ? `${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(v)}%`
+    : unit === "pct" ? `${new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v)}%`
     : unit === "money" ? new Intl.NumberFormat(locale, { style: "currency", currency: currency || "BRL", notation: "compact", maximumSignificantDigits: 3 }).format(v)
-    : `${new Intl.NumberFormat(locale, Math.abs(v) >= 1e6 ? { notation: "compact", maximumSignificantDigits: 3 } : { maximumFractionDigits: 1 }).format(v)}${unitLabel ? ` ${unitLabel}` : ""}`;
+    : `${new Intl.NumberFormat(locale, Math.abs(v) >= 1e6 ? { notation: "compact", maximumSignificantDigits: 3 } : { maximumFractionDigits: 2 }).format(v)}${unitLabel ? ` ${unitLabel}` : ""}`;
 }
 
 // The newest value, its change from the same period a year before and the chart. Percentages change in points.
-function ChartCard({ title, note, labels, values, yearAgo, unit, currency, unitLabel = null, kind, goodUp = true, color, en }: { title: string; note?: string | null; labels: string[]; values: (number | null)[]; yearAgo: number | null; unit: Unit; currency: string | null; unitLabel?: string | null; kind: "bar" | "line"; goodUp?: boolean | null; color: string; en: boolean }) {
-  const show = formatter(unit, currency, unitLabel, en);
+function ChartCard({ title, note, labels, values, yearAgo, unit, currency, unitLabel = null, kind, goodUp = true, digits = 1, color, en }: { title: string; note?: string | null; labels: string[]; values: (number | null)[]; yearAgo: number | null; unit: Unit; currency: string | null; unitLabel?: string | null; kind: "bar" | "line"; goodUp?: boolean | null; digits?: number; color: string; en: boolean }) {
+  const show = formatter(unit, currency, unitLabel, en, digits);
   let last = values.length - 1;
   // The twelve-month column closes the drawing, but the headline is the last full period.
   if (labels[last] === "12m" || labels[last] === "LTM") last--;
   const now = values[last] ?? null;
   // From a loss, a percentage would mislead, so no change shows.
   const change = !known(now) || !known(yearAgo) ? null : unit === "pct" ? now - yearAgo : yearAgo > 0 ? (now / yearAgo - 1) * 100 : null;
-  const text = change == null ? "" : `${new Intl.NumberFormat(en ? "en-US" : "pt-BR", { signDisplay: "exceptZero", minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(change)}${unit === "pct" ? (en ? " pp" : " p.p.") : "%"}`;
-  const tone = change == null || goodUp == null || Math.abs(change) < 0.05 ? "text-[#70707d]" : (change > 0) === goodUp ? "text-[#1f8a4c]" : "text-[#b83535]";
+  const text = change == null ? "" : `${new Intl.NumberFormat(en ? "en-US" : "pt-BR", { signDisplay: "exceptZero", minimumFractionDigits: unit === "pct" ? digits : 1, maximumFractionDigits: unit === "pct" ? digits : 1 }).format(change)}${unit === "pct" ? (en ? " pp" : " p.p.") : "%"}`;
+  const tone = change == null || goodUp == null || Math.abs(change) < 0.005 ? "text-[#70707d]" : (change > 0) === goodUp ? "text-[#1f8a4c]" : "text-[#b83535]";
   return <li className="min-w-0 rounded-xl border border-[#ededf0] p-4">
     <h5 className="text-sm font-medium leading-5">{title}</h5>
     <p className="mt-1 flex flex-wrap items-baseline gap-x-2"><span className="text-xl tabular-nums">{show(now)}</span><span className="text-xs text-[#70707d]">{labels[last]}</span>
       {text && <span className={`text-xs font-medium tabular-nums ${tone}`}>{text} <span className="font-normal text-[#70707d]">{en ? "YoY" : "em 1 ano"}</span></span>}</p>
-    <HistoryChart en={en} label={title} labels={labels} series={[{ points: values.map((value, i) => ({ time: labels[i], value })), color, name: title, format: show, tag: formatter(unit, currency, null, en), kind }]} />
+    <HistoryChart en={en} label={title} labels={labels} series={[{ points: values.map((value, i) => ({ time: labels[i], value })), color, name: title, format: show, tag: formatter(unit, currency, null, en, digits), kind }]} />
     {note && <p className="mt-2 text-xs leading-5 text-[#70707d]">{note}</p>}
   </li>;
 }
@@ -51,12 +51,15 @@ function ChartCard({ title, note, labels, values, yearAgo, unit, currency, unitL
 const GRID = "mt-3 grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(260px,30%)),1fr))] gap-3";
 const quarterName = (year: number, quarter: number, en: boolean) => en ? `Q${quarter} ${String(year).slice(2)}` : `${quarter}T${String(year).slice(2)}`;
 
-// Every quarter from the first to the last, so one without a number leaves a gap instead of closing the ranks.
+// Every quarter from the first to the last, so one without a number leaves a gap instead of closing the ranks. A figure
+// the company rounds hard (2.5 billion) gives no yearly change: it would differ from the one in the release.
 function KpiCard({ kpi, en }: { kpi: Kpi; en: boolean }) {
   const at = new Map(kpi.points.map(p => [p.year * 4 + p.quarter - 1, p.value])), first = Math.min(...at.keys()), last = Math.max(...at.keys());
   const slots = Array.from({ length: last - first + 1 }, (_, i) => first + i);
-  return <ChartCard title={en ? kpi.en : kpi.pt} note={en ? kpi.noteEn : kpi.notePt} labels={slots.map(s => quarterName(Math.floor(s / 4), s % 4 + 1, en))} values={slots.map(s => at.get(s) ?? null)} yearAgo={at.get(last - 4) ?? null}
-    unit={kpi.unit} currency={kpi.currency} unitLabel={kpi.unitLabel} kind={kpi.chart} goodUp={kpi.goodUp} color={KPI_COLOR} en={en} />;
+  // Percentages keep the decimals the company publishes, so 1.02% and 0.97% don't both read as 1.0%.
+  const digits = Math.min(2, Math.max(1, ...kpi.points.map(p => String(p.value).split(".")[1]?.length ?? 0)));
+  return <ChartCard title={en ? kpi.en : kpi.pt} note={en ? kpi.noteEn : kpi.notePt} labels={slots.map(s => quarterName(Math.floor(s / 4), s % 4 + 1, en))} values={slots.map(s => at.get(s) ?? null)} yearAgo={kpi.rounded ? null : at.get(last - 4) ?? null}
+    unit={kpi.unit} currency={kpi.currency} unitLabel={kpi.unitLabel} kind={kpi.chart} goodUp={kpi.goodUp} digits={digits} color={KPI_COLOR} en={en} />;
 }
 
 /** Charts after the statements: the company's operating KPIs, by quarter, then its main results. The server already
@@ -92,7 +95,8 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
   const before = newest && full.find(r => Math.abs((Date.parse(newest.end) - Date.parse(r.end)) / 864e5 - 365) <= 15);
   // A bank's cash flow is its clients' money coming and going, not a result, so it stays out where there is no EBITDA.
   const bank = !rows.some(r => known(r.ebitda));
-  const cards = RESULTS.filter(([id]) => rows.filter(r => known(r[id])).length > 1 && !(bank && id === "freeCash")).slice(0, 6);
+  const ownRoe = kpis?.kpis.some(k => /\bROA?E\b/.test(k.pt));  // the company's own, computed its way, is enough
+  const cards = RESULTS.filter(([id]) => rows.filter(r => known(r[id])).length > 1 && !(bank && id === "freeCash") && !(id === "roe" && ownRoe)).slice(0, 6);
   const limited = data?.limited || kpis?.limited;
   return <div className="grid gap-7">
     {!!kpis?.kpis.length && <section>
