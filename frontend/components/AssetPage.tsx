@@ -264,7 +264,7 @@ function formatMetric(id: Metric, v: number | null | undefined, en: boolean, cur
 
 function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbol: string; id: Metric; name: string; authorized: Authorized; en: boolean; currency: string }) {
   const [points, setPoints] = useState<{ time: string; value: number; current?: boolean }[] | null>(null), [failed, setFailed] = useState(false);
-  const [kind, setKind] = useState<"line" | "bar">("line");
+  const [kind, setKind] = useState<"line" | "bar">("bar");
   const auth = useRef(authorized);
   useEffect(() => { auth.current = authorized; }, [authorized]);
   useEffect(() => {
@@ -278,6 +278,8 @@ function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbo
     return () => { live = false; window.clearTimeout(timer); };
   }, [symbol, id]);
   const show = (v: number | null) => formatMetric(id, v, en, currency);
+  // Money over a column drops the currency and the decimals that don't fit; the figures below keep both.
+  const short = MULTIPLE_KIND[id] === "money" ? (v: number | null) => v == null ? "—" : new Intl.NumberFormat(en ? "en-US" : "pt-BR", { notation: "compact", maximumSignificantDigits: 3 }).format(v) : undefined;
   const values = (points ?? []).map(p => p.value), min = Math.min(...values), max = Math.max(...values), mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
   const sorted = [...values].sort((a, b) => a - b), half = Math.floor(sorted.length / 2);
   const median = sorted.length ? (sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2) : null;
@@ -294,7 +296,7 @@ function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbo
         : values.length < 2 ? <p className="mt-2 text-sm text-[#70707d]">{["dividendYield", "payout", "dps", "totalYield", "dividendYield5y"].includes(id) ? (en ? "This indicator shows today's value only for now." : "Por enquanto este indicador mostra só o valor de hoje.") : (en ? "Not enough history yet." : "Ainda não há histórico suficiente.")}</p>
           : <>
             <HistoryChart key={kind} en={en} mean={mean} median={median} label={`${name} ${en ? "history" : "série histórica"}`}
-              series={[{ points, color: "#5266eb", name, format: show, kind }]} />
+              series={[{ points, color: "#5266eb", name, format: show, tag: short, kind }]} />
             <dl className="mt-3 grid grid-cols-3 gap-x-4 gap-y-2 text-sm sm:grid-cols-5">{([[en ? "Current" : "Atual", values[values.length - 1]], [en ? "Minimum" : "Mínimo", min], [en ? "Average" : "Média", mean], [en ? "Median" : "Mediana", median], [en ? "Maximum" : "Máximo", max]] as [string, number | null][]).map(([label, v]) => <div key={label}><dt className="text-xs text-[#70707d]">{label}</dt><dd className="tabular-nums">{show(v)}</dd></div>)}</dl>
             <p className="mt-3 text-xs text-[#70707d]">{en ? "Each point uses that fiscal year's results and the closing price at its end; the last one is today's value. Touch or hover the chart to see each year." : "Cada ponto usa os resultados do ano fiscal e o preço de fechamento no fim dele; o último é o valor de hoje. Toque ou passe o dedo no gráfico para ver cada ano."}{kind === "line" ? (en ? " The dashed blue line is the average and the dotted orange one the median." : " A linha tracejada azul é a média, e a pontilhada laranja, a mediana.") : ""}</p>
           </>}
