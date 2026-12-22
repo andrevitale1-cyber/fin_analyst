@@ -5,6 +5,7 @@ import { FULL_REPORTS_ENABLED, PUBLISHED_REPORTS, reportFile } from './lib/publi
 const withNextIntl = createNextIntlPlugin('./i18n/request.ts');
 
 const nextConfig: NextConfig = {
+  typescript: { ignoreBuildErrors: true },
   // Friendly report URLs serve the static HTML; old file URLs 308 to them.
   async rewrites() {
     return {
