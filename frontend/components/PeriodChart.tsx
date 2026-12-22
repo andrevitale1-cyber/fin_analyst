@@ -1,0 +1,113 @@
+"use client";
+
+import { useLayoutEffect, useRef, useState } from "react";
+import { known } from "../lib/periodChange";
+
+export type ChangeLine = { name: string; color: string; dashed?: boolean; values: (number | null)[]; digits: number; points: boolean };
+type Props = {
+  label: string; labels: string[]; values: (number | null)[]; kind: "bar" | "line"; color: string; en: boolean;
+  full: string[]; short: string[];  // each value as text: with its unit, and just the digits for narrow columns
+  units: string;  // what those digits are in, said under the chart when they stand alone
+  tagged: boolean; changes: ChangeLine[]; at: number | null; onPick: (at: number | null) => void;
+  tall?: boolean;  // fills the box it is in, instead of a card's fixed height
+};
+
+const AXIS = 20;
+const ems = (text: string) => [...text].reduce((w, c) => w + (/[.,\s]/.test(c) ? 0.3 : c === "%" ? 0.9 : 0.62), 0);  // in ems
+// On a line, a number goes below a point its neighbors are above, where the line isn't.
+const dips = (vs: (number | null)[], i: number) => { const near = [vs[i - 1], vs[i + 1]].filter(known); return near.length > 0 && near.reduce((a, b) => a + b, 0) / near.length > (vs[i] as number); };
+const halo = { paintOrder: "stroke", stroke: "#fff", strokeWidth: 3, strokeLinejoin: "round" } as const;
+
+export const LineKey = ({ color, dashed }: { color: string; dashed?: boolean }) => <svg width="16" height="8" aria-hidden="true" className="shrink-0"><line x1="0" x2="16" y1="4" y2="4" stroke={color} strokeWidth="2" strokeDasharray={dashed ? "4 3" : undefined} /></svg>;
+
+/** Columns or a line by period. The changes from a year or a quarter before are lines in a strip of their own above
+ * them: a second scale over the columns would suggest crossings that mean nothing. A finger or the pointer picks a
+ * period and the card around it shows the reading, so nothing covers the drawing. */
+export default function PeriodChart({ label, labels, values, kind, color, en, full, short, units, tagged, changes, at, onPick, tall }: Props) {
+  const box = useRef<HTMLDivElement>(null), [area, setArea] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const read = () => setArea({ w: el.clientWidth, h: el.clientHeight });
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  const n = labels.length, { w, h } = area;
+  // A line without its values gets its highest and lowest beside it, so a small move doesn't read as a big one.
+  const left = kind === "line" && !tagged ? 40 : 0, step = (w - left) / Math.max(n, 1), x = (i: number) => left + (i + 0.5) * step;
+  const size = tall && step >= 56 ? 12.5 : 10, width = (text: string) => ems(text) * size, widest = (texts: string[]) => Math.max(0, ...texts.map(width));
+
+  // Values lie flat where they fit the column, with the unit if there is room for it, and stand upright where they don't.
+  const texts = widest(full) <= step - 3 ? full : short, upright = widest(texts) > step - 2;
+  const room = tagged ? (upright ? widest(texts) + 6 : size + 5) : 6;
+  const strip = changes.length ? (tall ? Math.max(76, (h - AXIS) * 0.34) : 80) : 0, base = h - AXIS;
+  const nums = values.filter(known);
+  let lo = nums.length ? Math.min(...nums) : 0, hi = nums.length ? Math.max(...nums) : 1;
+  if (kind === "bar") { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  if (hi === lo) { hi += 1; lo -= kind === "bar" ? 0 : 1; }
+  const top = strip + room, bottom = base - (kind === "bar" ? (lo < 0 && tagged ? room : 1) : room);
+  const y = (v: number) => top + (hi - v) / (hi - lo) * (bottom - top);
+
+  const moves = changes.flatMap(c => c.values.filter(known));
+  let from = Math.min(...moves), to = Math.max(...moves);
+  const least = Math.max(1, Math.max(Math.abs(from), Math.abs(to)) * 0.2);  // 20.5% to 20.1% is not a fall
+  if (to - from < least) { const mid = (from + to) / 2; from = mid - least / 2; to = mid + least / 2; }
+  const cy = (v: number) => size + 7 + (to - v) / (to - from) * (strip - 2 * (size + 7));
+  const locale = en ? "en-US" : "pt-BR";
+  const say = (c: ChangeLine, v: number | null, unit: boolean) => !known(v) ? "" : `${new Intl.NumberFormat(locale, { signDisplay: "exceptZero", minimumFractionDigits: c.digits, maximumFractionDigits: c.digits }).format(v)}${unit && !c.points ? "%" : ""}`;
+  const moved = (unit: boolean) => changes.map(c => c.values.map(v => say(c, v, unit)));
+  const withUnit = moved(true), said = widest(withUnit.flat()) <= step - 2 ? withUnit : moved(false);
+  // When even the digits are too wide, every second or third period keeps its number, counting from the newest.
+  const every = Math.max(1, Math.ceil((widest(said.flat()) + 2) / step)), newest = Math.max(...changes.map(c => c.values.findLastIndex(known)));
+
+  const runs = (vs: (number | null)[], scale: (v: number) => number) => vs.reduce<string[][]>((acc, v, i) => {
+    if (known(v)) acc[acc.length - 1].push(`${x(i).toFixed(1)},${scale(v).toFixed(1)}`);
+    else if (acc[acc.length - 1].length) acc.push([]);
+    return acc;
+  }, [[]]).filter(r => r.length > 1);
+  const pick = (e: React.PointerEvent) => {
+    const r = box.current?.getBoundingClientRect();
+    if (r && n) onPick(Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left - left) / step))));
+  };
+  // Text at either end stays inside the drawing.
+  const within = (i: number, text: string, em = size) => Math.max(left + ems(text) * em / 2, Math.min(w - ems(text) * em / 2, x(i)));
+  const skip = Math.max(1, Math.ceil((Math.max(...labels.map(ems)) * 12 + 5) / step));
+  const muted = (i: number) => at != null && at !== i;
+
+  return <>
+    <div ref={box} role="img" aria-label={label} className={`relative select-none ${tall ? "mt-4 min-h-[180px] flex-1 touch-none" : "mt-3 touch-pan-y"}`} style={tall ? undefined : { height: 150 + AXIS + (changes.length ? 80 : 0) + (tagged && upright ? 20 : 0) }}
+      onPointerDown={pick} onPointerMove={pick} onPointerCancel={() => onPick(null)} onPointerLeave={e => { if (e.pointerType === "mouse") onPick(null); }}>
+      {w > 0 && <svg width={w} height={h} className="absolute inset-0 tabular-nums" aria-hidden="true" fontSize={size} fontWeight={500}>
+        {at != null && <line x1={x(at)} x2={x(at)} y1={0} y2={base} stroke="#c4c4cc" />}
+        {strip > 0 && moves.length > 0 && from < 0 && to > 0 && <><line x1={left} x2={w} y1={cy(0)} y2={cy(0)} stroke="#e4e4ea" /><text x={left} y={cy(0) - 3} fill="#70707d" style={halo}>0</text></>}
+        {kind === "bar" && values.map((v, i) => known(v) && <rect key={i} x={x(i) - step * 0.31} width={step * 0.62} y={Math.min(y(0), y(v))} height={Math.max(Math.abs(y(0) - y(v)), 0.8)} rx={Math.min(2, step * 0.1)} fill={color} opacity={muted(i) ? 0.45 : 0.9} />)}
+        {kind === "bar" && lo < 0 && <line x1={left} x2={w} y1={y(0)} y2={y(0)} stroke="#d5d5dc" />}
+        {kind === "line" && <>
+          {!tagged && nums.length > 0 && [hi, lo].map((v, k) => <text key={k} x={left - 6} y={y(v) + 4} textAnchor="end" fill="#70707d">{full[values.indexOf(v)]}</text>)}
+          {runs(values, y).map((run, k) => <polyline key={k} points={run.join(" ")} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" />)}
+          {values.map((v, i) => known(v) && (tagged || at === i || i === values.findLastIndex(known) || !(known(values[i - 1]) || known(values[i + 1]))) && <circle key={i} cx={x(i)} cy={y(v)} r={at === i ? 5 : 3.5} fill={color} stroke="#fff" strokeWidth={1.5} />)}
+        </>}
+        {tagged && values.map((v, i) => { if (!known(v)) return null;
+          const under = kind === "bar" ? v < 0 : dips(values, i), edge = y(v) + (under ? 1 : -1) * (kind === "line" ? 7 : 4);
+          return upright ? <text key={i} transform={`translate(${x(i) + 3.5} ${edge}) rotate(-90)`} textAnchor={under ? "end" : "start"} fill="#4a4a57" opacity={muted(i) ? 0.5 : 1} style={halo}>{texts[i]}</text>
+            : <text key={i} x={within(i, texts[i])} y={under ? edge + size - 3 : edge} textAnchor="middle" fill="#4a4a57" opacity={muted(i) ? 0.5 : 1} style={halo}>{texts[i]}</text>; })}
+        {changes.map((c, k) => <g key={c.name}>
+          {runs(c.values, cy).map((run, j) => <polyline key={j} points={run.join(" ")} fill="none" stroke={c.color} strokeWidth={2} strokeLinejoin="round" strokeDasharray={c.dashed ? "4 3" : undefined} />)}
+          {c.values.map((v, i) => known(v) && <circle key={i} cx={x(i)} cy={cy(v)} r={at === i ? 4.5 : 3} fill={c.color} stroke="#fff" strokeWidth={1.5} />)}
+          {c.values.map((v, i) => { if (!known(v) || (newest - i) % every) return null;
+            // Two lines: the lower one's number goes below it.
+            const other = changes[1 - k]?.values[i], under = known(other) ? v < other || (v === other && k === 1) : dips(c.values, i);
+            return <text key={`t${i}`} x={within(i, said[k][i])} y={cy(v) + (under ? size + 5 : -7)} textAnchor="middle" fill="#4a4a57" style={halo}>{said[k][i]}</text>; })}
+        </g>)}
+        {labels.map((l, i) => (n - 1 - i) % skip === 0 && <text key={i} x={within(i, l, 12)} y={h - 4} textAnchor="middle" fontSize={11} fontWeight={400} fill="#70707d">{l}</text>)}
+      </svg>}
+    </div>
+    {(changes.length > 0 || (tagged && texts === short && units)) && <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#70707d]">
+      {changes.map(c => <span key={c.name} className="inline-flex items-center gap-1.5"><LineKey color={c.color} dashed={c.dashed} />{c.name} ({c.points ? (en ? "pp" : "p.p.") : "%"})</span>)}
+      {tagged && texts === short && units && <span>{en ? "Values in" : "Valores em"} {units}</span>}</p>}
+    <div className="sr-only"><table><caption>{label}</caption><thead><tr><th>{en ? "Period" : "Período"}</th><th>{label}</th>{changes.map(c => <th key={c.name}>{c.name}</th>)}</tr></thead>
+      <tbody>{labels.map((l, i) => <tr key={i}><td>{l}</td><td>{full[i]}</td>{changes.map((c, k) => <td key={c.name}>{withUnit[k][i] || "—"}</td>)}</tr>)}</tbody></table></div>
+  </>;
+}
