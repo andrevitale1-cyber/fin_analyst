@@ -13,7 +13,7 @@ type Props = {
 };
 
 const AXIS = 20;
-const ems = (text: string) => [...text].reduce((w, c) => w + (/[.,\s]/.test(c) ? 0.3 : c === "%" ? 0.9 : 0.62), 0);  // in ems
+const ems = (text: string) => [...text].reduce((w, c) => w + (/[.,\s]/.test(c) ? 0.3 : /[%mM]/.test(c) ? 0.9 : 0.62), 0);  // in ems
 // On a line, a number goes below a point its neighbors are above, where the line isn't.
 const dips = (vs: (number | null)[], i: number) => { const near = [vs[i - 1], vs[i + 1]].filter(known); return near.length > 0 && near.reduce((a, b) => a + b, 0) / near.length > (vs[i] as number); };
 const halo = { paintOrder: "stroke", stroke: "#fff", strokeWidth: 3, strokeLinejoin: "round" } as const;
@@ -66,17 +66,17 @@ export default function PeriodChart({ label, labels, values, color, en, full, sh
   const moved = (points: string) => changes.map(c => c.values.map(v => say(c, v, points)));
   // Text at either end stays inside the drawing.
   const within = (i: number, text: string, em = size) => Math.max(ems(text) * em / 2, Math.min(w - ems(text) * em / 2, x(i)));
-  // Every change carries its unit. Where they don't all fit side by side, periods lose their numbers from the newest
-  // back, and the way of writing them that keeps the most numbers wins.
-  const spelled = moved(en ? " pp" : " p.p."), tight = moved("pp");
-  const { said, font, kept, edge } = ([[spelled, size], [spelled, size - 1], [tight, size], [tight, size - 1]] as [string[][], number][]).map(([said, font]) => {
-    const kept = new Set<number>();
-    let edge = Infinity;
-    for (let i = n - 1; i >= 0; i--) {
-      const text = said.map(t => t[i]).reduce((a, b) => ems(b) > ems(a) ? b : a, ""), middle = within(i, text, font), half = ems(text) * font / 2;
-      if (text && middle + half < edge) { kept.add(i); edge = middle - half - 1; }
+  // Every change carries its unit. Where they don't all fit side by side, the newest, the highest and the lowest keep
+  // their numbers first, then the others from the newest back; the way of writing them that keeps the most wins.
+  const spelled = moved(en ? " pp" : " p.p."), tight = moved("pp"), where = (v: number) => changes.map(c => c.values.indexOf(v)).find(i => i >= 0) ?? -1;
+  const order = [...new Set([Math.max(...changes.map(c => c.values.findLastIndex(known))), where(Math.max(...moves)), where(Math.min(...moves)), ...labels.map((_, i) => n - 1 - i)])];
+  const { said, font, kept } = ([[spelled, size], [spelled, size - 1], [tight, size], [tight, size - 1]] as [string[][], number][]).map(([said, font]) => {
+    const kept = new Map<number, [number, number]>();  // each period's number, from its left to its right
+    for (const i of order) {
+      const text = said.map(t => t[i] ?? "").reduce((a, b) => ems(b) > ems(a) ? b : a, ""), middle = within(i, text, font), half = ems(text) * font / 2;
+      if (text && [...kept.values()].every(([l, r]) => middle - half > r + 1 || middle + half < l - 1)) kept.set(i, [middle - half, middle + half]);
     }
-    return { said, font, kept, edge };
+    return { said, font, kept };
   }).reduce((best, form) => form.kept.size > best.kept.size ? form : best);
 
   const runs = (vs: (number | null)[], scale: (v: number) => number) => vs.reduce<string[][]>((acc, v, i) => {
@@ -96,7 +96,7 @@ export default function PeriodChart({ label, labels, values, color, en, full, sh
       onPointerDown={pick} onPointerMove={pick} onPointerCancel={() => onPick(null)} onPointerLeave={e => { if (e.pointerType === "mouse") onPick(null); }}>
       {w > 0 && <svg width={w} height={h} className="absolute inset-0 tabular-nums" aria-hidden="true" fontSize={size} fontWeight={500}>
         {at != null && <line x1={x(at)} x2={x(at)} y1={0} y2={base} stroke="#c4c4cc" />}
-        {strip > 0 && moves.length > 0 && from < 0 && to > 0 && <><line x1={0} x2={w} y1={cy(0)} y2={cy(0)} stroke="#e4e4ea" />{edge > 8 && <text x={0} y={cy(0) - 3} fill="#70707d" style={halo}>0</text>}</>}
+        {strip > 0 && moves.length > 0 && from < 0 && to > 0 && <><line x1={0} x2={w} y1={cy(0)} y2={cy(0)} stroke="#e4e4ea" />{[...kept.values()].every(([l]) => l > 8) && <text x={0} y={cy(0) - 3} fill="#70707d" style={halo}>0</text>}</>}
         {values.map((v, i) => known(v) && <rect key={i} x={x(i) - step * 0.31} width={step * 0.62} y={Math.min(y(0), y(v))} height={Math.max(Math.abs(y(0) - y(v)), 0.8)} rx={Math.min(2, step * 0.1)} fill={color} opacity={muted(i) ? 0.45 : 0.9} />)}
         {lo < 0 && <line x1={0} x2={w} y1={y(0)} y2={y(0)} stroke="#d5d5dc" />}
         {tagged && values.map((v, i) => { if (!known(v)) return null;

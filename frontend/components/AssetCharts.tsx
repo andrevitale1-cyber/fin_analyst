@@ -84,6 +84,8 @@ function Chart({ title, note, labels, values, changes, noChange, unit, currency,
     : wanted.length > 0 && !points && values.some(v => known(v) && v <= 0) ? (en ? "No change is shown from or into a negative number: the percentage would mislead." : "Sem variação quando um dos números é negativo: o percentual enganaria.")
     : missing.length > 0 ? (en ? `No earlier period to compare for ${missing.join(" and ")}.` : `Sem período anterior para comparar no ${missing.join(" e no ")}.`) : null;
   const short = points ? { texts: values.map(v => known(v) ? plain.format(v) : ""), scale: "" } : shortValues(values, en);
+  // Few columns have room for their numbers, and columns of almost the same height say nothing without them.
+  const nums = values.filter(known), alike = nums.length > 1 && Math.min(...nums) > 0.95 * Math.max(...nums);
   const symbol = unit === "money" ? new Intl.NumberFormat(en ? "en-US" : "pt-BR", { style: "currency", currency: currency || "BRL" }).formatToParts(1).find(p => p.type === "currency")?.value : null;
   const units = [symbol, short.scale, unitLabel].filter(Boolean).join(" ") || (points ? "%" : "");
   return <>
@@ -96,7 +98,7 @@ function Chart({ title, note, labels, values, changes, noChange, unit, currency,
       {tall && setOptions && <div className="max-sm:order-last max-sm:mt-3 max-sm:w-full"><OptionChips options={options} setOptions={setOptions} quarterly={quarterly} en={en} /></div>}
       {button}
     </div>
-    <PeriodChart label={title} labels={labels} values={values} color={color} en={en} full={values.map(tag)} short={short.texts} units={units} tagged={options.values || values.length <= 4} changes={lines} at={at} onPick={setAt} tall={tall} />
+    <PeriodChart label={title} labels={labels} values={values} color={color} en={en} full={values.map(tag)} short={short.texts} units={units} tagged={options.values || values.length <= 4 || alike} changes={lines} at={at} onPick={setAt} tall={tall} />
     {why && <p className="mt-2 text-xs leading-5 text-[#70707d]">{why}</p>}
     {note && <p className="mt-2 text-xs leading-5 text-[#70707d]">{note}</p>}
   </>;
