@@ -9,8 +9,8 @@ export default function CallAnalysisSection({ locale }: { locale: string }) {
   const english = locale === "en";
   const period = english ? "3Q/2026" : "3T/2026";
   const features = english
-    ? ["Results explained", "Figures from the call", "Capital allocation", "Guidance & outlook", "Risks & evasive points", "Analyst Q&A", "Metrics to follow", "Management tone"]
-    : ["O que explica o resultado", "Números citados na call", "Alocação de capital", "Guidance e perspectivas", "Riscos e pontos evasivos", "Perguntas dos analistas", "Métricas para acompanhar", "Tom da gestão"];
+    ? ["Results explained", "Figures from the call", "Capital allocation", "Guidance & outlook", "Analyst Q&A", "Metrics to follow", "Management tone"]
+    : ["O que explica o resultado", "Números citados na call", "Alocação de capital", "Guidance e perspectivas", "Perguntas dos analistas", "Métricas para acompanhar", "Tom da gestão"];
 
   return <section className={reportStyles.section} aria-labelledby="call-analysis-heading">
     <div className={`${reportStyles.layout} ${styles.layout}`}>

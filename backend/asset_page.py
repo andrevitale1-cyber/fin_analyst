@@ -199,7 +199,7 @@ AI_RULES = {
                 'that change the investment case, surprises against expectations, the main risks and what to watch next. '
                 'Then give the verdict of the analysis in one sentence. Return JSON {"points": [...], "verdict": "..."}.'),
     'call': ('Choose up to 3 sentences that sum up this earnings call, or that matter most for the company\'s future: guidance, '
-             'plans, risks and what management committed to. Name the predominant tone of management in one word. '
+             'plans and what management committed to. Name the predominant tone of management in one word. '
              'Return JSON {"points": [...], "tone": "..."}.'),
 }
 AI_SYSTEM = ('You pick highlights from a financial analysis. Use only facts and numbers written in the analysis; never add or change a '
