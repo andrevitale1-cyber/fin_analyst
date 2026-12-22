@@ -84,7 +84,10 @@ def parse(zipped, year):
         seen = latest.get(code, ('', -1))
         # The latest form decides, so a code it marks as no longer traded drops out even if an older one listed it.
         # One form can list a code twice (an ended segment beside the open one): any open row keeps it.
-        open_row = None if _field(row, 'Data_Fim_Negociacao') else cnpj
+        # An end on the very day trading began is a slip of the form (C&A), unless the listing ended too.
+        ended = _field(row, 'Data_Fim_Negociacao')
+        slip = ended and ended == _field(row, 'Data_Inicio_Negociacao') and not _field(row, 'Data_Fim_Listagem')
+        open_row = None if ended and not slip else cnpj
         if version > seen:
             latest[code], tickers[code] = version, open_row
         elif version == seen and open_row:

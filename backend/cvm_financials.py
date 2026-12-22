@@ -37,7 +37,7 @@ def normalized(text):
 def issuer_cnpj(company):
     fetcher = AutoFetcher()
     ticker = fetcher.resolve_ticker(company)
-    aliases = fetcher.transcript_issuers.get(ticker, ()) if re.fullmatch(r"[A-Z]{4}\d{1,2}", ticker) else ()
+    aliases = fetcher.transcript_issuers.get(ticker, ()) if re.fullmatch(r"(?:[A-Z]{4}|B3SA)\d{1,2}", ticker) else ()
     expected_cnpj = ISSUER_CNPJS.get(ticker)
     if not aliases and not expected_cnpj:
         return None

@@ -11,7 +11,7 @@ import styles from "./CompanySearch.module.css";
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api-finanalyzer.onrender.com";
 type Company = { name: string; ticker: string; market: string };
 // The asset page reads B3 and US tickers; other exchanges' codes stay out of the list.
-const OPENS = /^[A-Z]{4}\d{1,2}$|^[A-Z]{1,5}([.-][A-Z]{1,2})?$/;
+const OPENS = /^([A-Z]{4}|B3SA)\d{1,2}$|^[A-Z]{1,5}([.-][A-Z]{1,2})?$/;
 
 /** Runs when "/" is pressed outside a field. */
 export function useSlash(action: () => void) {

@@ -29,7 +29,7 @@ const COLUMNS_KEY = "finanalyser.portfolio.columns";
 export const message = (detail: unknown, en: boolean, fallback: string) => typeof detail === "string" ? (detail.split(" / ")[en ? 1 : 0] || detail) : fallback;
 const today = () => new Date().toLocaleDateString("en-CA");
 const blank = (status: Trade["status"]): Draft => ({ symbol: "", side: "buy", status, quantity: "", price: "", trade_date: today(), note: "" });
-const currencyOf = (symbol: string) => /^[A-Z]{4}\d{1,2}$/.test(symbol) ? "BRL" : "USD";
+const currencyOf = (symbol: string) => /^([A-Z]{4}|B3SA)\d{1,2}$/.test(symbol) ? "BRL" : "USD";
 const CLASSES: Record<AssetClass, { pt: string; en: string; color: string; icon: typeof Globe }> = {
   shares: { pt: "Ações", en: "Brazilian stocks", color: "#5266eb", icon: Building2 },
   stocks: { pt: "Stocks (EUA)", en: "US stocks", color: "#2bb3a3", icon: Globe },

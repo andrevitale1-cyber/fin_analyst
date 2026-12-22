@@ -88,7 +88,8 @@ def test_only_traded_shares_with_a_cnpj(monkeypatch):
     monkeypatch.setattr(cvm_registry, '_year_index', lambda y: {
         'WEGE3': {'cnpj': '84.429.695/0001-11'}, 'WEGE11': {'cnpj': '84.429.695/0001-11'},
         'WEGEA1': {'cnpj': '84.429.695/0001-11'}, 'XPTO3': {'cnpj': ''}})
-    assert job.listed() == {'84429695000111': ['WEGE3', 'WEGE11']}
+    monkeypatch.setattr(job, 'CODES', {'09346601000125': ('B3SA3',)})
+    assert job.listed() == {'84429695000111': ['WEGE3', 'WEGE11'], '09346601000125': ['B3SA3']}
 
 
 def test_a_change_in_the_reading_rules_reads_again_at_once(monkeypatch):

@@ -10,8 +10,8 @@ type Unit = "money" | "pct" | "count" | "volume";
 type Limited = { shown: number; total: number } | null | undefined;
 type ResultId = "revenue" | "ebitda" | "netIncome" | "freeCash" | "ebitdaMargin" | "netMargin" | "roe" | "equity";
 type Row = { end: string; ttm?: boolean; fiscalYear?: number; fiscalQuarter?: number } & Partial<Record<ResultId, number | null>>;
-type Statements = { key: string; rows: Row[]; currency: string; pending: boolean; failed?: boolean; limited?: Limited };
-type Kpi = { id: string; pt: string; en: string; unit: Unit; currency: string | null; unitLabel: string | null; chart: "bar" | "line"; goodUp: boolean | null; rounded: boolean | null; notePt: string | null; noteEn: string | null; points: { year: number; quarter: number; value: number }[] };
+type Statements = { key: string; rows: Row[]; currency: string; pending: boolean; financial?: boolean; failed?: boolean; limited?: Limited };
+export type Kpi = { id: string; pt: string; en: string; unit: Unit; currency: string | null; unitLabel: string | null; chart: "bar" | "line"; goodUp: boolean | null; rounded: boolean | null; notePt: string | null; noteEn: string | null; points: { year: number; quarter: number; value: number }[] };
 type Kpis = { symbol: string; kpis: Kpi[]; limited?: Limited; releaseUrl?: string | null };
 
 // In order of interest: the first six the company has are shown, so a bank without EBITDA gets ROE and equity instead.
@@ -53,7 +53,7 @@ const quarterName = (year: number, quarter: number, en: boolean) => en ? `Q${qua
 
 // Every quarter from the first to the last, so one without a number leaves a gap instead of closing the ranks. A figure
 // the company rounds hard (2.5 billion) gives no yearly change: it would differ from the one in the release.
-function KpiCard({ kpi, en }: { kpi: Kpi; en: boolean }) {
+export function KpiCard({ kpi, en }: { kpi: Kpi; en: boolean }) {
   const at = new Map(kpi.points.map(p => [p.year * 4 + p.quarter - 1, p.value])), first = Math.min(...at.keys()), last = Math.max(...at.keys());
   const slots = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   // Percentages keep the decimals the company publishes, so 1.02% and 0.97% don't both read as 1.0%.
@@ -81,7 +81,7 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
     const ask = () => authorized(`/api/assets/${encodeURIComponent(symbol)}/statements?period=${period}`).then(r => r.ok ? r.json() : Promise.reject(new Error("statements")))
       .then(body => { if (!live) return;
         const again = !!body.pending && ++tries <= 100;
-        setStatements({ key, rows: Array.isArray(body.rows) ? body.rows : [], currency: body.currency || "BRL", pending: again, limited: body.limited });
+        setStatements({ key, rows: Array.isArray(body.rows) ? body.rows : [], currency: body.currency || "BRL", pending: again, financial: body.financial, limited: body.limited });
         if (again) timer = window.setTimeout(ask, 6000); })
       .catch(() => { if (live) setStatements({ key, rows: [], currency: "BRL", pending: false, failed: true }); });
     ask();
@@ -93,8 +93,8 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
   const labels = rows.map(r => r.ttm ? (en ? "LTM" : "12m") : period === "annual" ? r.end.slice(0, 4) : r.fiscalQuarter && r.fiscalYear ? quarterName(r.fiscalYear, r.fiscalQuarter, en) : `${r.end.slice(5, 7)}/${r.end.slice(2, 4)}`);
   const newest = full[full.length - 1];
   const before = newest && full.find(r => Math.abs((Date.parse(newest.end) - Date.parse(r.end)) / 864e5 - 365) <= 15);
-  // A bank's cash flow is its clients' money coming and going, not a result, so it stays out where there is no EBITDA.
-  const bank = !rows.some(r => known(r.ebitda));
+  // A bank's cash flow is its clients' money coming and going, not a result, so it stays out there.
+  const bank = data?.financial ?? !rows.some(r => known(r.ebitda));
   const ownRoe = kpis?.kpis.some(k => /\bROA?E\b/.test(k.pt));  // the company's own, computed its way, is enough
   const cards = RESULTS.filter(([id]) => rows.filter(r => known(r[id])).length > 1 && !(bank && id === "freeCash") && !(id === "roe" && ownRoe)).slice(0, 6);
   const limited = data?.limited || kpis?.limited;

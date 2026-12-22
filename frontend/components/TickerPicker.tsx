@@ -18,7 +18,7 @@ export const QUICK: Company[] = [
 ];
 export const norm = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 // B3 tickers carry their class number (PETR4, HGLG11), so a typed one can be taken even when the catalogue misses it, like a fund.
-export const FULL_B3 = /^[A-Z]{4}\d{1,2}$/;
+export const FULL_B3 = /^([A-Z]{4}|B3SA)\d{1,2}$/;
 
 /** The ticker of a trade, picked from the same company search as New analysis, with the company's logo. */
 export default function TickerPicker({ value, onChange, authorized, en, id, anyTicker = false }: { value: string; onChange: (ticker: string) => void; authorized: Authorized; en: boolean; id: string; anyTicker?: boolean }) {
