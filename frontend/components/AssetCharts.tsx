@@ -24,8 +24,8 @@ function formatter(unit: Unit, currency: string | null, unitLabel: string | null
   const locale = en ? "en-US" : "pt-BR";
   return (v: number | null) => !known(v) ? "—"
     : unit === "pct" ? `${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(v)}%`
-    : unit === "money" ? new Intl.NumberFormat(locale, { style: "currency", currency: currency || "BRL", notation: "compact", minimumFractionDigits: 0, maximumFractionDigits: Math.abs(v) < 1000 ? 2 : 1 }).format(v)
-    : `${new Intl.NumberFormat(locale, Math.abs(v) >= 1e6 ? { notation: "compact", maximumFractionDigits: 1 } : { maximumFractionDigits: 1 }).format(v)}${unitLabel ? ` ${unitLabel}` : ""}`;
+    : unit === "money" ? new Intl.NumberFormat(locale, { style: "currency", currency: currency || "BRL", notation: "compact", maximumSignificantDigits: 3 }).format(v)
+    : `${new Intl.NumberFormat(locale, Math.abs(v) >= 1e6 ? { notation: "compact", maximumSignificantDigits: 3 } : { maximumFractionDigits: 1 }).format(v)}${unitLabel ? ` ${unitLabel}` : ""}`;
 }
 
 // The newest value, its change from the same period a year before and the chart. Percentages change in points.
