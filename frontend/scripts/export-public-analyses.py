@@ -25,7 +25,7 @@ def clean_quarterly(text):
     # Drop the "period confirmation" note and score line; drop the market-reaction block when it has no price table.
     text = re.sub(r'(?m)^\*\*(?:Period confirmation|Confirmação do período):\*\*.*\n*', '', text)
     text = re.sub(r'(?m)^(?:AI Quarter Score|Nota da IA para o trimestre):.*$', '', text)
-    market = re.search(r'\*\*(?:Market reaction|Reação do mercado):\*\*\n(.*?)(?=\*\*(?:AI Conclusion|Conclusão da IA):\*\*)', text, re.S)
+    market = re.search(r'\*\*(?:Market reaction|Reação do mercado):\*\*\n(.*?)(?=\*\*(?:AI Conclusion|Conclusão da IA):\*\*|\Z)', text, re.S)
     if market and '|' not in market.group(1):
         text = text.replace(market.group(0), '')
     return text.strip()

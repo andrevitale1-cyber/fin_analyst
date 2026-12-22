@@ -71,10 +71,11 @@ def test_call_highlights_read_the_new_themes_section():
     assert found["tone"] == "confiante" and len(found["points"]) == 2
 
 
-def test_call_prompt_has_no_risk_section():
+def test_call_prompt_has_no_risk_section_or_conclusion():
     from agents.prompt_builder import PromptBuilder
     pt = PromptBuilder().build_call_prompt("Apple", "1T/2026")
     en = PromptBuilder().build_call_prompt("Apple", "1T/2026", locale="en")
     assert "Riscos e perguntas" not in pt and "Risks and open questions" not in en
-    for prompt, titles in ((pt, ("**3. O que conferir", "**4. Conclusão da IA**")), (en, ("**3. What to check", "**4. AI Conclusion**"))):
-        assert all(title in prompt for title in titles) and "**5." not in prompt
+    assert "**3. O que conferir" in pt and "**3. What to check" in en
+    for prompt in (pt, en):
+        assert "**4." not in prompt and "Conclusão da IA" not in prompt and "AI Conclusion" not in prompt
