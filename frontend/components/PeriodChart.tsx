@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { known } from "../lib/periodChange";
 
 export type ChangeLine = { name: string; color: string; dashed?: boolean; values: (number | null)[]; digits: number; points: boolean };
@@ -34,6 +34,15 @@ export default function PeriodChart({ label, labels, values, kind, color, en, fu
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
+  // A touch keeps its reading until one lands outside the chart.
+  const picked = at != null, clear = useRef(onPick);
+  useEffect(() => { clear.current = onPick; }, [onPick]);
+  useEffect(() => {
+    if (!picked) return;
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) clear.current(null); };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [picked]);
   const n = labels.length, { w, h } = area;
   // A line without its values gets its highest and lowest beside it, so a small move doesn't read as a big one.
   const left = kind === "line" && !tagged ? 40 : 0, step = (w - left) / Math.max(n, 1), x = (i: number) => left + (i + 0.5) * step;
@@ -93,14 +102,15 @@ export default function PeriodChart({ label, labels, values, kind, color, en, fu
           const under = kind === "bar" ? v < 0 : dips(values, i), edge = y(v) + (under ? 1 : -1) * (kind === "line" ? 7 : 4);
           return upright ? <text key={i} transform={`translate(${x(i) + 3.5} ${edge}) rotate(-90)`} textAnchor={under ? "end" : "start"} fill="#4a4a57" opacity={muted(i) ? 0.5 : 1} style={halo}>{texts[i]}</text>
             : <text key={i} x={within(i, texts[i])} y={under ? edge + size - 3 : edge} textAnchor="middle" fill="#4a4a57" opacity={muted(i) ? 0.5 : 1} style={halo}>{texts[i]}</text>; })}
-        {changes.map((c, k) => <g key={c.name}>
+        {changes.map(c => <g key={c.name}>
           {runs(c.values, cy).map((run, j) => <polyline key={j} points={run.join(" ")} fill="none" stroke={c.color} strokeWidth={2} strokeLinejoin="round" strokeDasharray={c.dashed ? "4 3" : undefined} />)}
           {c.values.map((v, i) => known(v) && <circle key={i} cx={x(i)} cy={cy(v)} r={at === i ? 4.5 : 3} fill={c.color} stroke="#fff" strokeWidth={1.5} />)}
-          {c.values.map((v, i) => { if (!known(v) || (newest - i) % every) return null;
+        </g>)}
+        {/* The numbers come after both lines, so neither line crosses them. */}
+        {changes.map((c, k) => c.values.map((v, i) => { if (!known(v) || (newest - i) % every) return null;
             // Two lines: the lower one's number goes below it.
             const other = changes[1 - k]?.values[i], under = known(other) ? v < other || (v === other && k === 1) : dips(c.values, i);
-            return <text key={`t${i}`} x={within(i, said[k][i])} y={cy(v) + (under ? size + 5 : -7)} textAnchor="middle" fill="#4a4a57" style={halo}>{said[k][i]}</text>; })}
-        </g>)}
+            return <text key={`${k}-${i}`} x={within(i, said[k][i])} y={cy(v) + (under ? size + 5 : -7)} textAnchor="middle" fill="#4a4a57" style={halo}>{said[k][i]}</text>; }))}
         {labels.map((l, i) => (n - 1 - i) % skip === 0 && <text key={i} x={within(i, l, 12)} y={h - 4} textAnchor="middle" fontSize={11} fontWeight={400} fill="#70707d">{l}</text>)}
       </svg>}
     </div>

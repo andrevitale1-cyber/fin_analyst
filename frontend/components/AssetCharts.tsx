@@ -21,6 +21,7 @@ const SHOWN: Record<Period, number> = { annual: 10, quarterly: 12 };
 const KPI_COLOR = "#5266eb", RESULT_COLOR = "#1f8a5c";
 type Options = { values: boolean; yoy: boolean; qoq: boolean };
 type Changes = { yoy: (number | null)[]; qoq: (number | null)[] | null };  // no quarter on quarter change between years
+const OPTIONS_KEY = "finanalyser.charts.options";
 const LINES = { yoy: "#c2610c", qoq: "#b0338f" };
 
 function formatter(unit: Unit, currency: string | null, unitLabel: string | null, en: boolean, digits = 1) {
@@ -49,7 +50,7 @@ function ChartCard(props: CardProps) {
   const { title, en } = props;
   return <li className="min-w-0 rounded-xl border border-[#ededf0] p-4">
     <Chart {...props} button={<button type="button" onClick={() => setOpen(true)} aria-label={en ? `Expand ${title}` : `Ampliar ${title}`} title={en ? "Expand" : "Ampliar"} className={ICON}><Maximize2 size={16} aria-hidden="true" /></button>} />
-    {open && <Expanded title={title} onClose={() => setOpen(false)}><Chart {...props} tall button={<button type="button" onClick={() => setOpen(false)} aria-label={en ? "Close" : "Fechar"} className={ICON}><X size={20} aria-hidden="true" /></button>} /></Expanded>}
+    {open && <Expanded title={title} onClose={() => setOpen(false)}><Chart {...props} tall button={<button type="button" onClick={e => e.currentTarget.closest("dialog")?.close()} aria-label={en ? "Close" : "Fechar"} className={ICON}><X size={20} aria-hidden="true" /></button>} /></Expanded>}
   </li>;
 }
 
@@ -119,7 +120,11 @@ function KpiCard({ kpi, held, options, setOptions, en }: { kpi: Kpi; held: strin
 export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { symbol: string; authorized: Authorized; en: boolean; onUpgrade?: () => void }) {
   const [period, setPeriod] = useState<Period>("quarterly");
   const [statements, setStatements] = useState<Statements | null>(null), [operating, setOperating] = useState<Kpis | null>(null);
-  const [options, setOptions] = useState<Options>({ values: false, yoy: false, qoq: false });
+  // Kept in the browser, so the choice goes along from one company to the next.
+  const [options, choose] = useState<Options>(() => {
+    try { const kept = JSON.parse(window.localStorage.getItem(OPTIONS_KEY) || "null"); return { values: !!kept?.values, yoy: !!kept?.yoy, qoq: !!kept?.qoq }; } catch { return { values: false, yoy: false, qoq: false }; }
+  });
+  const setOptions = (next: Options) => { choose(next); try { window.localStorage.setItem(OPTIONS_KEY, JSON.stringify(next)); } catch { /* private mode: the choice lasts this visit */ } };
   const key = `${symbol}:${period}`;
   useEffect(() => {
     let live = true;
