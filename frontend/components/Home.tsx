@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useAuth } from "@clerk/nextjs";
+import { useAuth } from "@/lib/clerkTeste";
 import { useLocale } from "next-intl";
 import { Heart, Loader2 } from "lucide-react";
 import AssetPage from "./AssetPage";

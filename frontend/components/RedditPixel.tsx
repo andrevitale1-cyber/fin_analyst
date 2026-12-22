@@ -1,6 +1,6 @@
 "use client";
 
-import { useAuth, useUser } from "@clerk/nextjs";
+import { useAuth, useUser } from "@/lib/clerkTeste";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { hashRedditEmail, trackRedditConversion, trackRedditVisit } from "../lib/redditPixel";

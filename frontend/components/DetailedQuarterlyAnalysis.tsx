@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from 'react';
-import { useAuth } from '@clerk/nextjs';
+import { useAuth } from "@/lib/clerkTeste";
 import { ChevronDown, ChevronUp, Loader2, Sparkles } from 'lucide-react';
 import { splitBold } from '../lib/analysisText';
 import AnalysisWaitEstimate from './AnalysisWaitEstimate';

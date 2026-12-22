@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useAuth } from '@clerk/nextjs';
+import { useAuth } from "@/lib/clerkTeste";
 import { useLocale } from 'next-intl';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
 import { ArrowRight, ChartNoAxesCombined, CircleAlert, FileText, History, Loader2, Lock, RefreshCw, Scale, Swords, Trophy } from 'lucide-react';

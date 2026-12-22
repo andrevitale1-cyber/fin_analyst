@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useAuth } from "@clerk/nextjs";
+import { useAuth } from "@/lib/clerkTeste";
 import { useLocale } from "next-intl";
 import AssetPage from "./AssetPage";
 import TickerPicker from "./TickerPicker";

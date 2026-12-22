@@ -1,6 +1,6 @@
 "use client";
 
-import { useUser } from "@clerk/nextjs";
+import { useUser } from "@/lib/clerkTeste";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { loadMetaPixel, trackMetaPageView, trackMetaSignup } from "../lib/metaPixel";

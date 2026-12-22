@@ -1,6 +1,6 @@
 "use client";
 
-import { UserButton } from "@clerk/nextjs";
+import { UserButton } from "@/lib/clerkTeste";
 import { useLocale, useTranslations } from "next-intl";
 import { ChevronLeft, History, House, LayoutDashboard, Menu, Scale, Table2, Wallet, X } from "lucide-react";
 import BrandLogo from "./BrandLogo";

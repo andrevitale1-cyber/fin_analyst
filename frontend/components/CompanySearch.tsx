@@ -1,7 +1,7 @@
 "use client";
 
 import { type FormEvent, type Ref, useEffect, useRef, useState } from "react";
-import { useAuth } from "@clerk/nextjs";
+import { useAuth } from "@/lib/clerkTeste";
 import { useLocale } from "next-intl";
 import { ArrowRight, Loader2, Search, X } from "lucide-react";
 import CompanyLogo from "./CompanyLogo";

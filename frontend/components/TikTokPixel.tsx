@@ -3,7 +3,7 @@
 import Script from "next/script";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { useAuth } from "@clerk/nextjs";
+import { useAuth } from "@/lib/clerkTeste";
 import { TIKTOK_BOOTSTRAP, trackTikTokVisit, requestTikTokEvent, trackTikTokConversion } from "../lib/tiktokPixel";
 
 export default function TikTokPixel() {

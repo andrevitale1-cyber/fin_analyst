@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from 'react';
-import { useAuth, useUser } from '@clerk/nextjs';
+import { useAuth, useUser } from "@/lib/clerkTeste";
 import { useLocale } from 'next-intl';
 import CompanyLogo from './CompanyLogo';
 import AnalysisMarketChart from './AnalysisMarketChart';

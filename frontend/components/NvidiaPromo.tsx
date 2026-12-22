@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useAuth, useClerk } from "@clerk/nextjs";
+import { useAuth, useClerk } from "@/lib/clerkTeste";
 import { ArrowRight, X } from "lucide-react";
 import styles from "./NvidiaPromo.module.css";
 
