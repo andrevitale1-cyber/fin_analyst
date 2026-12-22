@@ -54,8 +54,8 @@ export default function Terms() {
 
           <Section icon={<BarChart3 size={18} className="text-blue-400" />} title={en ? '2. Description of Service' : '2. Descrição do Serviço'}>
             <p>{en
-              ? 'FinAnalyser is an artificial intelligence-powered financial analysis tool that processes quarterly earnings reports (PDFs) and earnings call transcripts provided by the user. The Platform generates automated reports, scores, and investment theses based on the submitted documents.'
-              : 'O FinAnalyser é uma ferramenta de análise financeira baseada em inteligência artificial que processa relatórios de resultados trimestrais (PDFs) e transcrições de earnings calls fornecidos pelo usuário. A Plataforma gera relatórios automatizados, notas e teses de investimento com base nos documentos enviados.'
+              ? 'FinAnalyser is an artificial intelligence-powered financial analysis tool that processes quarterly earnings reports (PDFs) and earnings call transcripts provided by the user. The Platform generates automated reports, scores, and results summaries based on the submitted documents.'
+              : 'O FinAnalyser é uma ferramenta de análise financeira baseada em inteligência artificial que processa relatórios de resultados trimestrais (PDFs) e transcrições de earnings calls fornecidos pelo usuário. A Plataforma gera relatórios automatizados, notas e resumos de resultados com base nos documentos enviados.'
             }</p>
             <p className="mt-3">{en
               ? 'The analyses generated are for informational and educational purposes only. They do not constitute investment advice, financial recommendations, or solicitation to buy or sell any securities.'

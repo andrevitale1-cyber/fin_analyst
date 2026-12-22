@@ -863,7 +863,7 @@ export default function FinancialDashboard() {
             <div className="bg-white/90 border border-slate-200 rounded-3xl p-6 md:p-10 shadow-[0_18px_55px_rgba(38,57,94,0.08)]">
               <h3 className="text-2xl font-bold text-slate-900 mb-8 flex items-center gap-3">
                 <FileText className={result.metadata?.tipo === "Earnings Call" ? "text-purple-500" : "text-blue-500"} /> 
-                {result.metadata?.tipo === "Earnings Call" ? t('result.transcriptAnalysis') : t('result.investmentThesis')}
+                {result.metadata?.tipo === "Earnings Call" ? t('result.transcriptAnalysis') : t('result.resultSummary')}
               </h3>
               <div className="prose prose-lg max-w-none text-slate-600 leading-relaxed whitespace-pre-line">
                 {translationStatus === 'loading' ? (locale === 'en' ? 'Translating analysis…' : 'Traduzindo análise…') : <AnalysisText text={translatedThesis || result.data?.tese_investimento || result.analise_completa || (locale === 'en' ? 'No analysis text available.' : 'Sem análise textual disponível.')}/>}
