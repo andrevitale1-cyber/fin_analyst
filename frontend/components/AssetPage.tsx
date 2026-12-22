@@ -325,9 +325,8 @@ function EpsPriceChart({ symbol, authorized, en, currency }: { symbol: string; a
           lines={[{ name: eps, color: "#5266eb", bar: true, values: points.map(p => p.eps) }, { name: price, color: "#e0457b", values: points.map(p => p.price) }]} />;
 }
 
-// Two yearly series drawn like the quote chart, as a line or as columns: each on its own scale, the first one on the
-// left and the second
-// one's on the right, in the line's color; touch or drag across to read both values of a year.
+// Two yearly series drawn like the quote chart, as a line or as columns: each on its own scale, the first one's on the
+// left and the second one's on the right, in its color; touch or drag across to read both values of a year.
 // A scale over a whole number of round steps, so many of them below zero; null when the values don't fit in it.
 function roundScale(values: number[], steps: number, below: number) {
   const down = Math.max(0, ...values.map(v => -v)), up = Math.max(0, ...values);
@@ -384,7 +383,7 @@ function YearLines({ en, label, times, current, lines, format }: { en: boolean; 
   // A line breaks where a year has no value.
   const runs = (vals: (number | null)[]) => { const out: number[][] = []; let cur: number[] = []; vals.forEach((v, i) => { if (v == null || !Number.isFinite(v)) { if (cur.length) out.push(cur); cur = []; } else cur.push(i); }); if (cur.length) out.push(cur); return out; };
   const axis = (v: number) => new Intl.NumberFormat(locale, { notation: Math.abs(v) >= 1e4 ? "compact" : "standard", maximumFractionDigits: Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2 }).format(Math.abs(v) < 1e-9 ? 0 : v);
-  const short = (i: number) => current?.[i] ? (en ? "Last 12M" : "Últ. 12M") : String(toDate(times[i]).getFullYear());
+  const short = (i: number) => current?.[i] ? (width < 420 ? (en ? "LTM" : "12m") : en ? "Last 12M" : "Últ. 12M") : String(toDate(times[i]).getFullYear());
   const long = (i: number) => current?.[i] ? (en ? "Last 12 months" : "Últimos 12 meses") : String(toDate(times[i]).getFullYear());
   const every = width && width < 420 && n > 6 ? 2 : 1;
   const pick = (clientX: number) => { const r = box.current?.getBoundingClientRect(); if (!r || !n) return; setAt(Math.max(0, Math.min(n - 1, Math.floor((clientX - r.left - left) / plotW * n)))); };
