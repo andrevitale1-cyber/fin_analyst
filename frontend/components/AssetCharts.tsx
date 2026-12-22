@@ -12,7 +12,7 @@ type Limited = { shown: number; total: number } | null | undefined;
 type ResultId = "revenue" | "ebitda" | "netIncome" | "freeCash" | "ebitdaMargin" | "netMargin" | "roe" | "equity";
 type Row = { end: string; ttm?: boolean; fiscalYear?: number; fiscalQuarter?: number } & Partial<Record<ResultId, number | null>>;
 type Statements = { key: string; rows: Row[]; currency: string; pending: boolean; failed?: boolean; limited?: Limited };
-type Kpi = { id: string; pt: string; en: string; unit: Unit; currency: string | null; unitLabel: string | null; chart: "bar" | "line"; goodUp: boolean | null; rounded: boolean | null; notePt: string | null; noteEn: string | null; points: { year: number; quarter: number; value: number }[] };
+export type Kpi = { id: string; pt: string; en: string; unit: Unit; currency: string | null; unitLabel: string | null; chart: "bar" | "line"; goodUp: boolean | null; rounded: boolean | null; notePt: string | null; noteEn: string | null; points: { year: number; quarter: number; value: number }[] };
 type Kpis = { symbol: string; kpis: Kpi[]; limited?: Limited; releaseUrl?: string | null };
 
 // In order of interest: the first six the company has are shown, so a bank without EBITDA gets ROE and equity instead.
@@ -20,6 +20,7 @@ const RESULTS: [ResultId, string, string, Unit][] = [["revenue", "Receita líqui
 const SHOWN: Record<Period, number> = { annual: 10, quarterly: 12 };
 const KPI_COLOR = "#5266eb", RESULT_COLOR = "#1f8a5c";
 type Options = { values: boolean; yoy: boolean; qoq: boolean };
+const NONE: Options = { values: false, yoy: false, qoq: false };
 type Changes = { yoy: (number | null)[]; qoq: (number | null)[] | null };  // no quarter on quarter change between years
 const OPTIONS_KEY = "finanalyser.charts.options";
 const LINES = { yoy: "#c2610c", qoq: "#b0338f" };
@@ -42,14 +43,15 @@ function OptionChips({ options, setOptions, quarterly, en }: { options: Options;
   </div>;
 }
 
-type CardProps = { title: string; note?: string | null; labels: string[]; values: (number | null)[]; changes: Changes; noChange?: string | null; unit: Unit; currency: string | null; unitLabel?: string | null; kind: "bar" | "line"; goodUp?: boolean | null; digits?: number; color: string; options: Options; setOptions: (o: Options) => void; en: boolean };
+type CardProps = { title: string; note?: string | null; labels: string[]; values: (number | null)[]; changes: Changes; noChange?: string | null; unit: Unit; currency: string | null; unitLabel?: string | null; kind: "bar" | "line"; goodUp?: boolean | null; digits?: number; color: string; options: Options; setOptions?: (o: Options) => void; en: boolean };
 
 // The newest value with its changes, and the chart. Picking a period on the chart puts that period in their place.
+// Without a way to set the options, as on the landing page, the card stands alone and doesn't expand.
 function ChartCard(props: CardProps) {
   const [open, setOpen] = useState(false);
   const { title, en } = props;
   return <li className="min-w-0 rounded-xl border border-[#ededf0] p-4">
-    <Chart {...props} button={<button type="button" onClick={() => setOpen(true)} aria-label={en ? `Expand ${title}` : `Ampliar ${title}`} title={en ? "Expand" : "Ampliar"} className={ICON}><Maximize2 size={16} aria-hidden="true" /></button>} />
+    <Chart {...props} button={props.setOptions && <button type="button" onClick={() => setOpen(true)} aria-label={en ? `Expand ${title}` : `Ampliar ${title}`} title={en ? "Expand" : "Ampliar"} className={ICON}><Maximize2 size={16} aria-hidden="true" /></button>} />
     {open && <Expanded title={title} onClose={() => setOpen(false)}><Chart {...props} tall button={<button type="button" onClick={e => e.currentTarget.closest("dialog")?.close()} aria-label={en ? "Close" : "Fechar"} className={ICON}><X size={20} aria-hidden="true" /></button>} /></Expanded>}
   </li>;
 }
@@ -91,7 +93,7 @@ function Chart({ title, note, labels, values, changes, noChange, unit, currency,
         <p className="mt-1 flex flex-wrap items-baseline gap-x-2"><span className={`tabular-nums ${tall ? "text-2xl" : "text-xl"}`}>{show(values[i] ?? null)}</span><span className="text-xs text-[#70707d]">{labels[i]}</span></p>
         <p className="flex min-h-4 flex-wrap gap-x-3">{said("yoy")}{options.qoq && said("qoq")}</p>
       </div>
-      {tall && <div className="max-sm:order-last max-sm:mt-3 max-sm:w-full"><OptionChips options={options} setOptions={setOptions} quarterly={quarterly} en={en} /></div>}
+      {tall && setOptions && <div className="max-sm:order-last max-sm:mt-3 max-sm:w-full"><OptionChips options={options} setOptions={setOptions} quarterly={quarterly} en={en} /></div>}
       {button}
     </div>
     <PeriodChart label={title} labels={labels} values={values} kind={kind} color={color} en={en} full={values.map(tag)} short={short.texts} units={units} tagged={options.values || (kind === "bar" && values.length <= 4)} changes={lines} at={at} onPick={setAt} tall={tall} />
@@ -105,7 +107,7 @@ const quarterName = (year: number, quarter: number, en: boolean) => en ? `Q${qua
 
 // Every quarter from the first to the last, so one without a number leaves a gap instead of closing the ranks. A figure
 // the company rounds hard (2.5 billion) gives no change: it would differ from the one in the release.
-function KpiCard({ kpi, held, options, setOptions, en }: { kpi: Kpi; held: string | null; options: Options; setOptions: (o: Options) => void; en: boolean }) {
+export function KpiCard({ kpi, held = null, options = NONE, setOptions, en }: { kpi: Kpi; held?: string | null; options?: Options; setOptions?: (o: Options) => void; en: boolean }) {
   const at = new Map(kpi.points.map(p => [p.year * 4 + p.quarter - 1, p.value])), first = Math.min(...at.keys()), last = Math.max(...at.keys());
   const slots = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   const since = (back: number) => slots.map(s => kpi.rounded ? null : change(at.get(s), at.get(s - back), kpi.unit === "pct"));
@@ -122,7 +124,7 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
   const [statements, setStatements] = useState<Statements | null>(null), [operating, setOperating] = useState<Kpis | null>(null);
   // Kept in the browser, so the choice goes along from one company to the next.
   const [options, choose] = useState<Options>(() => {
-    try { const kept = JSON.parse(window.localStorage.getItem(OPTIONS_KEY) || "null"); return { values: !!kept?.values, yoy: !!kept?.yoy, qoq: !!kept?.qoq }; } catch { return { values: false, yoy: false, qoq: false }; }
+    try { const kept = JSON.parse(window.localStorage.getItem(OPTIONS_KEY) || "null"); return { values: !!kept?.values, yoy: !!kept?.yoy, qoq: !!kept?.qoq }; } catch { return NONE; }
   });
   const setOptions = (next: Options) => { choose(next); try { window.localStorage.setItem(OPTIONS_KEY, JSON.stringify(next)); } catch { /* private mode: the choice lasts this visit */ } };
   const key = `${symbol}:${period}`;
