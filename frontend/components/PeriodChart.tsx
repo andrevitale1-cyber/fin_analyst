@@ -5,7 +5,7 @@ import { known } from "../lib/periodChange";
 
 export type ChangeLine = { name: string; color: string; dashed?: boolean; values: (number | null)[]; digits: number; points: boolean };
 type Props = {
-  label: string; labels: string[]; values: (number | null)[]; kind: "bar" | "line"; color: string; en: boolean;
+  label: string; labels: string[]; values: (number | null)[]; color: string; en: boolean;
   full: string[]; short: string[];  // each value as text: with its unit, and just the digits for narrow columns
   units: string;  // what those digits are in, said under the chart when they stand alone
   tagged: boolean; changes: ChangeLine[]; at: number | null; onPick: (at: number | null) => void;
@@ -20,10 +20,10 @@ const halo = { paintOrder: "stroke", stroke: "#fff", strokeWidth: 3, strokeLinej
 
 export const LineKey = ({ color, dashed }: { color: string; dashed?: boolean }) => <svg width="16" height="8" aria-hidden="true" className="shrink-0"><line x1="0" x2="16" y1="4" y2="4" stroke={color} strokeWidth="2" strokeDasharray={dashed ? "4 3" : undefined} /></svg>;
 
-/** Columns or a line by period. The changes from a year or a quarter before are lines in a strip of their own above
- * them: a second scale over the columns would suggest crossings that mean nothing. A finger or the pointer picks a
- * period and the card around it shows the reading, so nothing covers the drawing. */
-export default function PeriodChart({ label, labels, values, kind, color, en, full, short, units, tagged, changes, at, onPick, tall }: Props) {
+/** Columns by period, from zero, so a height reads as a size. The changes from a year or a quarter before are lines in
+ * a strip of their own above them: a second scale over the columns would suggest crossings that mean nothing. A finger
+ * or the pointer picks a period and the card around it shows the reading, so nothing covers the drawing. */
+export default function PeriodChart({ label, labels, values, color, en, full, short, units, tagged, changes, at, onPick, tall }: Props) {
   const box = useRef<HTMLDivElement>(null), [area, setArea] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
     const el = box.current;
@@ -44,8 +44,7 @@ export default function PeriodChart({ label, labels, values, kind, color, en, fu
     return () => document.removeEventListener("pointerdown", away);
   }, [picked]);
   const n = labels.length, { w, h } = area;
-  // A line without its values gets its highest and lowest beside it, so a small move doesn't read as a big one.
-  const left = kind === "line" && !tagged ? 40 : 0, step = (w - left) / Math.max(n, 1), x = (i: number) => left + (i + 0.5) * step;
+  const step = w / Math.max(n, 1), x = (i: number) => (i + 0.5) * step;
   const size = tall && step >= 56 ? 12.5 : 10, width = (text: string) => ems(text) * size, widest = (texts: string[]) => Math.max(0, ...texts.map(width));
 
   // Values lie flat where they fit the column, with the unit if there is room for it, and stand upright where they don't.
@@ -53,10 +52,8 @@ export default function PeriodChart({ label, labels, values, kind, color, en, fu
   const room = tagged ? (upright ? widest(texts) + 6 : size + 5) : 6;
   const strip = changes.length ? (tall ? Math.max(76, (h - AXIS) * 0.34) : 80) : 0, base = h - AXIS;
   const nums = values.filter(known);
-  let lo = nums.length ? Math.min(...nums) : 0, hi = nums.length ? Math.max(...nums) : 1;
-  if (kind === "bar") { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
-  if (hi === lo) { hi += 1; lo -= kind === "bar" ? 0 : 1; }
-  const top = strip + room, bottom = base - (kind === "bar" ? (lo < 0 && tagged ? room : 1) : room);
+  const lo = Math.min(0, ...nums), hi = Math.max(0, ...nums) || (lo < 0 ? 0 : 1);
+  const top = strip + room, bottom = base - (lo < 0 && tagged ? room : 1);
   const y = (v: number) => top + (hi - v) / (hi - lo) * (bottom - top);
 
   const moves = changes.flatMap(c => c.values.filter(known));
@@ -65,11 +62,22 @@ export default function PeriodChart({ label, labels, values, kind, color, en, fu
   if (to - from < least) { const mid = (from + to) / 2; from = mid - least / 2; to = mid + least / 2; }
   const cy = (v: number) => size + 7 + (to - v) / (to - from) * (strip - 2 * (size + 7));
   const locale = en ? "en-US" : "pt-BR";
-  const say = (c: ChangeLine, v: number | null, unit: boolean) => !known(v) ? "" : `${new Intl.NumberFormat(locale, { signDisplay: "exceptZero", minimumFractionDigits: c.digits, maximumFractionDigits: c.digits }).format(v)}${unit && !c.points ? "%" : ""}`;
-  const moved = (unit: boolean) => changes.map(c => c.values.map(v => say(c, v, unit)));
-  const withUnit = moved(true), said = widest(withUnit.flat()) <= step - 2 ? withUnit : moved(false);
-  // When even the digits are too wide, every second or third period keeps its number, counting from the newest.
-  const every = Math.max(1, Math.ceil((widest(said.flat()) + 2) / step)), newest = Math.max(...changes.map(c => c.values.findLastIndex(known)));
+  const say = (c: ChangeLine, v: number | null, points: string) => !known(v) ? "" : `${new Intl.NumberFormat(locale, { signDisplay: "exceptZero", minimumFractionDigits: c.digits, maximumFractionDigits: c.digits }).format(v)}${c.points ? points : "%"}`;
+  const moved = (points: string) => changes.map(c => c.values.map(v => say(c, v, points)));
+  // Text at either end stays inside the drawing.
+  const within = (i: number, text: string, em = size) => Math.max(ems(text) * em / 2, Math.min(w - ems(text) * em / 2, x(i)));
+  // Every change carries its unit. Where they don't all fit side by side, periods lose their numbers from the newest
+  // back, and the way of writing them that keeps the most numbers wins.
+  const spelled = moved(en ? " pp" : " p.p."), tight = moved("pp");
+  const { said, font, kept, edge } = ([[spelled, size], [spelled, size - 1], [tight, size], [tight, size - 1]] as [string[][], number][]).map(([said, font]) => {
+    const kept = new Set<number>();
+    let edge = Infinity;
+    for (let i = n - 1; i >= 0; i--) {
+      const text = said.map(t => t[i]).reduce((a, b) => ems(b) > ems(a) ? b : a, ""), middle = within(i, text, font), half = ems(text) * font / 2;
+      if (text && middle + half < edge) { kept.add(i); edge = middle - half - 1; }
+    }
+    return { said, font, kept, edge };
+  }).reduce((best, form) => form.kept.size > best.kept.size ? form : best);
 
   const runs = (vs: (number | null)[], scale: (v: number) => number) => vs.reduce<string[][]>((acc, v, i) => {
     if (known(v)) acc[acc.length - 1].push(`${x(i).toFixed(1)},${scale(v).toFixed(1)}`);
@@ -78,10 +86,8 @@ export default function PeriodChart({ label, labels, values, kind, color, en, fu
   }, [[]]).filter(r => r.length > 1);
   const pick = (e: React.PointerEvent) => {
     const r = box.current?.getBoundingClientRect();
-    if (r && n) onPick(Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left - left) / step))));
+    if (r && n) onPick(Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left) / step))));
   };
-  // Text at either end stays inside the drawing.
-  const within = (i: number, text: string, em = size) => Math.max(left + ems(text) * em / 2, Math.min(w - ems(text) * em / 2, x(i)));
   const skip = Math.max(1, Math.ceil((Math.max(...labels.map(ems)) * 12 + 5) / step));
   const muted = (i: number) => at != null && at !== i;
 
@@ -90,16 +96,11 @@ export default function PeriodChart({ label, labels, values, kind, color, en, fu
       onPointerDown={pick} onPointerMove={pick} onPointerCancel={() => onPick(null)} onPointerLeave={e => { if (e.pointerType === "mouse") onPick(null); }}>
       {w > 0 && <svg width={w} height={h} className="absolute inset-0 tabular-nums" aria-hidden="true" fontSize={size} fontWeight={500}>
         {at != null && <line x1={x(at)} x2={x(at)} y1={0} y2={base} stroke="#c4c4cc" />}
-        {strip > 0 && moves.length > 0 && from < 0 && to > 0 && <><line x1={left} x2={w} y1={cy(0)} y2={cy(0)} stroke="#e4e4ea" /><text x={left} y={cy(0) - 3} fill="#70707d" style={halo}>0</text></>}
-        {kind === "bar" && values.map((v, i) => known(v) && <rect key={i} x={x(i) - step * 0.31} width={step * 0.62} y={Math.min(y(0), y(v))} height={Math.max(Math.abs(y(0) - y(v)), 0.8)} rx={Math.min(2, step * 0.1)} fill={color} opacity={muted(i) ? 0.45 : 0.9} />)}
-        {kind === "bar" && lo < 0 && <line x1={left} x2={w} y1={y(0)} y2={y(0)} stroke="#d5d5dc" />}
-        {kind === "line" && <>
-          {!tagged && nums.length > 0 && [hi, lo].map((v, k) => <text key={k} x={left - 6} y={y(v) + 4} textAnchor="end" fill="#70707d">{full[values.indexOf(v)]}</text>)}
-          {runs(values, y).map((run, k) => <polyline key={k} points={run.join(" ")} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" />)}
-          {values.map((v, i) => known(v) && (tagged || at === i || i === values.findLastIndex(known) || !(known(values[i - 1]) || known(values[i + 1]))) && <circle key={i} cx={x(i)} cy={y(v)} r={at === i ? 5 : 3.5} fill={color} stroke="#fff" strokeWidth={1.5} />)}
-        </>}
+        {strip > 0 && moves.length > 0 && from < 0 && to > 0 && <><line x1={0} x2={w} y1={cy(0)} y2={cy(0)} stroke="#e4e4ea" />{edge > 8 && <text x={0} y={cy(0) - 3} fill="#70707d" style={halo}>0</text>}</>}
+        {values.map((v, i) => known(v) && <rect key={i} x={x(i) - step * 0.31} width={step * 0.62} y={Math.min(y(0), y(v))} height={Math.max(Math.abs(y(0) - y(v)), 0.8)} rx={Math.min(2, step * 0.1)} fill={color} opacity={muted(i) ? 0.45 : 0.9} />)}
+        {lo < 0 && <line x1={0} x2={w} y1={y(0)} y2={y(0)} stroke="#d5d5dc" />}
         {tagged && values.map((v, i) => { if (!known(v)) return null;
-          const under = kind === "bar" ? v < 0 : dips(values, i), edge = y(v) + (under ? 1 : -1) * (kind === "line" ? 7 : 4);
+          const under = v < 0, edge = y(v) + (under ? 4 : -4);
           return upright ? <text key={i} transform={`translate(${x(i) + 3.5} ${edge}) rotate(-90)`} textAnchor={under ? "end" : "start"} fill="#4a4a57" opacity={muted(i) ? 0.5 : 1} style={halo}>{texts[i]}</text>
             : <text key={i} x={within(i, texts[i])} y={under ? edge + size - 3 : edge} textAnchor="middle" fill="#4a4a57" opacity={muted(i) ? 0.5 : 1} style={halo}>{texts[i]}</text>; })}
         {changes.map(c => <g key={c.name}>
@@ -107,10 +108,10 @@ export default function PeriodChart({ label, labels, values, kind, color, en, fu
           {c.values.map((v, i) => known(v) && <circle key={i} cx={x(i)} cy={cy(v)} r={at === i ? 4.5 : 3} fill={c.color} stroke="#fff" strokeWidth={1.5} />)}
         </g>)}
         {/* The numbers come after both lines, so neither line crosses them. */}
-        {changes.map((c, k) => c.values.map((v, i) => { if (!known(v) || (newest - i) % every) return null;
+        {changes.map((c, k) => c.values.map((v, i) => { if (!known(v) || !kept.has(i)) return null;
             // Two lines: the lower one's number goes below it.
             const other = changes[1 - k]?.values[i], under = known(other) ? v < other || (v === other && k === 1) : dips(c.values, i);
-            return <text key={`${k}-${i}`} x={within(i, said[k][i])} y={cy(v) + (under ? size + 5 : -7)} textAnchor="middle" fill="#4a4a57" style={halo}>{said[k][i]}</text>; }))}
+            return <text key={`${k}-${i}`} x={within(i, said[k][i], font)} y={cy(v) + (under ? size + 5 : -7)} textAnchor="middle" fontSize={font} fill="#4a4a57" style={halo}>{said[k][i]}</text>; }))}
         {labels.map((l, i) => (n - 1 - i) % skip === 0 && <text key={i} x={within(i, l, 12)} y={h - 4} textAnchor="middle" fontSize={11} fontWeight={400} fill="#70707d">{l}</text>)}
       </svg>}
     </div>
@@ -118,6 +119,6 @@ export default function PeriodChart({ label, labels, values, kind, color, en, fu
       {changes.map(c => <span key={c.name} className="inline-flex items-center gap-1.5"><LineKey color={c.color} dashed={c.dashed} />{c.name} ({c.points ? (en ? "pp" : "p.p.") : "%"})</span>)}
       {tagged && texts === short && units && <span>{en ? "Values in" : "Valores em"} {units}</span>}</p>}
     <div className="sr-only"><table><caption>{label}</caption><thead><tr><th>{en ? "Period" : "Período"}</th><th>{label}</th>{changes.map(c => <th key={c.name}>{c.name}</th>)}</tr></thead>
-      <tbody>{labels.map((l, i) => <tr key={i}><td>{l}</td><td>{full[i]}</td>{changes.map((c, k) => <td key={c.name}>{withUnit[k][i] || "—"}</td>)}</tr>)}</tbody></table></div>
+      <tbody>{labels.map((l, i) => <tr key={i}><td>{l}</td><td>{full[i]}</td>{changes.map((c, k) => <td key={c.name}>{spelled[k][i] || "—"}</td>)}</tr>)}</tbody></table></div>
   </>;
 }

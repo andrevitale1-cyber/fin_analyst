@@ -12,7 +12,7 @@ type Limited = { shown: number; total: number } | null | undefined;
 type ResultId = "revenue" | "ebitda" | "netIncome" | "freeCash" | "ebitdaMargin" | "netMargin" | "roe" | "equity";
 type Row = { end: string; ttm?: boolean; fiscalYear?: number; fiscalQuarter?: number } & Partial<Record<ResultId, number | null>>;
 type Statements = { key: string; rows: Row[]; currency: string; pending: boolean; failed?: boolean; limited?: Limited };
-export type Kpi = { id: string; pt: string; en: string; unit: Unit; currency: string | null; unitLabel: string | null; chart: "bar" | "line"; goodUp: boolean | null; rounded: boolean | null; notePt: string | null; noteEn: string | null; points: { year: number; quarter: number; value: number }[] };
+export type Kpi = { id: string; pt: string; en: string; unit: Unit; currency: string | null; unitLabel: string | null; goodUp: boolean | null; rounded: boolean | null; notePt: string | null; noteEn: string | null; points: { year: number; quarter: number; value: number }[] };
 type Kpis = { symbol: string; kpis: Kpi[]; limited?: Limited; releaseUrl?: string | null };
 
 // In order of interest: the first six the company has are shown, so a bank without EBITDA gets ROE and equity instead.
@@ -43,7 +43,7 @@ function OptionChips({ options, setOptions, quarterly, en }: { options: Options;
   </div>;
 }
 
-type CardProps = { title: string; note?: string | null; labels: string[]; values: (number | null)[]; changes: Changes; noChange?: string | null; unit: Unit; currency: string | null; unitLabel?: string | null; kind: "bar" | "line"; goodUp?: boolean | null; digits?: number; color: string; options: Options; setOptions?: (o: Options) => void; en: boolean };
+type CardProps = { title: string; note?: string | null; labels: string[]; values: (number | null)[]; changes: Changes; noChange?: string | null; unit: Unit; currency: string | null; unitLabel?: string | null; goodUp?: boolean | null; digits?: number; color: string; options: Options; setOptions?: (o: Options) => void; en: boolean };
 
 // The newest value with its changes, and the chart. Picking a period on the chart puts that period in their place.
 // Without a way to set the options, as on the landing page, the card stands alone and doesn't expand.
@@ -65,7 +65,7 @@ function Expanded({ title, onClose, children }: { title: string; onClose: () => 
   return <dialog ref={box} aria-label={title} onClose={onClose} className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none flex-col overflow-y-auto overscroll-contain bg-white p-4 text-[#1e1e2a] open:flex sm:p-6">{children}</dialog>;
 }
 
-function Chart({ title, note, labels, values, changes, noChange, unit, currency, unitLabel = null, kind, goodUp = true, digits = 1, color, options, setOptions, en, button, tall }: CardProps & { button: React.ReactNode; tall?: boolean }) {
+function Chart({ title, note, labels, values, changes, noChange, unit, currency, unitLabel = null, goodUp = true, digits = 1, color, options, setOptions, en, button, tall }: CardProps & { button: React.ReactNode; tall?: boolean }) {
   const [at, setAt] = useState<number | null>(null);
   const show = formatter(unit, currency, unitLabel, en, digits), tag = formatter(unit, currency, null, en, digits), points = unit === "pct", quarterly = !!changes.qoq;
   // The twelve-month column closes the drawing, but the headline is the last full period.
@@ -96,7 +96,7 @@ function Chart({ title, note, labels, values, changes, noChange, unit, currency,
       {tall && setOptions && <div className="max-sm:order-last max-sm:mt-3 max-sm:w-full"><OptionChips options={options} setOptions={setOptions} quarterly={quarterly} en={en} /></div>}
       {button}
     </div>
-    <PeriodChart label={title} labels={labels} values={values} kind={kind} color={color} en={en} full={values.map(tag)} short={short.texts} units={units} tagged={options.values || (kind === "bar" && values.length <= 4)} changes={lines} at={at} onPick={setAt} tall={tall} />
+    <PeriodChart label={title} labels={labels} values={values} color={color} en={en} full={values.map(tag)} short={short.texts} units={units} tagged={options.values || values.length <= 4} changes={lines} at={at} onPick={setAt} tall={tall} />
     {why && <p className="mt-2 text-xs leading-5 text-[#70707d]">{why}</p>}
     {note && <p className="mt-2 text-xs leading-5 text-[#70707d]">{note}</p>}
   </>;
@@ -114,7 +114,7 @@ export function KpiCard({ kpi, held = null, options = NONE, setOptions, en }: { 
   // Percentages keep the decimals the company publishes, so 1.02% and 0.97% don't both read as 1.0%.
   const digits = Math.min(2, Math.max(1, ...kpi.points.map(p => String(p.value).split(".")[1]?.length ?? 0)));
   return <ChartCard title={en ? kpi.en : kpi.pt} note={en ? kpi.noteEn : kpi.notePt} labels={slots.map(s => quarterName(Math.floor(s / 4), s % 4 + 1, en))} values={slots.map(s => at.get(s) ?? null)} changes={{ yoy: since(4), qoq: since(1) }} noChange={kpi.rounded ? (en ? "The company rounds this number, so its change would not be exact." : "A empresa arredonda este número, então a variação não seria exata.") : held}
-    unit={kpi.unit} currency={kpi.currency} unitLabel={kpi.unitLabel} kind={kpi.chart} goodUp={kpi.goodUp} digits={digits} color={KPI_COLOR} options={options} setOptions={setOptions} en={en} />;
+    unit={kpi.unit} currency={kpi.currency} unitLabel={kpi.unitLabel} goodUp={kpi.goodUp} digits={digits} color={KPI_COLOR} options={options} setOptions={setOptions} en={en} />;
 }
 
 /** Charts after the statements: the company's operating KPIs, by quarter, then its main results. The server already
@@ -176,7 +176,7 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
       </div>
       {!data || !kpis || (data.pending && !rows.length) ? <p className="mt-4 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>
         : !cards.length ? <p className="mt-4 text-sm text-[#70707d]">{data.failed ? (en ? "Could not load the charts right now." : "Não foi possível carregar os gráficos agora.") : (en ? "Not enough history for charts yet." : "Ainda não há histórico suficiente para os gráficos.")}</p>
-        : <ul className={GRID}>{cards.map(([id, pt, enName, unit]) => <ChartCard key={id} title={en ? enName : pt} noChange={period === "quarterly" && data.limited && options.yoy ? held : null} labels={labels} values={rows.map(r => r[id] ?? null)} changes={{ yoy: since("yoy", id, unit), qoq: period === "quarterly" ? since("qoq", id, unit) : null }} unit={unit} currency={data.currency} kind={unit === "pct" ? "line" : "bar"} color={RESULT_COLOR} options={options} setOptions={setOptions} en={en} />)}</ul>}
+        : <ul className={GRID}>{cards.map(([id, pt, enName, unit]) => <ChartCard key={id} title={en ? enName : pt} noChange={period === "quarterly" && data.limited && options.yoy ? held : null} labels={labels} values={rows.map(r => r[id] ?? null)} changes={{ yoy: since("yoy", id, unit), qoq: period === "quarterly" ? since("qoq", id, unit) : null }} unit={unit} currency={data.currency} color={RESULT_COLOR} options={options} setOptions={setOptions} en={en} />)}</ul>}
       {weeks && options.qoq && <p className="mt-3 text-xs text-[#70707d]">{en ? `This company's quarters run from ${weeks[0]} to ${weeks[1]} weeks, which moves the QoQ change.` : `Os trimestres desta empresa têm de ${weeks[0]} a ${weeks[1]} semanas, e isso mexe na variação QoQ.`}</p>}
     </section>
     {limited && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f3f4fe] px-3 py-2.5 text-sm text-[#3b4bc8]">
