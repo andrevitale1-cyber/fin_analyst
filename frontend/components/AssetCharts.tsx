@@ -11,7 +11,7 @@ type Limited = { shown: number; total: number } | null | undefined;
 type ResultId = "revenue" | "ebitda" | "netIncome" | "freeCash" | "ebitdaMargin" | "netMargin" | "roe" | "equity";
 type Row = { end: string; ttm?: boolean; fiscalYear?: number; fiscalQuarter?: number } & Partial<Record<ResultId, number | null>>;
 type Statements = { key: string; rows: Row[]; currency: string; pending: boolean; failed?: boolean; limited?: Limited };
-type Kpi = { id: string; pt: string; en: string; unit: Unit; currency: string | null; unitLabel: string | null; chart: "bar" | "line"; goodUp: boolean | null; rounded: boolean | null; notePt: string | null; noteEn: string | null; points: { year: number; quarter: number; value: number }[] };
+export type Kpi = { id: string; pt: string; en: string; unit: Unit; currency: string | null; unitLabel: string | null; chart: "bar" | "line"; goodUp: boolean | null; rounded: boolean | null; notePt: string | null; noteEn: string | null; points: { year: number; quarter: number; value: number }[] };
 type Kpis = { symbol: string; kpis: Kpi[]; limited?: Limited; releaseUrl?: string | null };
 
 // In order of interest: the first six the company has are shown, so a bank without EBITDA gets ROE and equity instead.
@@ -53,7 +53,7 @@ const quarterName = (year: number, quarter: number, en: boolean) => en ? `Q${qua
 
 // Every quarter from the first to the last, so one without a number leaves a gap instead of closing the ranks. A figure
 // the company rounds hard (2.5 billion) gives no yearly change: it would differ from the one in the release.
-function KpiCard({ kpi, en }: { kpi: Kpi; en: boolean }) {
+export function KpiCard({ kpi, en }: { kpi: Kpi; en: boolean }) {
   const at = new Map(kpi.points.map(p => [p.year * 4 + p.quarter - 1, p.value])), first = Math.min(...at.keys()), last = Math.max(...at.keys());
   const slots = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   // Percentages keep the decimals the company publishes, so 1.02% and 0.97% don't both read as 1.0%.
