@@ -8,6 +8,7 @@ import { Avatar, Card, Money, Pill, message } from "./Portfolio";
 import styles from "./AssetPage.module.css";
 import AssetCharts from "./AssetCharts";
 import CompanyLogo from "./CompanyLogo";
+import { AssetSearch } from "./CompanySearch";
 import HistoryChart from "./HistoryChart";
 import TickerPicker from "./TickerPicker";
 import { FULL_REPORTS_ENABLED, publishedReportForCompany } from "../lib/publishedReports";
@@ -781,7 +782,7 @@ function StatementsTable({ symbol, authorized, en, onUpgrade }: { symbol: string
   </div>;
 }
 
-export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysis, onUpgrade, onUsageChange, backLabel }: { symbol: string; onBack: () => void; onOpenAnalysis?: (id: number) => void; onNewAnalysis?: NewAnalysis; onUpgrade?: () => void; onUsageChange?: () => void; backLabel?: string }) {
+export default function AssetPage({ symbol, onBack, onOpenAsset, onOpenAnalysis, onNewAnalysis, onUpgrade, onUsageChange, backLabel }: { symbol: string; onBack: () => void; onOpenAsset: (ticker: string) => void; onOpenAnalysis?: (id: number) => void; onNewAnalysis?: NewAnalysis; onUpgrade?: () => void; onUsageChange?: () => void; backLabel?: string }) {
   const locale = useLocale(), en = locale === "en";
   const { getToken } = useAuth();
   const { user } = useUser();
@@ -942,6 +943,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
         <div className="flex items-center gap-3 overflow-x-auto no-scrollbar sm:gap-4">
           <button type="button" onClick={onBack} aria-label={en ? `Back to ${backLabel ?? "Portfolio"}` : `Voltar para ${backLabel ?? "Carteira"}`} title={en ? `Back to ${backLabel ?? "Portfolio"}` : `Voltar para ${backLabel ?? "Carteira"}`} className="-ml-1 grid h-10 w-10 shrink-0 place-items-center rounded-full text-[#1e1e2a] transition hover:bg-[#f0f0f3] focus-visible:outline-2 focus-visible:outline-[#5266eb]"><ArrowLeft size={20} aria-hidden="true" /></button>
           <h1 className="flex shrink-0 items-center gap-2.5 py-2"><Avatar symbol={symbol} large flag /><span className="rounded-lg bg-[#f0f0f3] px-2.5 py-1 text-sm font-semibold tracking-wide">{symbol}</span></h1>
+          <AssetSearch symbol={symbol} onOpen={onOpenAsset} />
           <span aria-hidden="true" className={`h-8 w-px shrink-0 bg-[#ededf0] ${styles.sep}`} />
           {NAV.map(([id, pt, enName, Icon]) => { const on = section === id; return <button key={id} type="button" aria-current={on ? "true" : undefined} onClick={() => goTo(id)} className={`relative flex shrink-0 flex-col items-center gap-0.5 px-3 py-2.5 text-xs transition focus-visible:outline-2 focus-visible:outline-[#5266eb] ${styles.tab} ${on ? "text-[#3b4bc8]" : "text-[#70707d] hover:text-[#1e1e2a]"}`}><Icon size={18} aria-hidden="true" />{en ? enName : pt}{on && <span aria-hidden="true" className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-[#5266eb]" />}</button>; })}
           <select className={styles.select} aria-label={en ? "Go to section" : "Ir para a seção"} value={section} onChange={e => goTo(e.target.value)}>{NAV.map(([id, pt, enName]) => <option key={id} value={id}>{en ? enName : pt}</option>)}</select>

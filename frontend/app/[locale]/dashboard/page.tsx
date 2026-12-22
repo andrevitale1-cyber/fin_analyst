@@ -97,6 +97,13 @@ function UpgradeModal({ onClose, userId, billingCycle: initialBillingCycle = 'mo
   );
 }
 
+// Home is where a sign-in lands; a link to New analysis, a company or an analysis still opens New analysis.
+const viewInAddress = (params: URLSearchParams) => {
+  const view = params.get("view");
+  if (view === "home" || view === "history" || view === "table" || view === "comparison" || view === "portfolio") return view;
+  return view === "new" || params.get("company")?.trim() || params.get("analysis") || params.get("ano") ? "dashboard" : "home";
+};
+
 export default function FinancialDashboard() {
   const router = useRouter();
   const t = useTranslations("Dashboard");
@@ -208,11 +215,8 @@ export default function FinancialDashboard() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const view = params.get("view");
     const company = params.get("company")?.trim() || "";
-    // Home is where a sign-in lands; a link to New analysis, a company or an analysis still opens New analysis.
-    if (view === "home" || view === "history" || view === "table" || view === "comparison" || view === "portfolio") setCurrentView(view);
-    else if (view === "new" || company || params.get("analysis") || params.get("ano")) setCurrentView('dashboard');
+    setCurrentView(viewInAddress(params));
     const known = QUICK_COMPANIES.find(item => item.ticker === company.toUpperCase());
     if (known) chooseCompany(known);
     else if (company && company.length <= 100 && !/[\u0000-\u001f]/.test(company)) setEmpresa(company);
@@ -379,6 +383,18 @@ export default function FinancialDashboard() {
     } catch { if (!controller.signal.aborted) setOpenAnalysisError(true); }
     finally { if (!controller.signal.aborted) setOpeningAnalysis(false); }
   };
+
+  // Companies opened from Home and the portfolio are history entries, so Back can reach one from another view: show the view of its address.
+  useEffect(() => {
+    const back = () => {
+      const params = new URLSearchParams(window.location.search), id = params.get("analysis");
+      if (id && /^\d+$/.test(id)) { void openComparedAnalysis(Number(id)); return; }
+      analysisRequest.current?.abort(); setOpeningAnalysis(false); setOpenAnalysisError(false);
+      setCurrentView(viewInAddress(params));
+    };
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, [locale, getToken]); // eslint-disable-line react-hooks/exhaustive-deps -- openComparedAnalysis changes only with these
 
   const handleAnalyze = async () => {
     const isAuto = tipoAnalise === 'auto';

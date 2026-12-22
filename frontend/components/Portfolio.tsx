@@ -5,6 +5,7 @@ import { useAuth } from "@clerk/nextjs";
 import { useLocale } from "next-intl";
 import AssetPage from "./AssetPage";
 import TickerPicker from "./TickerPicker";
+import { useOpenAsset } from "../lib/useOpenAsset";
 import { Flag, countryOf } from "./Flag";
 import { companyLogoSources } from "../lib/companyLogos";
 import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, Bell, Building2, CalendarClock, ChevronRight, Coins, Columns3, FileText, Globe, Layers, LayoutGrid, Loader2, PieChart, Plus, Repeat, Split, X } from "lucide-react";
@@ -159,7 +160,8 @@ export default function Portfolio({ onOpenAnalysis, onNewAnalysis, onUpgrade, on
   useEffect(() => { try { const saved = JSON.parse(localStorage.getItem(COLUMNS_KEY) || "null"); if (Array.isArray(saved)) setColumns(COLUMNS.filter(c => saved.includes(c))); } catch { /* keep defaults */ } }, []);
   const toggleColumn = (column: Column) => setColumns(current => { const next = COLUMNS.filter(c => c === column ? !current.includes(c) : current.includes(c)); try { localStorage.setItem(COLUMNS_KEY, JSON.stringify(next)); } catch { /* not saved */ } return next; });
   const [draft, setDraft] = useState<Draft | null>(null), [saving, setSaving] = useState(false), [formError, setFormError] = useState("");
-  const [confirming, setConfirming] = useState<number | null>(null), [asset, setAsset] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<number | null>(null);
+  const [asset, setAsset] = useOpenAsset();
   const dialog = useRef<HTMLDialogElement>(null), carousel = useRef<HTMLDivElement>(null);
   const date = (value: string) => new Intl.DateTimeFormat(en ? "en-US" : "pt-BR", { timeZone: "UTC", day: "2-digit", month: "short", year: "numeric" }).format(new Date(value + "T00:00:00Z"));
   const monthLabel = (value: string) => `${value.slice(5, 7)}/${value.slice(2, 4)}`;
@@ -188,7 +190,8 @@ export default function Portfolio({ onOpenAnalysis, onNewAnalysis, onUpgrade, on
       .catch(e => { if (id === latest.current) setError(e.message); })
       .finally(() => { if (id === latest.current) setLoading(false); });
   }, [request]);
-  useEffect(load, [load]);
+  // Read again on each return from a company, by the page's arrow or the browser's.
+  useEffect(() => { if (!asset) load(); }, [load, asset]);
 
   const editing = draft !== null;
   useEffect(() => {
@@ -300,7 +303,7 @@ export default function Portfolio({ onOpenAnalysis, onNewAnalysis, onUpgrade, on
   };
   const shownPositions = (data?.positions ?? []).filter(p => !classFilter || p.assetClass === classFilter);
 
-  if (asset) return <AssetPage symbol={asset} onBack={() => { setAsset(null); load(); }} onOpenAnalysis={onOpenAnalysis} onNewAnalysis={onNewAnalysis} onUpgrade={onUpgrade} onUsageChange={onUsageChange} />;
+  if (asset) return <AssetPage key={asset} symbol={asset} onOpenAsset={setAsset} onBack={() => setAsset(null)} onOpenAnalysis={onOpenAnalysis} onNewAnalysis={onNewAnalysis} onUpgrade={onUpgrade} onUsageChange={onUsageChange} />;
 
   return <div className="-mx-4 -mb-4 min-h-full bg-white p-4 text-[#1e1e2a] md:-m-8 md:p-8">
     <div className="mx-auto max-w-[934px] pb-20">
