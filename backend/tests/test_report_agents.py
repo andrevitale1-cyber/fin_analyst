@@ -150,6 +150,7 @@ def test_real_pipeline_is_required_before_database_insert_and_preserves_privacy(
     conn = MagicMock(); cur = conn.cursor.return_value.__enter__.return_value
     cur.fetchone.return_value = None
     monkeypatch.setattr(reports, "connection", lambda: conn)
+    monkeypatch.setattr("account_limits.plan_for", lambda user: "premium")
     monkeypatch.setattr(reports, "reserve_usage", lambda *a: "quota-ticket")
     cancel = Mock(); monkeypatch.setattr(reports, "cancel_usage", cancel)
     monkeypatch.setattr(reports, "company_evidence", lambda *a: {"as_of": "2026-10-19", "sources": SOURCES})

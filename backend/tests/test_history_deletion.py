@@ -13,7 +13,9 @@ def history_database(monkeypatch):
     monkeypatch.setattr("dotenv.load_dotenv", lambda *args, **kwargs: False)
     main = importlib.import_module("main")
     db = sqlite3.connect(":memory:")
-    db.executescript("CREATE TABLE historico (id INTEGER, user_id TEXT); INSERT INTO historico VALUES (1,'user_one'),(2,'user_two');")
+    db.executescript("CREATE TABLE historico (id INTEGER, user_id TEXT); INSERT INTO historico VALUES (1,'user_one'),(2,'user_two');"
+                     "CREATE TABLE account_usage (id TEXT, state TEXT);"
+                     "CREATE TABLE results_duels (ticket TEXT, user_id TEXT, left_id INTEGER, right_id INTEGER, state TEXT);")
     class Cursor:
         def execute(self, sql, params): self.cursor = db.execute(sql.replace("%s", "?"), params)
         def fetchone(self): return self.cursor.fetchone()
