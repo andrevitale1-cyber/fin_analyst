@@ -12,8 +12,11 @@ const spotOf = (target: EventTarget | null): Spot | null => {
 };
 const cellAt = (box: HTMLElement | null, s: Spot) => box?.querySelector<HTMLElement>(`td[data-col="${s.col}"][data-row="${s.row}"]`) ?? null;
 
-/** A run of cells in one column, picked by dragging with the mouse, by two clicks or taps, or with Shift and the arrow
- * keys. Touch never drags, so a finger on the table still scrolls it. `rowIds` go from the oldest to the newest. */
+const HOLD = 220, SLOP = 8;  // ms a finger rests before its drag selects, and px it may shake meanwhile
+
+/** A run of cells in one column, picked by dragging with the mouse, by resting a finger and then dragging it, by two
+ * clicks or taps, or with Shift and the arrow keys. A finger that moves at once scrolls the page or the table, as
+ * anywhere else. `rowIds` go from the oldest to the newest. */
 export function useCellRange(rowIds: string[], colIds: string[]) {
   const box = useRef<HTMLDivElement>(null), pressed = useRef<Spot | null>(null);
   const [picked, setPicked] = useState<Range | null>(null), [at, setAt] = useState<Spot | null>(null);
@@ -31,6 +34,38 @@ export function useCellRange(rowIds: string[], colIds: string[]) {
     window.addEventListener("mousedown", leave);
     return () => window.removeEventListener("mousedown", leave);
   }, [open]);
+
+  const drawn = rowIds.length > 0;
+  useEffect(() => {
+    const el = box.current;
+    if (!drawn || !el) return;
+    let from: Spot | null = null, x = 0, y = 0, timer = 0, held = false;
+    const drop = () => { window.clearTimeout(timer); from = null; held = false; };
+    const start = (e: TouchEvent) => {
+      drop();
+      const s = e.touches.length === 1 ? spotOf(e.target) : null;
+      if (!s) return;
+      from = s; x = e.touches[0].clientX; y = e.touches[0].clientY;
+      timer = window.setTimeout(() => { held = true; setPicked({ col: s.col, from: s.row, to: s.row }); }, HOLD);
+    };
+    const move = (e: TouchEvent) => {
+      const t = e.touches[0];
+      if (!from) return;
+      if (!held) { if (Math.hypot(t.clientX - x, t.clientY - y) > SLOP) drop(); return; }
+      e.preventDefault();  // the finger is selecting: the page stays still
+      // By height alone, so it may wander sideways or past the last row.
+      // shortcut: the page does not scroll while selecting, two taps reach a row off the screen; add edge scrolling if asked.
+      const trs = [...el.querySelectorAll<HTMLElement>("tbody tr")], tr = trs.find(r => r.getBoundingClientRect().bottom > t.clientY) ?? trs[trs.length - 1];
+      setPicked({ col: from.col, from: from.row, to: tr.dataset.row! });
+    };
+    const end = (e: TouchEvent) => { if (held) e.preventDefault(); drop(); };  // no click after a drag, or it would clear it
+    // Safari only lets a listener that is not passive, and was there before the touch, hold the page.
+    el.addEventListener("touchstart", start, { passive: true });
+    el.addEventListener("touchmove", move, { passive: false });
+    el.addEventListener("touchend", end, { passive: false });
+    el.addEventListener("touchcancel", drop);
+    return () => { drop(); el.removeEventListener("touchstart", start); el.removeEventListener("touchmove", move); el.removeEventListener("touchend", end); el.removeEventListener("touchcancel", drop); };
+  }, [drawn]);
 
   const choose = (s: Spot, extend: boolean) => {
     if (range && s.col === range.col && s.row !== range.from && (extend || range.from === range.to)) setPicked({ ...range, to: s.row });
@@ -77,18 +112,19 @@ export function VariationBubble({ box, range, id, name, kind, older, newer, form
   const bubble = useRef<HTMLDivElement>(null), single = range?.from === range?.to, ready = !!range && !!older && !!newer;
   const v = ready && !single ? variation(id, kind, older, newer) : null;
 
-  // Beside the cell under the pointer, or past it when neither side has room, as on a phone. It follows the table's scroll.
+  // Beside the cell under the pointer; when neither side has room, as on a phone, above the range, where the finger does
+  // not cover it. It follows the table's scroll.
   useLayoutEffect(() => {
     const outer = box.current, el = bubble.current;
     if (!outer || !el || !range) return;
     const place = () => {
       const td = cellAt(outer, { col: range.col, row: range.to }), first = cellAt(outer, { col: range.col, row: range.from });
       if (!td || !first) return;
-      const o = outer.getBoundingClientRect(), c = td.getBoundingClientRect(), up = first.getBoundingClientRect().top > c.top;
+      const o = outer.getBoundingClientRect(), c = td.getBoundingClientRect(), above = Math.min(first.getBoundingClientRect().top, c.top);
       const sticky = td.parentElement?.firstElementChild?.getBoundingClientRect().right ?? o.left, w = el.offsetWidth, h = el.offsetHeight, gap = 8;
       const beside = c.right + gap + w <= o.right ? c.right + gap : c.left - gap - w >= sticky ? c.left - gap - w : null;
       const left = beside ?? Math.min(Math.max(c.left + c.width / 2 - w / 2, o.left), Math.max(o.right - w, o.left));
-      const top = beside != null ? Math.max(Math.min(c.top + c.height / 2 - h / 2, o.bottom - h), o.top) : up ? c.top - gap - h : c.bottom + gap;
+      const top = beside != null ? Math.max(Math.min(c.top + c.height / 2 - h / 2, o.bottom - h), o.top) : Math.max(above - gap - h, 72);  // 72: clear of the page's own bar
       el.style.left = `${left - o.left}px`;
       el.style.top = `${top - o.top}px`;
       el.style.visibility = c.right <= sticky || c.left >= o.right ? "hidden" : "visible";
@@ -107,17 +143,21 @@ export function VariationBubble({ box, range, id, name, kind, older, newer, form
     : signed(r.unit === "%" ? `${number(r.change)}%` : r.unit === "pp" ? `${number(r.change)} ${en ? "pp" : "p.p."}` : r.unit === "x" ? `${number(r.change, 2)}x` : `${format(r.change, kind)}${unit}`, r.change);
   const periods = ready ? (single ? older.label : `${older.label} → ${newer.label}`) : "";
   const missing = ready && !single && !v ? [older, newer].filter(p => p.value == null || !Number.isFinite(p.value)).map(p => p.label).join(en ? " and " : " e ") : "";
-  const main = !ready ? "" : single ? (en ? "Pick another period in this column" : "Escolha outro período desta coluna") : v ? headline(v) : en ? `No value in ${missing}` : `Sem valor em ${missing}`;
-  const yearly = v?.yearly != null ? `${signed(number(v.yearly), v.yearly)}% ${en ? "a year" : "ao ano"}` : "";
+  const main = !ready ? "" : single ? (en ? "Drag to another period, or tap it" : "Arraste até outro período ou toque nele") : v ? headline(v) : en ? `No value in ${missing}` : `Sem valor em ${missing}`;
+  // A span under a year says how many months the rate was annualized from, so it never reads as a full year's growth.
+  const months = v ? Math.max(1, Math.round(v.years * 12)) : 0;
+  const yearly = v?.yearly == null ? "" : `${v.unit === "%" ? `CAGR ${signed(number(v.yearly), v.yearly)}%` : `${en ? "Average" : "Média"} ${signed(v.unit === "pp" ? `${number(v.yearly)} ${en ? "pp" : "p.p."}` : `${number(v.yearly, 2)}x`, v.yearly)}`} ${en ? "a year" : "ao ano"}`;
+  const basis = v?.yearly != null && v.years < 1 ? (en ? `annualized from ${months} ${months === 1 ? "month" : "months"}` : `anualizado de ${months} ${months === 1 ? "mês" : "meses"}`) : "";
   const why = v?.why === "zero" ? (en ? "It started at zero, so there is no percentage" : "Partiu de zero, então não há porcentagem") : v?.why === "crossed" ? (en ? "It changed sign, so a percentage would mislead" : "Trocou de sinal, então a porcentagem enganaria") : "";
   const values = v && older && newer ? `${format(older.value!, kind)} → ${format(newer.value!, kind)}${unit}` : "";
   return <>
-    <p role="status" className="sr-only">{ready ? [`${name}, ${periods}`, main, yearly, why, values].filter(Boolean).join("; ") : ""}</p>
+    <p role="status" className="sr-only">{ready ? [`${name}, ${periods}`, main, yearly, basis, why, values].filter(Boolean).join("; ") : ""}</p>
     {ready && <div ref={bubble} aria-hidden="true" className="pointer-events-none absolute z-20 w-max max-w-[230px] rounded-xl border border-[#e6e6eb] bg-white px-3 py-2 text-left text-xs text-[#70707d] shadow-lg">
       <p className="font-medium text-[#4a4a57]">{name}</p>
       <p>{periods}</p>
       <p className={v ? `mt-1 text-lg font-semibold tabular-nums ${good > 0 ? "text-[#1f8a4c]" : good < 0 ? "text-[#b83535]" : "text-[#1e1e2a]"}` : "mt-1 text-sm text-[#1e1e2a]"}>{main}</p>
       {yearly && <p className="text-sm tabular-nums text-[#2c2c38]">{yearly}</p>}
+      {basis && <p>{basis}</p>}
       {why && <p>{why}</p>}
       {values && <p className="tabular-nums">{values}</p>}
     </div>}

@@ -7,21 +7,25 @@ const near = (got, want) => assert.ok(Math.abs(got - want) < 0.05, `${got} is no
 let v = variation('revenue', 'm', at(2020, 100), at(2024, 200));
 assert.equal(v.unit, '%'); near(v.change, 100); near(v.yearly, 18.9);
 v = variation('revenue', 'm', at(2023, 100), at(2024, 80));
-near(v.change, -20); assert.equal(v.yearly, null);  // one year: the yearly rate would repeat the change
-assert.equal(variation('revenue', 'm', { end: '2024-03-31', value: 100 }, { end: '2024-09-30', value: 110 }).yearly, null);
+near(v.change, -20); near(v.yearly, -20);  // one year: the same rate, leap year or not
+v = variation('revenue', 'm', { end: '2024-12-29', value: 100 }, { end: '2025-12-28', value: 110 });
+assert.equal(v.years, 1); near(v.yearly, 10);  // a 52-week year is a year
+// The last twelve months: 280 days after the fiscal year, so the yearly rate goes by those 280 days.
+v = variation('revenue', 'm', { end: '2025-12-28', value: 1180 }, { end: '2026-10-04', value: 1438 });
+assert.ok(v.years < 1); near(v.change, 21.9); near(v.yearly, 29.4);
 near(variation('eps', 'x', at(2023, 2), at(2024, 3)).change, 50);
 assert.equal(variation('revenue', 'm', at(2020, 100), at(2024, 0)).change, -100);
 assert.equal(variation('revenue', 'm', at(2020, 100), at(2024, 0)).yearly, null);
 
 // Margins move in points, and net debt over EBITDA in turns.
 v = variation('netMargin', 'pct', at(2020, 10), at(2024, 12.5));
-assert.deepEqual([v.unit, v.change, v.yearly], ['pp', 2.5, null]);
+assert.deepEqual([v.unit, v.change, v.yearly], ['pp', 2.5, 2.5 / 4]);
 v = variation('netDebtEbitda', 'x', at(2020, 2), at(2024, -0.5));
-assert.deepEqual([v.unit, v.change], ['x', -2.5]);
+assert.deepEqual([v.unit, v.change, v.yearly], ['x', -2.5, -2.5 / 4]);
 
 // No percentage from zero or across it.
 v = variation('netIncome', 'm', at(2020, -50), at(2024, 100));
-assert.deepEqual([v.unit, v.change, v.why], ['value', 150, 'crossed']);
+assert.deepEqual([v.unit, v.change, v.why], ['value', 150, 'crossed']); assert.equal(v.yearly, null);
 assert.equal(variation('netIncome', 'm', at(2020, 50), at(2024, -100)).why, 'crossed');
 assert.deepEqual([variation('discontinued', 'm', at(2020, 0), at(2024, 7)).why, variation('discontinued', 'm', at(2020, 0), at(2024, 7)).change], ['zero', 7]);
 
