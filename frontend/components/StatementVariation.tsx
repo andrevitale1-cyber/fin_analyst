@@ -106,9 +106,11 @@ export function useCellRange(rowIds: string[], colIds: string[]) {
   return { box, range, span, body, cellProps };
 }
 
-/** What changed between the two ends of the range, always from the older period to the newer one. */
-export function VariationBubble({ box, range, id, name, kind, older, newer, format, en }: { box: RefObject<HTMLDivElement | null>; range: Range | null; id: string; name: string; kind: Kind;
-  older: { end: string; label: string; value: number | null | undefined } | null; newer: { end: string; label: string; value: number | null | undefined } | null; format: (v: number, kind: Kind) => string; en: boolean }) {
+/** What changed between the two ends of the range, always from the older period to the newer one. `annualize` allows a
+ * yearly pace for a span under a year: true between a full year and the last twelve months, never between single
+ * quarters, where the season of the year would pass for growth. */
+export function VariationBubble({ box, range, id, name, kind, older, newer, format, annualize, en }: { box: RefObject<HTMLDivElement | null>; range: Range | null; id: string; name: string; kind: Kind;
+  older: { end: string; label: string; value: number | null | undefined } | null; newer: { end: string; label: string; value: number | null | undefined } | null; format: (v: number, kind: Kind) => string; annualize: boolean; en: boolean }) {
   const bubble = useRef<HTMLDivElement>(null), single = range?.from === range?.to, ready = !!range && !!older && !!newer;
   const v = ready && !single ? variation(id, kind, older, newer) : null;
 
@@ -135,29 +137,31 @@ export function VariationBubble({ box, range, id, name, kind, older, newer, form
     return () => { outer.removeEventListener("scroll", place, true); window.removeEventListener("resize", place); };
   });
 
-  const good = v ? mood(id, v.diff) : 0;
   const number = (n: number, digits = 1) => new Intl.NumberFormat(en ? "en-US" : "pt-BR", { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(n);
-  const signed = (text: string, n: number) => n > 0 ? `+${text}` : text;
+  const some = (text: string) => /[1-9]/.test(text);  // whether anything is left after rounding: never "+0,0%" or "-0,00x"
+  const signed = (text: string, n: number) => !some(text) ? text.replace("-", "") : n > 0 ? `+${text}` : text;
   const unit = kind === "m" ? (en ? "M" : " mi") : "";
   const headline = (r: Variation) => r.deeper ? `${number(Math.abs(r.change))}% ${r.change >= 0 ? (en ? "more negative" : "mais negativo") : (en ? "less negative" : "menos negativo")}`
     : signed(r.unit === "%" ? `${number(r.change)}%` : r.unit === "pp" ? `${number(r.change)} ${en ? "pp" : "p.p."}` : r.unit === "x" ? `${number(r.change, 2)}x` : `${format(r.change, kind)}${unit}`, r.change);
   const periods = ready ? (single ? older.label : `${older.label} → ${newer.label}`) : "";
   const missing = ready && !single && !v ? [older, newer].filter(p => p.value == null || !Number.isFinite(p.value)).map(p => p.label).join(en ? " and " : " e ") : "";
-  const main = !ready ? "" : single ? (en ? "Drag to another period, or tap it" : "Arraste até outro período ou toque nele") : v ? headline(v) : en ? `No value in ${missing}` : `Sem valor em ${missing}`;
-  // A span under a year says how many months the rate was annualized from, so it never reads as a full year's growth.
-  const months = v ? Math.max(1, Math.round(v.years * 12)) : 0;
-  const yearly = v?.yearly == null ? "" : `${v.unit === "%" ? `CAGR ${signed(number(v.yearly), v.yearly)}%` : `${en ? "Average" : "Média"} ${signed(v.unit === "pp" ? `${number(v.yearly)} ${en ? "pp" : "p.p."}` : `${number(v.yearly, 2)}x`, v.yearly)}`} ${en ? "a year" : "ao ano"}`;
-  const basis = v?.yearly != null && v.years < 1 ? (en ? `annualized from ${months} ${months === 1 ? "month" : "months"}` : `anualizado de ${months} ${months === 1 ? "mês" : "meses"}`) : "";
-  const why = v?.why === "zero" ? (en ? "It started at zero, so there is no percentage" : "Partiu de zero, então não há porcentagem") : v?.why === "crossed" ? (en ? "It changed sign, so a percentage would mislead" : "Trocou de sinal, então a porcentagem enganaria") : "";
+  const flat = !!v && !some(headline(v)), good = v && !flat ? mood(id, v.diff) : 0;
+  const main = !ready ? "" : flat ? (en ? "No change" : "Sem variação") : single ? (en ? "Drag to another period, or tap it" : "Arraste até outro período ou toque nele") : v ? headline(v) : en ? `No value in ${missing}` : `Sem valor em ${missing}`;
+  // Under a year it is a pace, not a CAGR, and says how many months it comes from.
+  const short = !!v && v.years < 1, months = v ? Math.max(1, Math.round(v.years * 12)) : 0;
+  const rate = !v || flat || v.yearly == null || (short && !annualize) ? "" : signed(v.unit === "%" ? `${number(v.yearly)}%` : v.unit === "pp" ? `${number(v.yearly)} ${en ? "pp" : "p.p."}` : `${number(v.yearly, 2)}x`, v.yearly);
+  const yearly = !rate ? "" : short ? `${en ? `Annualized pace (${months} ${months === 1 ? "month" : "months"})` : `Ritmo anualizado (${months} ${months === 1 ? "mês" : "meses"})`}: ${rate}`
+    : `${v?.unit === "%" ? "CAGR" : en ? "Average" : "Média"} ${rate} ${en ? "a year" : "ao ano"}`;
+  const why = flat ? "" : v?.why === "zero" ? (en ? "It started at zero, so there is no percentage" : "Partiu de zero, então não há porcentagem") : v?.why === "crossed" ? (en ? "It changed sign, so a percentage would mislead" : "Trocou de sinal, então a porcentagem enganaria")
+    : short && !annualize && v?.yearly != null ? (en ? "Less than a year, so no yearly rate" : "Menos de um ano, então sem taxa anual") : "";
   const values = v && older && newer ? `${format(older.value!, kind)} → ${format(newer.value!, kind)}${unit}` : "";
   return <>
-    <p role="status" className="sr-only">{ready ? [`${name}, ${periods}`, main, yearly, basis, why, values].filter(Boolean).join("; ") : ""}</p>
-    {ready && <div ref={bubble} aria-hidden="true" className="pointer-events-none absolute z-20 w-max max-w-[230px] rounded-xl border border-[#e6e6eb] bg-white px-3 py-2 text-left text-xs text-[#70707d] shadow-lg">
+    <p role="status" className="sr-only">{ready ? [`${name}, ${periods}`, main, yearly, why, values].filter(Boolean).join("; ") : ""}</p>
+    {ready && <div ref={bubble} aria-hidden="true" className="pointer-events-none absolute z-[15] w-max max-w-[230px] rounded-xl border border-[#e6e6eb] bg-white px-3 py-2 text-left text-xs text-[#70707d] shadow-lg">
       <p className="font-medium text-[#4a4a57]">{name}</p>
       <p>{periods}</p>
       <p className={v ? `mt-1 text-lg font-semibold tabular-nums ${good > 0 ? "text-[#1f8a4c]" : good < 0 ? "text-[#b83535]" : "text-[#1e1e2a]"}` : "mt-1 text-sm text-[#1e1e2a]"}>{main}</p>
       {yearly && <p className="text-sm tabular-nums text-[#2c2c38]">{yearly}</p>}
-      {basis && <p>{basis}</p>}
       {why && <p>{why}</p>}
       {values && <p className="tabular-nums">{values}</p>}
     </div>}

@@ -777,7 +777,7 @@ function StatementsTable({ symbol, authorized, en, onUpgrade }: { symbol: string
             </tr>)}</tbody>
           </table>
         </div>
-        <VariationBubble box={box} range={range} id={metric?.[0] ?? ""} name={metric?.[en ? 2 : 1] ?? ""} kind={metric?.[3] ?? "m"} older={reading(span?.[0])} newer={reading(span?.[1])} format={cell} en={en} />
+        <VariationBubble box={box} range={range} id={metric?.[0] ?? ""} name={metric?.[en ? 2 : 1] ?? ""} kind={metric?.[3] ?? "m"} older={reading(span?.[0])} newer={reading(span?.[1])} format={cell} annualize={period === "annual"} en={en} />
         </div>
         {/* The free plan sees the newest periods only; the full table comes with Premium. */}
         {data.limited && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f3f4fe] px-3 py-2.5 text-sm text-[#3b4bc8]">
@@ -947,7 +947,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
   return <div className="-mx-4 -mb-4 min-h-full bg-white p-4 text-[#1e1e2a] md:-m-8 md:p-8">
     <div className="mx-auto max-w-[1600px] pb-20">
       {/* The bar sticks to the very top of the scrolling area, whose padding would otherwise leave a strip of page above it. */}
-      <nav aria-label={en ? "Asset sections" : "Seções do ativo"} className="sticky -top-4 z-10 -mx-4 -mt-4 border-b border-[#ededf0] bg-white px-4 md:-top-8 md:-mx-8 md:-mt-8 md:px-8">
+      <nav aria-label={en ? "Asset sections" : "Seções do ativo"} className="sticky -top-4 z-20 -mx-4 -mt-4 border-b border-[#ededf0] bg-white px-4 md:-top-8 md:-mx-8 md:-mt-8 md:px-8">
         <div className="flex items-center gap-3 overflow-x-auto no-scrollbar sm:gap-4">
           <button type="button" onClick={onBack} aria-label={en ? `Back to ${backLabel ?? "Portfolio"}` : `Voltar para ${backLabel ?? "Carteira"}`} title={en ? `Back to ${backLabel ?? "Portfolio"}` : `Voltar para ${backLabel ?? "Carteira"}`} className="-ml-1 grid h-10 w-10 shrink-0 place-items-center rounded-full text-[#1e1e2a] transition hover:bg-[#f0f0f3] focus-visible:outline-2 focus-visible:outline-[#5266eb]"><ArrowLeft size={20} aria-hidden="true" /></button>
           <h1 className="flex shrink-0 items-center gap-2.5 py-2"><Avatar symbol={symbol} large flag /><span className="rounded-lg bg-[#f0f0f3] px-2.5 py-1 text-sm font-semibold tracking-wide">{symbol}</span></h1>
