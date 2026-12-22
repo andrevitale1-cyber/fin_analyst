@@ -15,7 +15,7 @@ export default function MetaAnalysisSection({ locale }: { locale: string }) {
     { label: english ? "Net Debt" : "Dívida líquida", score: amznScores.debt, icon: CircleAlert, color: "#ff001f" },
     { label: english ? "Profitability" : "Rentabilidade", score: amznScores.profitability, icon: TrendingUp, color: "#008c63" },
   ];
-  const features = english ? ["Revenue growth", "Margins and profitability", "Cash flow and debt", "Quality of earnings", "Market reaction", "AI conclusion"] : ["Crescimento da receita", "Margens e rentabilidade", "Caixa e dívida", "Qualidade do lucro", "Reação do mercado", "Conclusão da IA"];
+  const features = english ? ["Revenue growth", "Margins and profitability", "Cash flow and debt", "Quality of earnings", "Market reaction"] : ["Crescimento da receita", "Margens e rentabilidade", "Caixa e dívida", "Qualidade do lucro", "Reação do mercado"];
 
   return <section className={styles.section} aria-labelledby="meta-analysis-heading">
     <div className={styles.layout}>
@@ -33,7 +33,7 @@ export default function MetaAnalysisSection({ locale }: { locale: string }) {
       </article>
       <div className={styles.copy}>
         <h2 id="meta-analysis-heading">{english ? "AI analysis. " : "Análise por IA. "}<span>{english ? "Clear insights." : "Mais clareza."}</span></h2>
-        <p>{english ? "Understand the quarter’s key results, strengths and risks—without reading the entire report." : "Entenda os principais resultados, pontos fortes e riscos do trimestre sem ler o relatório inteiro."}</p>
+        <p>{english ? "Understand the quarter’s key results without reading the entire report." : "Entenda os principais resultados do trimestre sem ler o relatório inteiro."}</p>
         <span className={styles.eyebrow}>{english ? "INSIDE THE AI ANALYSIS" : "DENTRO DA ANÁLISE DE IA"}</span>
         <ul>{features.map(feature => <li key={feature}><Check size={15} />{feature}</li>)}</ul>
         <Link className={styles.start} href="/dashboard">{english ? "Explore your next analysis" : "Explore sua próxima análise"}<ArrowRight size={17} /></Link>

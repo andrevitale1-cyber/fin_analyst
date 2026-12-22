@@ -196,11 +196,10 @@ AI_PICKS_PER_VISIT, AI_TRIES, AI_TIMEOUT = 2, 2, 25
 TURN_WAIT = AI_PICKS_PER_VISIT * AI_TIMEOUT + 10  # seconds a visit waits for another's picks
 AI_RULES = {
     'results': ('Choose the up to 4 points of this quarterly results analysis that matter most to an investor: the numbers '
-                'that change the investment case, surprises against expectations, the main risks and what to watch next. '
-                'Then give the verdict of the analysis in one sentence. Return JSON {"points": [...], "verdict": "..."}.'),
+                'that explain the quarter and what management said to expect next. '
+                'Return JSON {"points": [...]}.'),
     'call': ('Choose up to 3 sentences that sum up this earnings call, or that matter most for the company\'s future: guidance, '
-             'plans and what management committed to. Name the predominant tone of management in one word. '
-             'Return JSON {"points": [...], "tone": "..."}.'),
+             'plans and what management committed to. Return JSON {"points": [...]}.'),
 }
 AI_SYSTEM = ('You pick highlights from a financial analysis. Use only facts and numbers written in the analysis; never add or change a '
              'number. Each point is one short, complete sentence of at most 200 characters. Write in the language of the analysis. '
