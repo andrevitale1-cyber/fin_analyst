@@ -8,6 +8,7 @@ import { Avatar, Card, Money, Pill, message } from "./Portfolio";
 import styles from "./AssetPage.module.css";
 import CompanyLogo from "./CompanyLogo";
 import HistoryChart from "./HistoryChart";
+import { useCellRange, VariationBubble } from "./StatementVariation";
 import TickerPicker from "./TickerPicker";
 import { publishedReportForCompany } from "../lib/publishedReports";
 import { reportMatches } from "../lib/reportMatch";
@@ -728,6 +729,10 @@ function StatementsTable({ symbol, authorized, en, onUpgrade }: { symbol: string
     if (id === "netDebtEbitda") return v <= 2 ? "text-[#1f8a4c]" : v <= 3 ? "text-[#a68a00]" : v <= 5 ? "text-[#d4650f]" : "text-[#b83535]";
     return v < 0 ? "text-[#b83535]" : kind === "m" ? "text-[#1f8a4c]" : "text-[#2c2c38]";
   };
+  // Dragging over a column, or picking two of its periods, shows how much the metric changed between them.
+  const rowIds = rows.map(r => `${key}:${r.end}${r.ttm ? ":ttm" : ""}`), { box, range, span, body, cellProps } = useCellRange(rowIds, columns.map(([id]) => id));
+  const metric = columns.find(([id]) => id === range?.col);
+  const reading = (i: number | undefined) => i === undefined || !metric ? null : { end: rows[i].end, label: label(rows[i]), value: value(rows[i], metric[0]) };
   const seg = "inline-flex h-8 items-center rounded-md px-3 text-sm transition focus-visible:outline-2 focus-visible:outline-[#5266eb]";
   return <div>
     <div className="flex flex-wrap items-center gap-3">
@@ -757,17 +762,21 @@ function StatementsTable({ symbol, authorized, en, onUpgrade }: { symbol: string
     {!data || (data.pending && data.rows.length === 0) ? <p className="mt-4 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{data?.pending ? (en ? "Reading the statements filed with CVM. The table fills in on its own." : "Lendo os balanços entregues à CVM. A tabela aparece sozinha.") : (en ? "Loading…" : "Carregando…")}</p>
       : data.rows.length === 0 ? <p className="mt-4 text-sm text-[#70707d]">{data.stalled ? (en ? "Reading CVM's statements is taking longer than usual. Open the page again in a few minutes." : "A leitura dos balanços na CVM está demorando mais que o normal. Abra a página de novo em alguns minutos.") : data.failed ? (en ? "Could not load the results table right now." : "Não foi possível carregar a tabela agora.") : (en ? "No statements available for this company yet." : "Ainda não há demonstrativos disponíveis desta empresa.")}</p>
       : <>
-        <div className="mt-4 overflow-x-auto no-scrollbar">
-          <table className="w-full border-separate border-spacing-0 text-right text-sm tabular-nums">
+        <p className="mt-3 text-xs text-[#70707d]">{en ? "Drag down a column, or tap two of its periods, to see how much the metric changed." : "Arraste sobre uma coluna, ou toque em dois períodos dela, para ver quanto a métrica variou."}</p>
+        <div ref={box} className="relative mt-3">
+        <div className="scroll-pl-28 overflow-x-auto no-scrollbar">
+          <table role="grid" aria-multiselectable="true" aria-label={en ? "Statements" : "Demonstrativos"} className="w-full border-separate border-spacing-0 text-right text-sm tabular-nums">
             <thead><tr>
               <th scope="col" className="sticky left-0 z-10 border-b border-r border-[#ededf0] bg-white px-3 py-2 text-left text-xs font-medium text-[#70707d]">{period === "annual" ? (en ? "Year" : "Ano") : (en ? "Quarter" : "Trimestre")}</th>
               {columns.map(([id, pt, enName, , group]) => <th key={id} scope="col" className={`whitespace-nowrap border-b border-[#ededf0] px-3 py-2 text-xs font-semibold ${GROUP_COLOR[group]}`}>{en ? enName : pt}</th>)}
             </tr></thead>
-            <tbody>{rows.map(row => <tr key={`${row.end}-${row.ttm ? "ttm" : ""}`} className="group">
+            <tbody {...body}>{rows.map((row, i) => <tr key={rowIds[i]} data-row={rowIds[i]} className="group">
               <th scope="row" className="sticky left-0 z-10 whitespace-nowrap border-b border-r border-[#f4f4f7] border-r-[#ededf0] bg-white px-3 py-2 text-left font-medium group-hover:bg-[#fafafb]">{label(row)}{period !== "annual" && !row.ttm && row.fiscalQuarter ? <span className="ml-1.5 text-xs font-normal text-[#9a9aa6]">{ended(row)}</span> : null}</th>
-              {columns.map(([id, , , kind]) => { const v = value(row, id); return <td key={id} className={`whitespace-nowrap border-b border-[#f4f4f7] px-3 py-2 group-hover:bg-[#fafafb] ${tone(v, kind, id)}`}>{cell(v, kind)}</td>; })}
+              {columns.map(([id, , , kind]) => { const v = value(row, id), at = cellProps(rowIds[i], id); return <td key={id} {...at.props} className={`whitespace-nowrap border-b border-[#f4f4f7] px-3 py-2 ${at.className} ${tone(v, kind, id)}`}>{cell(v, kind)}</td>; })}
             </tr>)}</tbody>
           </table>
+        </div>
+        <VariationBubble box={box} range={range} id={metric?.[0] ?? ""} name={metric?.[en ? 2 : 1] ?? ""} kind={metric?.[3] ?? "m"} older={reading(span?.[0])} newer={reading(span?.[1])} format={cell} en={en} />
         </div>
         {/* The free plan sees the newest periods only; the full table comes with Premium. */}
         {data.limited && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f3f4fe] px-3 py-2.5 text-sm text-[#3b4bc8]">
