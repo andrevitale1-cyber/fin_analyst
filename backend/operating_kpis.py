@@ -1,0 +1,32 @@
+"""Operating KPIs by quarter (stores, ARR, occupancy...), each number copied from a company's official release.
+
+data/operating_kpis.json keeps the sentence every number came from, so it can be checked again."""
+import json
+from pathlib import Path
+
+from company_match import CLASSES
+from portfolio import B3
+
+DATA = json.loads((Path(__file__).parent / 'data' / 'operating_kpis.json').read_text(encoding='utf-8'))
+_BY_ROOT = {symbol[:4]: symbol for symbol in DATA if B3.fullmatch(symbol)}
+FREE_QUARTERS = 3
+FIELDS = ('id', 'pt', 'en', 'unit', 'currency', 'unitLabel', 'chart', 'goodUp', 'notePt', 'noteEn')
+
+
+def source_symbol(symbol):
+    """The ticker the company's KPIs are kept under: every class of share shows the same ones (ITUB3 and ITUB4)."""
+    return _BY_ROOT.get(symbol[:4]) if B3.fullmatch(symbol) else next((s for s in (symbol, CLASSES.get(symbol)) if s in DATA), None)
+
+
+def series(symbol, premium):
+    """{'kpis', 'limited'}: the free plan sees the company's newest quarters, the same ones for every KPI."""
+    found = (DATA.get(source_symbol(symbol)) or {}).get('kpis') or []
+    quarters = sorted({(p['year'], p['quarter']) for kpi in found for p in kpi['points']})
+    held = not premium and len(quarters) > FREE_QUARTERS
+    shown = set(quarters[-FREE_QUARTERS:] if held else quarters)
+    kpis = []
+    for kpi in found:
+        points = [{k: p[k] for k in ('year', 'quarter', 'value')} for p in kpi['points'] if (p['year'], p['quarter']) in shown]
+        if points:
+            kpis.append({**{k: kpi.get(k) for k in FIELDS}, 'points': points})
+    return {'kpis': kpis, 'limited': {'shown': FREE_QUARTERS, 'total': len(quarters)} if held else None}

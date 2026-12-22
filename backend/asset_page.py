@@ -17,6 +17,7 @@ import asset_market
 import company_profile
 from company_match import same_company
 import market_data
+import operating_kpis
 from openai_client import OpenAIClient, OpenAIError
 import portfolio
 from portfolio import B3, SYMBOL, logger, private_response
@@ -519,6 +520,18 @@ def free_view(table, period):
         return table
     shown = full[-keep:] + [r for r in rows if r.get('ttm')]
     return {**table, 'rows': shown, 'limited': {'shown': keep, 'total': len(full)}}
+
+
+@router.get('/{symbol}/kpis')
+async def kpis(symbol: str, user: str = Depends(require_active_user)):
+    """Operating KPIs by quarter for the charts after the statements; empty for a company without checked ones."""
+    symbol = checked_symbol(symbol)
+    table = operating_kpis.series(symbol, plan_for(user) == 'premium' or unlimited_analyses(user))
+    if table['kpis']:
+        links = await asyncio.to_thread(released, operating_kpis.source_symbol(symbol))
+        url = links.get(max((p['year'], p['quarter']) for kpi in table['kpis'] for p in kpi['points']))
+        table['releaseUrl'] = url if isinstance(url, str) and url.startswith('https://') else None
+    return table
 
 
 def eps_price(symbol):
