@@ -3,14 +3,15 @@
 import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useAuth, useUser } from "@clerk/nextjs";
 import { useLocale } from "next-intl";
-import { AlertTriangle, ArrowLeft, Heart, BookOpen, Building2, CalendarDays, ChevronRight, ExternalLink, Globe2, Landmark, MapPin, Plus, ScrollText, Star, Table2, Columns3, UserRound, Users, Coins, DollarSign, Download, FileText, LayoutGrid, Loader2, Mic, Percent as PercentIcon, Sparkles, TrendingUp, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ChartColumn, Heart, BookOpen, Building2, CalendarDays, ChevronRight, ExternalLink, Globe2, Landmark, MapPin, Plus, ScrollText, Star, Table2, Columns3, UserRound, Users, Coins, DollarSign, Download, FileText, LayoutGrid, Loader2, Mic, Percent as PercentIcon, Sparkles, TrendingUp, X } from "lucide-react";
 import { Avatar, Card, Money, Pill, message } from "./Portfolio";
 import styles from "./AssetPage.module.css";
+import AssetCharts from "./AssetCharts";
 import CompanyLogo from "./CompanyLogo";
 import HistoryChart from "./HistoryChart";
 import { useCellRange, VariationBubble } from "./StatementVariation";
 import TickerPicker from "./TickerPicker";
-import { publishedReportForCompany } from "../lib/publishedReports";
+import { FULL_REPORTS_ENABLED, publishedReportForCompany } from "../lib/publishedReports";
 import { reportMatches } from "../lib/reportMatch";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api-finanalyzer.onrender.com";
@@ -41,7 +42,7 @@ type Window = { change: number | null; from?: string; to?: string; range: Range;
 const toDate = (t: string) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(t) ? `${t}T00:00:00` : t);
 const RANGE_NAMES = (en: boolean): Record<Range, string> => ({ "1d": en ? "Today" : "Hoje", "5d": en ? "Last 5 days" : "Últimos 5 dias", "30d": en ? "Last 30 days" : "Últimos 30 dias", "90d": en ? "Last 90 days" : "Últimos 90 dias", ytd: en ? "Year to date" : "No ano", "1y": en ? "Last 12 months" : "Últimos 12 meses", "5y": en ? "Last 5 years" : "Últimos 5 anos", "180d": en ? "Last 6 months" : "Últimos 6 meses", "10y": en ? "Last 10 years" : "Últimos 10 anos", max: en ? "Whole history" : "Todo o histórico" });
 const COLORS = ["#5266eb", "#f2b441", "#2bb3a3", "#e0628a", "#8b5cf6"];
-const SECTION_IDS = ["sec-about", "sec-quote", "sec-multiples", "sec-table", "sec-results", "sec-highlights", "sec-reports"];
+const SECTION_IDS = ["sec-about", "sec-quote", "sec-multiples", "sec-table", "sec-charts", "sec-results", "sec-highlights", "sec-reports"];
 const SUGGEST = ["IBOV", "CDI", "IFIX", "S&P 500", "IVVB11", "BOVA11", "SPY", "QQQ"];
 
 // Price over the chosen period, like the brokers' charts: touch a point to see its date, price and the change from it
@@ -89,7 +90,7 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
   useEffect(() => { report.current = onWindow; }, [onWindow]);
   useEffect(() => { report.current({ change: mainChange, from: t0, to: t1, range, zoomed: !!zoom }); }, [mainChange, t0, t1, range, zoom]);
   const locale = en ? "en-US" : "pt-BR", n = data[0]?.values.length ?? 0;
-  const H = 220, y = (v: number) => 8 + (max - v) / spanY * (H - 16), x = (i: number) => n > 1 ? i / (n - 1) * 100 : 50;
+  const H = window.innerWidth >= 1024 ? 320 : 220, y = (v: number) => 8 + (max - v) / spanY * (H - 16), x = (i: number) => n > 1 ? i / (n - 1) * 100 : 50;
   const years = t0 && t1 ? (toDate(t1).getTime() - toDate(t0).getTime()) / (365.25 * 864e5) : 0;
   const fmtDay = (t: string) => new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", year: "numeric" }).format(toDate(t));
   const money = (v: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 2, minimumFractionDigits: 2 }).format(v);
@@ -133,7 +134,7 @@ function PriceChart({ symbol, authorized, en, fallback, onWindow }: { symbol: st
       <span className={`${chip} text-[#4a4a57]`}>{dot(0)}<CompanyLogo small symbol={symbol} company={symbol} />{symbol}</span>
       {cmp.map((c, k) => <button key={c} type="button" onClick={() => setCmp(cmp.filter(v => v !== c))} aria-label={`${en ? "Remove" : "Remover"} ${c}`} className={`${chip} bg-[#e8ebfc] text-[#3b4bc8]`}>{dot(k + 1)}{c}<X size={14} aria-hidden="true" /></button>)}
     </div>}
-    <div role="group" aria-label={en ? "Period" : "Período"} className="mt-3 grid grid-cols-4 gap-1 rounded-xl bg-[#f4f4f7] p-1">
+    <div role="group" aria-label={en ? "Period" : "Período"} className="mt-3 grid grid-cols-4 gap-1 rounded-xl bg-[#f4f4f7] p-1 sm:grid-cols-8">
       {RANGES.map(([key, label]) => <button key={key} type="button" aria-pressed={range === key} onClick={() => setRange(key)} className={`${seg} ${range === key ? "bg-white font-medium text-[#3b4bc8] shadow-sm" : "text-[#70707d] hover:text-[#1e1e2a]"}`}>{label}</button>)}
     </div>
     {data.length > 0 && n > 1 ? <>
@@ -446,7 +447,7 @@ function MultiplesCard({ asset, symbol, authorized, en }: { asset: Asset; symbol
     <div role="tablist" aria-label={en ? "Multiple groups" : "Grupos de múltiplos"} className="flex gap-1 overflow-x-auto rounded-xl bg-[#f4f4f7] p-1 no-scrollbar">
       {TABS.map(([id, pt, enName, Icon]) => { const on = tab === id; return <button key={id} type="button" role="tab" aria-selected={on} onClick={() => { setTab(id); setMetric(null); }} className={`inline-flex h-9 flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm transition focus-visible:outline-2 focus-visible:outline-[#5266eb] ${on ? "bg-white text-[#1e1e2a] shadow-sm" : "text-[#70707d] hover:text-[#1e1e2a]"}`}><Icon size={15} aria-hidden="true" className={on ? "text-[#5266eb]" : ""} />{en ? enName : pt}</button>; })}
     </div>
-    <div role="tabpanel" className="mt-4 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3">
+    <div role="tabpanel" className="mt-4 grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3 xl:grid-cols-4">
       {current[4].map(id => { const on = metric === id; return <button key={id} type="button" aria-pressed={on} onClick={() => setMetric(on ? null : id)} className={`group min-w-0 rounded-xl border p-3 text-left transition sm:p-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5266eb] ${on ? "border-[#5266eb] bg-[#f5f6fe]" : "border-[#ededf0] bg-white hover:border-[#c9d0f7] hover:bg-[#fafbff]"}`}>
         <span className="flex items-start justify-between gap-2"><span className="min-w-0 text-lg leading-6 tabular-nums [overflow-wrap:anywhere] sm:text-2xl sm:leading-8">{formatMetric(id, asset.multiples[id], en, asset.quote.currency)}</span><TrendingUp size={16} aria-hidden="true" className={`mt-1 shrink-0 sm:mt-1.5 transition ${on ? "text-[#5266eb]" : "text-[#c4c4cc] group-hover:text-[#5266eb]"}`} /></span>
         <span className="mt-0.5 block text-[13px] font-medium leading-5 sm:mt-1 sm:text-sm">{names[id]}</span>
@@ -796,7 +797,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
   const [asset, setAsset] = useState<Asset | null>(null), [error, setError] = useState("");
   const [view, setView] = useState<Window | null>(null), [section, setSection] = useState("sec-about"), lockUntil = useRef(0);
   const [open, setOpen] = useState<string | null>(null), [job, setJob] = useState<Job | null>(null), [jobError, setJobError] = useState("");
-  const NAV: [string, string, string, typeof TrendingUp][] = [["sec-about", "Sobre", "About", Building2], ["sec-quote", "Cotação", "Quote", TrendingUp], ["sec-multiples", "Múltiplos", "Multiples", LayoutGrid], ["sec-table", "Demonstrativos", "Statements", Table2], ["sec-results", "Resultados", "Results", FileText], ["sec-highlights", "Destaques", "Highlights", Sparkles], ["sec-reports", "Relatórios", "Reports", BookOpen]];
+  const NAV: [string, string, string, typeof TrendingUp][] = [["sec-about", "Sobre", "About", Building2], ["sec-quote", "Cotação", "Quote", TrendingUp], ["sec-multiples", "Múltiplos", "Multiples", LayoutGrid], ["sec-table", "Demonstrativos", "Statements", Table2], ["sec-charts", "Gráficos", "Charts", ChartColumn], ["sec-results", "Resultados", "Results", FileText], ["sec-highlights", "Destaques", "Highlights", Sparkles], ...(FULL_REPORTS_ENABLED ? [["sec-reports", "Relatórios", "Reports", BookOpen] as [string, string, string, typeof TrendingUp]] : [])];
   const label = (q: { year: number; quarter: number }) => en ? `Q${q.quarter} ${String(q.year).slice(2)}` : `${q.quarter}T${String(q.year).slice(2)}`;
   const keyOf = (q: Quarter) => `${q.year}-${q.quarter}`;
 
@@ -944,7 +945,7 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
   });
 
   return <div className="-mx-4 -mb-4 min-h-full bg-white p-4 text-[#1e1e2a] md:-m-8 md:p-8">
-    <div className="mx-auto max-w-[934px] pb-20">
+    <div className="mx-auto max-w-[1600px] pb-20">
       {/* The bar sticks to the very top of the scrolling area, whose padding would otherwise leave a strip of page above it. */}
       <nav aria-label={en ? "Asset sections" : "Seções do ativo"} className="sticky -top-4 z-10 -mx-4 -mt-4 border-b border-[#ededf0] bg-white px-4 md:-top-8 md:-mx-8 md:-mt-8 md:px-8">
         <div className="flex items-center gap-3 overflow-x-auto no-scrollbar sm:gap-4">
@@ -973,6 +974,8 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
           <Card title={en ? "EPS and price" : "LPA e cotação"}><EpsPriceChart symbol={symbol} authorized={authorized} en={en} currency={asset.quote.currency} /></Card></div>
 
         <div id="sec-table" className="scroll-mt-24"><Card title={en ? "Statements" : "Demonstrativos"}><StatementsTable symbol={symbol} authorized={authorized} en={en} onUpgrade={onUpgrade} /></Card></div>
+
+        <div id="sec-charts" className="scroll-mt-24"><Card title={en ? "Charts and KPIs" : "Gráficos e KPIs"}><AssetCharts symbol={symbol} authorized={authorized} en={en} onUpgrade={onUpgrade} /></Card></div>
 
         <div id="sec-results" className="scroll-mt-24"><Card title={en ? "Latest results" : "Últimos resultados"}>
           <div role="tablist" aria-label={en ? "Quarters" : "Trimestres"} className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 no-scrollbar">
@@ -1027,10 +1030,10 @@ export default function AssetPage({ symbol, onBack, onOpenAnalysis, onNewAnalysi
 
         <div id="sec-highlights" className="scroll-mt-24"><Card title={en ? "Saved highlights" : "Destaques salvos"}>
           {saved.length === 0 ? <p className="text-sm text-[#70707d]">{en ? "Run a results or call analysis above and its highlights stay saved here." : "Rode a análise do resultado ou da call acima e os destaques ficam salvos aqui."}</p>
-            : <div className="grid gap-5">{groups}</div>}
+            : <div className="grid items-start gap-5 lg:grid-cols-2">{groups}</div>}
         </Card></div>
 
-        <div id="sec-reports" className="scroll-mt-24"><Card title={en ? "Full reports" : "Relatórios completos"}><ReportsSection symbol={symbol} authorized={authorized} en={en} locale={locale} /></Card></div>
+        {FULL_REPORTS_ENABLED && <div id="sec-reports" className="scroll-mt-24"><Card title={en ? "Full reports" : "Relatórios completos"}><ReportsSection symbol={symbol} authorized={authorized} en={en} locale={locale} /></Card></div>}
       </div>}
     </div>
   </div>;

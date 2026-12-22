@@ -66,6 +66,16 @@ def test_call_highlights_read_the_new_themes_section():
     text = ("**O trimestre em resumo**\nReceita recorde.\n\n**1. Os temas da call**\n"
             "- **Os preços seguem subindo, mas o custo das fábricas novas segura a margem.** Murphy disse que...\n"
             "- **Contratos longos dão visibilidade.** A gestão disse...\n\n**2. Guidance e alocação de capital**\nTabela.\n\n"
-            "**5. Conclusão da IA**\nTom predominante: **confiante**.")
+            "**4. Conclusão da IA**\nTom predominante: **confiante**.")
     found = call_highlights({"analise_completa": text})
     assert found["tone"] == "confiante" and len(found["points"]) == 2
+
+
+def test_call_prompt_has_no_risk_section_or_conclusion():
+    from agents.prompt_builder import PromptBuilder
+    pt = PromptBuilder().build_call_prompt("Apple", "1T/2026")
+    en = PromptBuilder().build_call_prompt("Apple", "1T/2026", locale="en")
+    assert "Riscos e perguntas" not in pt and "Risks and open questions" not in en
+    assert "**3. O que conferir" in pt and "**3. What to check" in en
+    for prompt in (pt, en):
+        assert "**4." not in prompt and "Conclusão da IA" not in prompt and "AI Conclusion" not in prompt

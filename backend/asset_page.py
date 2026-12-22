@@ -17,6 +17,7 @@ import asset_market
 import company_profile
 from company_match import same_company
 import market_data
+import operating_kpis
 from openai_client import OpenAIClient, OpenAIError
 import portfolio
 from portfolio import B3, SYMBOL, logger, private_response
@@ -195,11 +196,10 @@ AI_PICKS_PER_VISIT, AI_TRIES, AI_TIMEOUT = 2, 2, 25
 TURN_WAIT = AI_PICKS_PER_VISIT * AI_TIMEOUT + 10  # seconds a visit waits for another's picks
 AI_RULES = {
     'results': ('Choose the up to 4 points of this quarterly results analysis that matter most to an investor: the numbers '
-                'that change the investment case, surprises against expectations, the main risks and what to watch next. '
-                'Then give the verdict of the analysis in one sentence. Return JSON {"points": [...], "verdict": "..."}.'),
+                'that explain the quarter and what management said to expect next. '
+                'Return JSON {"points": [...]}.'),
     'call': ('Choose up to 3 sentences that sum up this earnings call, or that matter most for the company\'s future: guidance, '
-             'plans, risks and what management committed to. Name the predominant tone of management in one word. '
-             'Return JSON {"points": [...], "tone": "..."}.'),
+             'plans and what management committed to. Return JSON {"points": [...]}.'),
 }
 AI_SYSTEM = ('You pick highlights from a financial analysis. Use only facts and numbers written in the analysis; never add or change a '
              'number. Each point is one short, complete sentence of at most 200 characters. Write in the language of the analysis. '
@@ -519,6 +519,18 @@ def free_view(table, period):
         return table
     shown = full[-keep:] + [r for r in rows if r.get('ttm')]
     return {**table, 'rows': shown, 'limited': {'shown': keep, 'total': len(full)}}
+
+
+@router.get('/{symbol}/kpis')
+async def kpis(symbol: str, user: str = Depends(require_active_user)):
+    """Operating KPIs by quarter for the charts after the statements; empty for a company without checked ones."""
+    symbol = checked_symbol(symbol)
+    table = operating_kpis.series(symbol, plan_for(user) == 'premium' or unlimited_analyses(user))
+    if table['kpis']:
+        links = await asyncio.to_thread(released, operating_kpis.source_symbol(symbol))
+        url = links.get(max((p['year'], p['quarter']) for kpi in table['kpis'] for p in kpi['points']))
+        table['releaseUrl'] = url if isinstance(url, str) and url.startswith('https://') else None
+    return table
 
 
 def eps_price(symbol):

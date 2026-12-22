@@ -50,7 +50,7 @@ from release_prefetch import start as start_release_prefetch, stop as stop_relea
 from statements_refresh import start as start_statements_refresh, stop as stop_statements_refresh
 from agents.prompt_builder import PromptBuilder
 from agents.x_bot_router import router as x_bot_router
-from account_limits import analysis_access, complete_usage, access_snapshot, require_active_user, create_tables as create_usage_tables
+from account_limits import full_reports_enabled, analysis_access, complete_usage, access_snapshot, require_active_user, create_tables as create_usage_tables
 from report_jobs import router as report_jobs_router, create_tables as create_job_tables, start_worker, stop as stop_report_worker
 from thesis_library import router as thesis_library_router, note_official_result
 from report_feedback import router as feedback_router, create_tables as create_feedback_tables
@@ -128,7 +128,8 @@ async def call_context(company, ano, trimestre, transcript="", pdf_bytes=b""):
 # --- CONFIGURAÇÕES GERAIS ---
 @asynccontextmanager
 async def lifespan(app):
-    start_worker()
+    if full_reports_enabled():
+        start_worker()
     start_comparison_worker()
     start_detailed_worker()
     start_release_prefetch()
@@ -146,9 +147,10 @@ async def lifespan(app):
 app = FastAPI(title="API Analisador Financeiro", lifespan=lifespan)
 
 app.include_router(report_router)
-app.include_router(full_reports_router)
-app.include_router(report_jobs_router)
-app.include_router(thesis_library_router)
+if full_reports_enabled():
+    app.include_router(full_reports_router)
+    app.include_router(report_jobs_router)
+    app.include_router(thesis_library_router)
 app.include_router(feedback_router)
 app.include_router(x_bot_router)
 app.include_router(comparison_router)
@@ -296,8 +298,9 @@ def init_db():
             except: pass
 
 init_db()
-from curated_reports_job import start_if_enabled
-start_if_enabled()
+if full_reports_enabled():
+    from curated_reports_job import start_if_enabled
+    start_if_enabled()
 
 
 # --- AUXILIARES ---

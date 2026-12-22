@@ -69,7 +69,7 @@ export function pageFor(kind: PublicAnalysis["kind"]) {
 
         <main className="max-w-3xl mx-auto px-6 py-10">
           <p className="text-sm text-slate-500">
-            <Link href={`/${locale}/relatorios`} className="hover:text-slate-900 underline-offset-2 hover:underline">{en ? "Reports" : "Relatórios"}</Link>
+            <Link href={`/${locale}/relatorios`} className="hover:text-slate-900 underline-offset-2 hover:underline">{en ? "Results analyses" : "Análises de resultados"}</Link>
             {" › "}{a.name}
           </p>
           <h1 className="mt-3 text-3xl md:text-4xl font-bold tracking-tight text-slate-900">{analysisTitle(a)}</h1>

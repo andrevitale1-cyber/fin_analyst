@@ -11,6 +11,7 @@ def isolate_runtime_side_effects(monkeypatch):
     import full_reports
     import agents.report_pipeline as pipeline
     monkeypatch.setenv("REPORT_JOB_WORKER", "0")
+    monkeypatch.setenv("FULL_REPORTS_ENABLED", "1")
     monkeypatch.setattr(full_reports, "record_run", lambda *args, **kwargs: None)
     monkeypatch.setattr(pipeline, "checkpoint", lambda stage, identity, compute: compute())
     # CVM archives are read in a background thread; tests that need them stub the read itself.

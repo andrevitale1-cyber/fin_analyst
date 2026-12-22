@@ -1,5 +1,8 @@
+// Off: no page, link, sitemap entry or static file serves a full report. The backend has its own switch, FULL_REPORTS_ENABLED.
+export const FULL_REPORTS_ENABLED = false as boolean;
+
 // Editorial HTML editions retain their original audit status; no automatic audit is bypassed.
-export const PUBLISHED_REPORTS = [{
+export const PUBLISHED_REPORTS = !FULL_REPORTS_ENABLED ? [] : [{
   id: "editorial-nvda-20261022",
   company: "NVDA",
   company_name: "NVIDIA Corporation",

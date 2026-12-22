@@ -17,16 +17,14 @@
       "analysisPerWeek": "10 analyses with no expiry date",
       "summaryReport": "Summary Report on Screen",
       "communitySupport": "Community Support",
-      "downloadFullReport": "Full AI Report Library",
       "comparativeTable": "Comparative Asset Table",
       "unlimitedAnalysis": "50 analyses per month",
-      "premiumReports": "Detailed Reports and Research Library",
       "tableUnlocked": "Unlocked Comparative Table",
       "serverPriority": "Server Priority"
     },
     "upgrade": {
       "basicPlan": "Free",
-      "basicDesc": "10 quarterly/call analyses with no time limit, with tables, history and public reports.",
+      "basicDesc": "10 quarterly/call analyses with no time limit, with tables and history.",
       "continueBasic": "Continue Free",
       "recommended": "Recommended",
       "proDesc": "Unlock the full power of AI.",
@@ -53,8 +51,7 @@
       "aggregatedTable": "Aggregated Table",
       "comparison": "Compare Companies",
       "portfolio": "Portfolio",
-      "history": "History",
-      "fullReports": "Full Reports"
+      "history": "History"
     },
     "sidebar": {
       "analyses": "Analyses",
@@ -133,13 +130,11 @@
     },
     "result": {
       "backHistory": "Back to History",
-      "viewReport": "View Full Report",
-      "exploreFullReport": "Explore full report",
       "analysisReport": "Analysis Report",
       "aiScore": "AI Score",
       "basedOn": "Based on {count} fundamentals",
       "transcriptAnalysis": "Transcript and Analysis",
-      "investmentThesis": "Investment Thesis"
+      "resultSummary": "Results summary"
     }
   },
   "DeleteDialog": {

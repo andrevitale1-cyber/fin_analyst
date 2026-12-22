@@ -70,3 +70,12 @@ def test_feedback_respects_report_visibility(clients,kind,report_id,owner,expect
         else:
             with pytest.raises(HTTPException) as error:operation()
             assert error.value.status_code==expected
+
+
+def test_full_report_feedback_is_closed_while_full_reports_are_off(clients, monkeypatch):
+    monkeypatch.delenv('FULL_REPORTS_ENABLED')
+    for report_id in ('editorial-aapl-20261022', 'public'):
+        with pytest.raises(HTTPException) as error:
+            feedback.get_feedback('full', report_id, 'user_owner')
+        assert error.value.status_code == 404
+    assert feedback.get_feedback('analysis', '1', 'user_owner') == {'vote': None}

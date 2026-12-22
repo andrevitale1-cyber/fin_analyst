@@ -1,5 +1,6 @@
 // Real analyses from the owner's account (history ids 307 and 306), shown as landing examples.
-// The Portuguese versions are translations; the SPCX market reaction was omitted because its price data was unavailable.
+// The Portuguese versions are translations; the SPCX market reaction was omitted because its price data was unavailable,
+// and the former risks, AI conclusion and price-move opinions were removed because analyses no longer have them.
 
 export const amznScores = { revenue: 4, income: 4, debt: 3, profitability: 4, overall: 4 };
 
@@ -27,11 +28,7 @@ export const amznQuarter = {
 | Reaction (1st session) | Oct 28, 2026 · $254.60 | Oct 30, 2026 · $240.35 | −5.6% |
 | Since release | Oct 28, 2026 · $254.60 | Nov 13, 2026 · $266.66 | +4.7% |
 
-Before the release, the share price had declined 3.0% over five trading sessions but was up 10.3% over three months, year to date, and over one year. That prior appreciation was broadly consistent with the operating trajectory, particularly AWS acceleration, rather than evidence that the quarter’s result was already reflected in a short-term surge.
-
-Amazon reported results on October 29, 2026. With the release time unverified, the price fell 5.6% from the last pre-release close to the first subsequent close, a window that may include trading before the news. In the assessment of the AI, this was an **excessive sell-off** relative to 61% operating-income growth and AWS’s 39% sales growth, despite the material free-cash-flow outflow and rising debt. By November 13, the price was 4.7% above the pre-release close; that later move is a separate **fair reaction**, while potentially reflecting other information as well.
-
-**AI Conclusion:** The quarter was good: its central message was sharply improving operating economics, led by AWS, not the small decline in reported net income. Sales rose 12% to $201.94 billion, with AWS up 39% to $45.98 billion; the Prime Day shift also suppressed the reported comparison, so retail activity was stronger than the headline alone suggests. Operating income climbed 61% to $28.08 billion and margin expanded to 13.9%, reflecting gains in AWS and North America. These realized improvements are reinforced prospectively by management’s expectation of more than 40% AWS growth in both 2027 and 2028, but that outlook is not realized revenue. The counterweight is capital intensity: trailing-twelve-month free cash flow was negative $42.36 billion as net property investment surged, while long-term debt rose to $173.13 billion. The prior-year $9.5 billion Anthropic gain explains why net income fell to $20.69 billion despite stronger operations. The initial share-price decline appears excessive against operating performance, with the subsequent recovery a separate, fairer response. The key condition is whether AI investment can support sustained growth without keeping free cash flow under prolonged pressure.`,
+Amazon reported results on October 29, 2026. The price fell 5.6% from the last pre-release close to the first subsequent close, a window that may include trading before the news. It had declined 3.0% in the five sessions before.`,
   pt: `**A receita líquida do terceiro trimestre cresceu 12% na comparação anual, para US$ 201,94 bilhões, com o avanço da AWS compensando o varejo mais lento e o efeito de calendário do Prime Day.** A receita da AWS subiu 39%, para US$ 45,98 bilhões, e passou a representar 23% das vendas, ante 18% um ano antes; a América do Norte cresceu 6%, para US$ 112,85 bilhões, e o segmento Internacional cresceu 5%, para US$ 43,11 bilhões, ou 8% excluindo o câmbio. Segundo a administração, a mudança do Prime Day para o segundo trimestre reduziu o crescimento reportado; sem esse efeito, a alta teria sido cerca de quatro pontos percentuais maior. O número principal, portanto, subestima a atividade subjacente, embora o varejo mais lento e o efeito de calendário dificultem comparações diretas.
 
 **O lucro operacional subiu 61%, para US$ 28,08 bilhões, elevando a margem operacional para 13,9%, ante 9,7%.** O lucro operacional da AWS cresceu 55%, para US$ 17,77 bilhões, enquanto sua margem recuou para 38,7%, ante 39,4%; na América do Norte, o lucro operacional chegou a US$ 8,72 bilhões e a margem subiu para 7,7%, ante 4,5%. O segmento Internacional atingiu US$ 1,58 bilhão de lucro operacional, mas sua margem avançou menos, para 3,7%, ante 2,9%. A melhora foi disseminada, liderada por AWS e América do Norte, embora a leve queda de margem da AWS mostre que o crescimento acelerado não se converteu em nova expansão de margem no trimestre. A remuneração em ações somou US$ 5,41 bilhões, alta de 12% na comparação anual, uma despesa relevante que cresceu menos que o lucro operacional.
@@ -55,11 +52,7 @@ Amazon reported results on October 29, 2026. With the release time unverified, t
 | Reação (1º pregão) | 28/10/2026 · US$ 254,60 | 30/10/2026 · US$ 240,35 | −5,6% |
 | Desde a divulgação | 28/10/2026 · US$ 254,60 | 13/11/2026 · US$ 266,66 | +4,7% |
 
-Antes da divulgação, a ação havia caído 3,0% em cinco pregões, mas acumulava alta de 10,3% em três meses, no ano e em doze meses. Essa valorização prévia era, em linhas gerais, coerente com a trajetória operacional, em especial a aceleração da AWS, e não indica que o resultado já estivesse embutido em uma alta de curto prazo.
-
-A Amazon divulgou o resultado em 29 de outubro de 2026. Sem confirmação do horário da divulgação, a ação caiu 5,6% entre o último fechamento anterior e o primeiro fechamento posterior, uma janela que pode incluir negociações antes da notícia. Na avaliação da IA, foi uma **queda exagerada** diante do crescimento de 61% do lucro operacional e de 39% da receita da AWS, apesar da saída relevante de fluxo de caixa livre e do aumento da dívida. Em 13 de novembro, a ação estava 4,7% acima do fechamento anterior à divulgação; esse movimento posterior é uma **reação justa** à parte, que também pode refletir outras informações.
-
-**Conclusão da IA:** O trimestre foi bom: sua mensagem central é a forte melhora da economia operacional, liderada pela AWS, e não a pequena queda do lucro líquido reportado. As vendas subiram 12%, para US$ 201,94 bilhões, com a AWS crescendo 39%, para US$ 45,98 bilhões; a mudança do Prime Day também reduziu a comparação reportada, de modo que o varejo foi mais forte do que o número principal sugere. O lucro operacional avançou 61%, para US$ 28,08 bilhões, e a margem chegou a 13,9%, com ganhos na AWS e na América do Norte. Essas melhoras realizadas são reforçadas, de forma prospectiva, pela expectativa da administração de crescimento acima de 40% da AWS em 2027 e 2028, mas essa perspectiva ainda não é receita realizada. O contrapeso é a intensidade de capital: o fluxo de caixa livre em doze meses foi negativo em US$ 42,36 bilhões com a disparada dos investimentos, e a dívida de longo prazo subiu para US$ 173,13 bilhões. O ganho de US$ 9,5 bilhões com a Anthropic no ano anterior explica por que o lucro líquido caiu para US$ 20,69 bilhões apesar da operação mais forte. A queda inicial da ação parece exagerada diante do desempenho operacional, e a recuperação posterior é uma resposta mais justa. A condição-chave é se o investimento em IA sustentará o crescimento sem manter o fluxo de caixa livre sob pressão prolongada.`,
+A Amazon divulgou o resultado em 29 de outubro de 2026. A ação caiu 5,6% entre o último fechamento anterior e o primeiro fechamento posterior, uma janela que pode incluir negociações antes da notícia. Nos cinco pregões anteriores, havia caído 3,0%.`,
 };
 
 export const spcxCall = {
@@ -103,16 +96,7 @@ Bret Johnsen said SpaceX has a strong balance sheet and investment grade status,
 
 **Qualitative demand clues:** Management reported strong requests for compute, growing use of Grok Bot, enterprise adoption and aviation demand. Shotwell said Starlink was contracted for roughly 12,000 aircraft and that aviation production had quadrupled since the start of the year, with another doubling expected before year end. These are demand and production indicators, not equivalent to completed installations or recognized revenue.
 
-**5. Risks, dependencies, and evasive points**
-
-- **Execution and infrastructure:** Compute expansion depends on power, cooling, electrical equipment, networking and semiconductor availability. Musk said power and cooling infrastructure is a constraint and described the 20 gigawatt incremental target as difficult, though not impossible. Bret Johnsen’s Q4 capex range also signals a substantial near term funding requirement.
-- **Pricing and demand durability:** Management said SI compute is currently priced above the high end of a previously discussed $30 to $50 per watt range and that payback is under a year. Those economics depend on current pricing and utilization. Musk expects compute value per watt to rise, but the call did not provide contract duration, customer concentration or sensitivity to lower prices.
-- **Starship schedule and licensing:** Launch cadence, satellite capacity and cost reduction depend on successful vehicle recovery, reusability and regulatory licensing. Shotwell said the FAA license for Flight 15 was expected to include return to launch site and tower catch; success and timing remain subject to flight and licensing outcomes.
-- **Chip fabrication:** Musk characterized Terafab dates as aggressive and said the company was still figuring out chip fabrication. He did not confirm whether SpaceX had ordered EUV machines or when they would be delivered.
-- **Acquisition and financial comparability:** Cursor contributed $608 million of SI solutions and infrastructure revenue in Q3, while its acquisition related stock compensation reduced reported SI operating income. Connectivity gross margin also included one-time tariff refunds. These items complicate straightforward interpretation of the quarter’s underlying earnings trend.
-- **Topics left unresolved in Q&A:** Management did not quantify the mobile network’s expected terrestrial versus satellite traffic mix, the share of its future revenue tied to retail wireless versus physical AI, or the detailed funding amount for the compute buildout. The Tesla merger committees had not agreed on transaction terms. These are gaps in the information provided in the call, not evidence of concealment.
-
-**6. Q&A**
+**5. Q&A**
 
 **Terafab and chip manufacturing — Adam Jonas, Morgan Stanley**
 
@@ -142,7 +126,7 @@ An investor asked when V3 satellites would lead to meaningfully higher speeds an
 
 An investor asked for the Louisiana site timeline and confidence in a first launch as early as 2029. Musk said 2028 was the internal aspiration for a first launch and called a 2029 first launch highly likely, with launches at scale in 2029 also described as highly likely. Those dates remain dependent on site construction and Starship readiness.
 
-**7. Key metrics to follow in the next results**
+**6. Key metrics to follow in the next results**
 
 | Metric | Current baseline | What management said | Type | Horizon | How to check next quarter |
 |---|---|---|---|---|---|
@@ -152,11 +136,7 @@ An investor asked for the Louisiana site timeline and confidence in a first laun
 | ARR | $100 billion goal for December 2026; current baseline not stated | Management said it remained on track; ARR is December revenue annualized | Target | FY2026 | Check the reported December revenue basis and whether annualized ARR reached the goal. |
 | Starship flight cadence and reuse | Two Starship flights in Q3 | Management expected a Flight 15 attempt next month, stage recovery attempts, and a faster cadence as reusability advances | Qualitative expectation | Next quarter | Check whether Flight 15 occurred, whether recovery was attempted and achieved, and what launch cadence was reported. |
 | Starlink aviation production | Production had quadrupled since the start of the year | Management expected aviation production to double again before year end | Qualitative expectation | FY2026 | Check whether production increased as stated and whether management reports corresponding installations or activations. |
-| V3 satellite network capacity | Flight 14 deployed operational V3 satellites; user impact baseline not quantified | A few hundred satellites may be needed for a sustained user impact, potentially by mid next year | Qualitative expectation | 2027 | Check the number deployed and whether management reports sustained speed or capacity improvements in high demand areas. |
-
-**8. AI Conclusion**
-
-Predominant tone: **confident**, with important execution conditions. Management pointed to rapid SI monetization, including a less than one year payback on new compute at current pricing, and Johnsen said SpaceX was “on track” for the previously stated $100 billion ARR goal. Musk’s compute projections were also tied to substantial power, cooling and equipment buildout, and he acknowledged that the higher infrastructure outcome was difficult. Q&A made several dependencies clearer: chip production dates are aggressive, merger terms remain undecided, and mobile network economics were not quantified. The call’s central business message is that SpaceX is investing heavily to expand compute and connectivity capacity while relying on strong demand and fast execution to generate returns. The most important next check is whether Q4 nameplate compute reaches management’s 2.5 to 3 gigawatt range.`,
+| V3 satellite network capacity | Flight 14 deployed operational V3 satellites; user impact baseline not quantified | A few hundred satellites may be needed for a sustained user impact, potentially by mid next year | Qualitative expectation | 2027 | Check the number deployed and whether management reports sustained speed or capacity improvements in high demand areas. |`,
   pt: `**1. O que explica os resultados**
 
 - **A capacidade de computação de Super Intelligence (SI) foi o principal motor de crescimento.** A SpaceX reportou receita de US$ 14,6 bilhões no 3T, alta de 161% na comparação anual, e EBITDA ajustado de US$ 8,8 bilhões, alta de 306%. A receita de SI chegou a US$ 7,6 bilhões, que Bret Johnsen atribuiu principalmente a novos contratos de serviços de nuvem e à nova capacidade de computação instalada. Segundo ele, o EBITDA ajustado de SI foi de US$ 5 bilhões; o lucro operacional reportado de SI foi de US$ 431 milhões, ou US$ 1,6 bilhão excluindo US$ 1,2 bilhão de remuneração em ações ligada à Cursor. **Leitura da IA:** os números mostram monetização rápida e forte alavancagem operacional, mas o lucro operacional reportado foi afetado de forma relevante por remuneração ligada à aquisição, e a call não trouxe uma conciliação completa do retorno em caixa do segmento.
@@ -197,16 +177,7 @@ Bret Johnsen disse que a SpaceX tem balanço sólido e grau de investimento, e c
 
 **Sinais qualitativos de demanda:** a gestão relatou forte procura por computação, uso crescente do Grok Bot, adoção corporativa e demanda em aviação. Shotwell disse que a Starlink tem contratos para cerca de 12.000 aeronaves e que a produção para aviação quadruplicou desde o início do ano, com nova duplicação esperada até o fim do ano. São indicadores de demanda e produção, que não equivalem a instalações concluídas nem a receita reconhecida.
 
-**5. Riscos, dependências e pontos evasivos**
-
-- **Execução e infraestrutura:** a expansão de computação depende da disponibilidade de energia, resfriamento, equipamentos elétricos, redes e semicondutores. Musk disse que energia e resfriamento são uma restrição e descreveu a meta de 20 gigawatts adicionais como difícil, mas não impossível. A faixa de capex do 4T também indica uma necessidade relevante de financiamento no curto prazo.
-- **Preços e durabilidade da demanda:** a gestão disse que a computação de SI está precificada acima do topo da faixa de US$ 30 a US$ 50 por watt discutida antes e que o payback é inferior a um ano. Essa economia depende dos preços e da utilização atuais. Musk espera alta do valor da computação por watt, mas a call não informou prazo dos contratos, concentração de clientes nem sensibilidade a preços menores.
-- **Cronograma e licenças do Starship:** a frequência de lançamentos, a capacidade de satélites e a redução de custos dependem de recuperação dos veículos, reutilização e licenças regulatórias. Shotwell disse esperar que a licença da FAA para o Voo 15 inclua retorno ao local de lançamento e captura pela torre; sucesso e prazo seguem sujeitos aos voos e às licenças.
-- **Fabricação de chips:** Musk chamou as datas da Terafab de agressivas e disse que a empresa ainda está aprendendo a fabricar chips. Ele não confirmou se a SpaceX encomendou máquinas EUV nem quando seriam entregues.
-- **Aquisição e comparabilidade:** a Cursor contribuiu com US$ 608 milhões de receita de soluções e infraestrutura de SI no 3T, enquanto a remuneração em ações ligada à aquisição reduziu o lucro operacional reportado de SI. A margem bruta de conectividade também incluiu restituições pontuais de tarifas. Esses itens dificultam a leitura da tendência subjacente do lucro.
-- **Temas sem resposta no Q&A:** a gestão não quantificou a divisão esperada de tráfego entre rede terrestre e satélite na rede móvel, a parcela da receita futura ligada a telefonia de varejo versus IA física, nem o valor do financiamento da expansão de computação. Os comitês que avaliam a fusão com a Tesla não haviam chegado a termos. São lacunas de informação na call, e não indício de ocultação.
-
-**6. Perguntas e respostas**
+**5. Perguntas e respostas**
 
 **Terafab e fabricação de chips — Adam Jonas, Morgan Stanley**
 
@@ -236,7 +207,7 @@ Um investidor perguntou quando os satélites V3 trarão velocidades bem maiores 
 
 Um investidor perguntou pelo cronograma da base na Louisiana e pela confiança em um primeiro lançamento já em 2029. Musk disse que a aspiração interna é um primeiro lançamento em 2028 e considerou muito provável um primeiro lançamento em 2029, assim como lançamentos em escala em 2029. As datas seguem dependentes da construção da base e da prontidão do Starship.
 
-**7. Métricas para acompanhar nos próximos resultados**
+**6. Métricas para acompanhar nos próximos resultados**
 
 | Indicador | Base atual | O que a gestão disse | Tipo | Horizonte | Como conferir no próximo trimestre |
 |---|---|---|---|---|---|
@@ -246,9 +217,5 @@ Um investidor perguntou pelo cronograma da base na Louisiana e pela confiança e
 | ARR | Meta de US$ 100 bilhões em dezembro de 2026; base atual não informada | A gestão disse seguir no caminho; ARR é a receita de dezembro anualizada | Meta | 2026 | Conferir a receita de dezembro reportada e se o ARR anualizado atingiu a meta. |
 | Frequência e reutilização do Starship | Dois voos do Starship no 3T | Tentativa do Voo 15 no próximo mês, tentativas de recuperação dos estágios e frequência maior conforme a reutilização avança | Expectativa qualitativa | Próximo trimestre | Verificar se o Voo 15 ocorreu, se a recuperação foi tentada e concluída e qual frequência de lançamentos foi reportada. |
 | Produção Starlink para aviação | Produção quadruplicou desde o início do ano | Nova duplicação da produção para aviação esperada até o fim do ano | Expectativa qualitativa | 2026 | Verificar se a produção aumentou como dito e se a gestão informa instalações ou ativações correspondentes. |
-| Capacidade da rede de satélites V3 | Voo 14 lançou satélites V3 operacionais; impacto para usuários não quantificado | Algumas centenas de satélites podem ser necessárias para impacto sustentado, possivelmente até meados do próximo ano | Expectativa qualitativa | 2027 | Conferir quantos satélites foram lançados e se a gestão reporta melhora sustentada de velocidade ou capacidade em áreas de alta demanda. |
-
-**8. Conclusão da IA**
-
-Tom predominante: **confiante**, com condições importantes de execução. A gestão destacou a rápida monetização de SI, incluindo payback inferior a um ano na nova capacidade de computação aos preços atuais, e Johnsen disse que a SpaceX está “no caminho” da meta de US$ 100 bilhões de ARR. As projeções de computação de Musk também dependem de grande expansão de energia, resfriamento e equipamentos, e ele reconheceu que o cenário mais alto de infraestrutura é difícil. O Q&A deixou várias dependências mais claras: as datas de produção de chips são agressivas, os termos da fusão seguem indefinidos e a economia da rede móvel não foi quantificada. A mensagem central da call é que a SpaceX investe pesado para ampliar a capacidade de computação e conectividade, contando com demanda forte e execução rápida para gerar retorno. A principal verificação no próximo trimestre é se a capacidade nominal de computação do 4T chega à faixa de 2,5 a 3 gigawatts indicada pela gestão.`,
+| Capacidade da rede de satélites V3 | Voo 14 lançou satélites V3 operacionais; impacto para usuários não quantificado | Algumas centenas de satélites podem ser necessárias para impacto sustentado, possivelmente até meados do próximo ano | Expectativa qualitativa | 2027 | Conferir quantos satélites foram lançados e se a gestão reporta melhora sustentada de velocidade ou capacidade em áreas de alta demanda. |`,
 };

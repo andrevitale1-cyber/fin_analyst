@@ -188,14 +188,14 @@ def test_call_prompt_is_localized_and_places_verified_timestamps_inline():
     builder = PromptBuilder()
     pt = builder.build_call_prompt("Apple", "1T/2026")
     en = builder.build_call_prompt("Apple", "1T/2026", locale="en")
-    assert "Apple" in pt and "1T/2026" in pt and "Tom predominante:" in pt
-    assert "Apple" in en and "1T/2026" in en and "Predominant tone:" in en
+    assert "Apple" in pt and "1T/2026" in pt and "Tom predominante:" not in pt
+    assert "Apple" in en and "1T/2026" in en and "Predominant tone:" not in en
     assert "**O trimestre em resumo**" in pt and "**Quarter at a glance**" in en
     assert "**1. Os temas da call**" in pt and "**1. Key themes of the call**" in en
     for prompt in (pt, en):
         assert "Key moments" not in prompt and "Momentos principais" not in prompt
         assert "**Reação do mercado:**" in prompt or "**Market reaction:**" in prompt
-        assert "**5." in prompt and "**6." not in prompt
+        assert "**3." in prompt and "**4." not in prompt
         assert ("Metric | Now | What management said | Horizon | How to check" in prompt
                 or "Indicador | Hoje | O que a gestão disse | Prazo | Como conferir" in prompt)
         assert "[mm:ss]" in prompt and "[hh:mm:ss]" in prompt

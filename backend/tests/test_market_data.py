@@ -83,24 +83,19 @@ def test_reaction_window_uses_trading_sessions_and_separates_pre_release_move(mo
     assert data['calculatedChangesPercent'] == {
         'eveVsPrevious':2.0, 'releaseVsEve':-2.9412,
         'nextVsPrevious':4.0404, 'nextVsPreRelease':0.9804}
-    assert 'efeito de longo prazo' in prompt
+    assert 'Não julgue o movimento' in prompt
 
 
 @pytest.mark.parametrize('locale', ['pt','en'])
-def test_quarterly_prompt_requires_market_judgment_and_long_term_evidence(locale):
+def test_quarterly_prompt_describes_the_reaction_without_judging_it(locale):
     from agents.prompt_builder import PromptBuilder
     prompt = PromptBuilder().build_prompt('AMZN','Quarterly release',locale=locale,periodo='3T/2026')
     assert '**Reação do mercado:** / **Market reaction:**' in prompt
-    assert '**queda exagerada**' in prompt and '**alta exagerada**' in prompt and '**reação justa**' in prompt
-    assert 'efeito de longo prazo' in prompt
-    assert 'contratos/backlog' in prompt
-    assert 'Não trate capex como positivo automaticamente' in prompt
-    assert 'NÃO são pré-requisitos' in prompt
-    assert 'não justifica classificar como inconclusiva' in prompt
-    assert 'nextVsPreRelease' in prompt and 'não confunda com a variação diária nextVsPrevious' in prompt
+    assert 'Não julgue o movimento' in prompt and 'Não escreva conclusão, veredito' in prompt
+    for retired in ('queda exagerada', 'alta exagerada', 'reação justa', 'excessive sell-off', 'encerre com um único parágrafo'):
+        assert retired not in prompt
+    assert 'nextVsPreRelease' in prompt and 'variação diária nextVsPrevious' in prompt
     assert 'Não mencione Twelve Data, brapi' in prompt
-    assert 'pelo menos dois fatos materiais' in prompt
-    assert 'Retome o julgamento em uma frase na Conclusão IA' in prompt
 
 
 @pytest.mark.parametrize('text,event', [
@@ -286,13 +281,10 @@ def test_alpaca_rejects_wrong_symbol_and_never_combines_provider_series(monkeypa
     assert market_data.fetch_earnings_prices('AMZN','2026-10-30') == fallback
 
 
-def test_prompt_requires_all_windows_and_honest_reaction_judgment():
+def test_reaction_rules_keep_the_windows_and_the_verified_dates():
     from agents.prompt_builder import MARKET_REACTION_RULES
-    for label in ('5 pregões','3 meses','ytd','1 ano','preReleasePerformance','sinceRelease','postReleasePending'):
+    for label in ('5d','3mo','ytd','1y','preReleasePerformance','firstSessionAfter','postReleasePending','publicationTimeVerified'):
         assert label in MARKET_REACTION_RULES
-    assert 'não chame desempenho anterior de reação à notícia' in MARKET_REACTION_RULES
-    assert 'não o atribua integralmente ao resultado' in MARKET_REACTION_RULES
-    assert 'classifique os dois movimentos separadamente' in MARKET_REACTION_RULES
 
 
 @pytest.mark.parametrize('symbol,stamp,expected', [

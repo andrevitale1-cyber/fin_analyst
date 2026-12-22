@@ -656,7 +656,7 @@ def generate_report_html(resultado: dict, locale: str = "pt") -> str:
           </div>
         </div>
       </div>"""
-        conclusion_title = "AI Conclusion" if en else "Conclusão IA"
+        conclusion_title = "Summary" if en else "Resumo"
         conclusion_body  = f'<div class="c-body">{tese_html}</div>'
 
     html_lang = "en" if en else "pt-BR"
@@ -952,7 +952,7 @@ body{{font-family:'DM Sans',system-ui,sans-serif;background:#F1F5F9;color:#11182
 
   <div id="conclusao">
     <div class="conclusion" style="{'background:linear-gradient(135deg, #1E1B4B 0%, #4C1D95 100%);' if is_call else ''}">
-      <div class="c-eyebrow">{('Summary' if en else 'Síntese') if is_call else ('Investment Thesis' if en else 'Tese de Investimento')}</div>
+      <div class="c-eyebrow">{('Summary' if en else 'Síntese') if is_call else ('Results summary' if en else 'Resumo do resultado')}</div>
       <h2 class="c-title">{conclusion_title}</h2>
       {conclusion_body}
       {conclusion_grid_html}

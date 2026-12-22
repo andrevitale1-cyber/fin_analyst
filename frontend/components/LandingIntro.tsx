@@ -26,14 +26,14 @@ export default function LandingIntro({ locale }: { locale: string }) {
     { title: "More clarity", description: "Company reports, explained" },
     { title: "Faster comparisons", description: "Key fundamentals side by side" },
     { title: "Research, saved", description: "History ready to revisit" },
-    { title: "Beyond the numbers", description: "Call insights and management tone" },
+    { title: "Beyond the numbers", description: "What management said on the call" },
     { title: "Check the source", description: "Links to official documents" },
   ] : [
     { title: "Menos leitura", description: "A IA destaca o que importa" },
     { title: "Mais clareza", description: "Resultados explicados em contexto" },
     { title: "Compare mais rápido", description: "Fundamentos lado a lado" },
     { title: "Pesquisa sempre à mão", description: "Histórico pronto para consultar" },
-    { title: "Além dos números", description: "Análise do call e do tom da gestão" },
+    { title: "Além dos números", description: "O que a gestão disse no call" },
     { title: "Confira a fonte", description: "Links para documentos oficiais" },
   ];
   const links = [
@@ -43,7 +43,7 @@ export default function LandingIntro({ locale }: { locale: string }) {
     { href: "#meta-analysis-heading", text: english ? "AI analysis" : "Análise IA" },
     { href: "#call-analysis-heading", text: "Calls" },
     { href: "#planos", text: english ? "Pricing" : "Planos" },
-    { href: english ? "/en/relatorios" : "/pt/relatorios", text: english ? "Reports" : "Relatórios" },
+    { href: english ? "/en/relatorios" : "/pt/relatorios", text: english ? "Examples" : "Exemplos" },
   ];
 
   useEffect(() => {

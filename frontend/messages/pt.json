@@ -17,16 +17,14 @@
       "analysisPerWeek": "10 análises sem prazo de validade",
       "summaryReport": "Relatório Resumido na Tela",
       "communitySupport": "Suporte Comunitário",
-      "downloadFullReport": "Biblioteca de Relatórios Completos da IA",
       "comparativeTable": "Tabela Comparativa de Ativos",
       "unlimitedAnalysis": "Análises de IA Ilimitadas",
-      "premiumReports": "Relatórios Detalhados e Biblioteca de Pesquisa",
       "tableUnlocked": "Tabela Comparativa Desbloqueada",
       "serverPriority": "Prioridade no Servidor"
     },
     "upgrade": {
       "basicPlan": "Gratuito",
-      "basicDesc": "10 análises de resultados/calls sem prazo, com tabela, histórico e relatórios públicos.",
+      "basicDesc": "10 análises de resultados/calls sem prazo, com tabela e histórico.",
       "continueBasic": "Continuar no Free",
       "recommended": "Recomendado",
       "proDesc": "Desbloqueie todo o poder da IA.",
@@ -53,8 +51,7 @@
       "aggregatedTable": "Tabela Agregada",
       "comparison": "Comparar Empresas",
       "portfolio": "Carteira",
-      "history": "Histórico",
-      "fullReports": "Relatórios completos"
+      "history": "Histórico"
     },
     "sidebar": {
       "analyses": "Análises",
@@ -133,13 +130,11 @@
     },
     "result": {
       "backHistory": "Voltar para Histórico",
-      "viewReport": "Ver Relatório Completo",
-      "exploreFullReport": "Explorar relatório completo",
       "analysisReport": "Relatório de Análise",
       "aiScore": "Score IA",
       "basedOn": "Baseado em {count} fundamentos",
       "transcriptAnalysis": "Transcrição e Análise",
-      "investmentThesis": "Tese de Investimento"
+      "resultSummary": "Resumo do resultado"
     }
   },
   "DeleteDialog": {

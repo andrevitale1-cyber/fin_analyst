@@ -38,7 +38,7 @@ export default function Terms() {
             {en ? 'Terms of Use' : 'Termos de Uso'}
           </h1>
           <p className="text-gray-500 text-sm">
-            {en ? 'Last updated: April 24, 2026' : 'Última atualização: 24 de Abril de 2026'}
+            {en ? 'Last updated: December 22, 2026' : 'Última atualização: 22 de Dezembro de 2026'}
           </p>
         </div>
 
@@ -54,8 +54,8 @@ export default function Terms() {
 
           <Section icon={<BarChart3 size={18} className="text-blue-400" />} title={en ? '2. Description of Service' : '2. Descrição do Serviço'}>
             <p>{en
-              ? 'FinAnalyser is an artificial intelligence-powered financial analysis tool that processes quarterly earnings reports (PDFs) and earnings call transcripts provided by the user. The Platform generates automated reports, scores, and investment theses based on the submitted documents.'
-              : 'O FinAnalyser é uma ferramenta de análise financeira baseada em inteligência artificial que processa relatórios de resultados trimestrais (PDFs) e transcrições de earnings calls fornecidos pelo usuário. A Plataforma gera relatórios automatizados, notas e teses de investimento com base nos documentos enviados.'
+              ? 'FinAnalyser is an artificial intelligence-powered financial analysis tool that processes quarterly earnings reports (PDFs) and earnings call transcripts provided by the user. The Platform generates automated reports, scores, and results summaries based on the submitted documents.'
+              : 'O FinAnalyser é uma ferramenta de análise financeira baseada em inteligência artificial que processa relatórios de resultados trimestrais (PDFs) e transcrições de earnings calls fornecidos pelo usuário. A Plataforma gera relatórios automatizados, notas e resumos de resultados com base nos documentos enviados.'
             }</p>
             <p className="mt-3">{en
               ? 'The analyses generated are for informational and educational purposes only. They do not constitute investment advice, financial recommendations, or solicitation to buy or sell any securities.'
@@ -65,8 +65,8 @@ export default function Terms() {
 
           <Section icon={<CreditCard size={18} className="text-blue-400" />} title={en ? '3. Free Plan & Subscriptions' : '3. Plano Grátis & Assinaturas'}>
             <p>{en
-              ? 'The Free plan includes 10 quarterly-result or earnings-call analyses in total, with no expiry date, plus access to the aggregated table, analysis history and public reports. After using the 10 analyses, you can continue reading this content; creating further analyses requires Premium.'
-              : 'O plano Grátis inclui 10 análises de resultados trimestrais ou calls no total, sem prazo de validade, além de acesso à tabela agregada, ao histórico e aos relatórios públicos. Após consumir as 10 análises, você mantém acesso a esse conteúdo; realizar novas análises exige o Premium.'
+              ? 'The Free plan includes 10 quarterly-result or earnings-call analyses in total, with no expiry date, plus access to the aggregated table and analysis history. After using the 10 analyses, you can continue reading this content; creating further analyses requires Premium.'
+              : 'O plano Grátis inclui 10 análises de resultados trimestrais ou calls no total, sem prazo de validade, além de acesso à tabela agregada e ao histórico. Após consumir as 10 análises, você mantém acesso a esse conteúdo; realizar novas análises exige o Premium.'
             }</p>
             <ul className="mt-3 space-y-2 list-disc list-inside">
               <li>{en ? 'Monthly plan: R$ 29/month, billed monthly.' : 'Plano Mensal: R$ 29/mês, cobrado mensalmente.'}</li>
