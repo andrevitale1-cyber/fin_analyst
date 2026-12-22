@@ -7,6 +7,9 @@ globalThis.document = { createElement: () => ({}), head: { appendChild: script =
 trackRedditVisit('/pt');
 assert.equal(scripts.length, 0, 'Development and previews must not pollute ad measurements');
 window.location.hostname = 'finanalyser.com.br';
+trackRedditVisit('/pt');
+assert.equal(scripts.length, 0, 'No tracking before cookie consent');
+globalThis.localStorage = { getItem: () => 'granted' };
 const hash = await hashRedditEmail('  TEST@EXAMPLE.COM ');
 assert.equal(hash, '973dfe463ec85785f5f95af5ba3906eedb2d931c24e69824a89ea65dba4e813b');
 assert.equal(await hashRedditEmail(), undefined);
@@ -27,6 +30,7 @@ assert.equal(JSON.stringify(window.rdt.callQueue).includes('example.com'), false
 trackRedditVisit('/pt');
 assert.equal(window.rdt.callQueue.length, 5, 'Returning to a previous page is a new visit');
 const storage = new Map();
+storage.set('finanalyser:cookie-consent', 'granted');
 globalThis.localStorage = {getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value)};
 window.location.pathname = '/pt';
 assert.equal(await signupConversionId('user_old', Date.parse('2026-01-01')),undefined);
@@ -41,7 +45,7 @@ trackRedditConversion('Purchase',{conversionId:'a'.repeat(64),value:29,currency:
 trackRedditConversion('Purchase',{conversionId:'b'.repeat(64),value:0,currency:'BRL'},hash);
 trackRedditConversion('Purchase',{conversionId:'c'.repeat(64),value:29,currency:'USD'},hash);
 assert.equal(window.rdt.callQueue.length,before+2);
-assert.equal(storage.size,2);
+assert.equal(storage.size,3);
 assert.deepEqual(window.rdt.callQueue.at(-1),['track','Purchase',{conversionId:'a'.repeat(64),value:29,currency:'BRL',email:hash}]);
 console.log('New-user-only signup, confirmed payment payloads and conversion deduplication passed.');
 console.log('Reddit Pixel: hashed email, single initialization, route visits and duplicate protection passed.');
