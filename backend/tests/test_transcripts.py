@@ -195,7 +195,7 @@ def test_call_prompt_is_localized_and_places_verified_timestamps_inline():
     for prompt in (pt, en):
         assert "Key moments" not in prompt and "Momentos principais" not in prompt
         assert "**Reação do mercado:**" in prompt or "**Market reaction:**" in prompt
-        assert "**5." in prompt and "**6." not in prompt
+        assert "**4." in prompt and "**5." not in prompt
         assert ("Metric | Now | What management said | Horizon | How to check" in prompt
                 or "Indicador | Hoje | O que a gestão disse | Prazo | Como conferir" in prompt)
         assert "[mm:ss]" in prompt and "[hh:mm:ss]" in prompt

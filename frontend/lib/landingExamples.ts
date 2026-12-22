@@ -1,5 +1,6 @@
 // Real analyses from the owner's account (history ids 307 and 306), shown as landing examples.
-// The Portuguese versions are translations; the SPCX market reaction was omitted because its price data was unavailable.
+// The Portuguese versions are translations; the SPCX market reaction was omitted because its price data was unavailable,
+// and its former risks section was removed because call analyses no longer have one.
 
 export const amznScores = { revenue: 4, income: 4, debt: 3, profitability: 4, overall: 4 };
 
@@ -103,16 +104,7 @@ Bret Johnsen said SpaceX has a strong balance sheet and investment grade status,
 
 **Qualitative demand clues:** Management reported strong requests for compute, growing use of Grok Bot, enterprise adoption and aviation demand. Shotwell said Starlink was contracted for roughly 12,000 aircraft and that aviation production had quadrupled since the start of the year, with another doubling expected before year end. These are demand and production indicators, not equivalent to completed installations or recognized revenue.
 
-**5. Risks, dependencies, and evasive points**
-
-- **Execution and infrastructure:** Compute expansion depends on power, cooling, electrical equipment, networking and semiconductor availability. Musk said power and cooling infrastructure is a constraint and described the 20 gigawatt incremental target as difficult, though not impossible. Bret Johnsen’s Q4 capex range also signals a substantial near term funding requirement.
-- **Pricing and demand durability:** Management said SI compute is currently priced above the high end of a previously discussed $30 to $50 per watt range and that payback is under a year. Those economics depend on current pricing and utilization. Musk expects compute value per watt to rise, but the call did not provide contract duration, customer concentration or sensitivity to lower prices.
-- **Starship schedule and licensing:** Launch cadence, satellite capacity and cost reduction depend on successful vehicle recovery, reusability and regulatory licensing. Shotwell said the FAA license for Flight 15 was expected to include return to launch site and tower catch; success and timing remain subject to flight and licensing outcomes.
-- **Chip fabrication:** Musk characterized Terafab dates as aggressive and said the company was still figuring out chip fabrication. He did not confirm whether SpaceX had ordered EUV machines or when they would be delivered.
-- **Acquisition and financial comparability:** Cursor contributed $608 million of SI solutions and infrastructure revenue in Q3, while its acquisition related stock compensation reduced reported SI operating income. Connectivity gross margin also included one-time tariff refunds. These items complicate straightforward interpretation of the quarter’s underlying earnings trend.
-- **Topics left unresolved in Q&A:** Management did not quantify the mobile network’s expected terrestrial versus satellite traffic mix, the share of its future revenue tied to retail wireless versus physical AI, or the detailed funding amount for the compute buildout. The Tesla merger committees had not agreed on transaction terms. These are gaps in the information provided in the call, not evidence of concealment.
-
-**6. Q&A**
+**5. Q&A**
 
 **Terafab and chip manufacturing — Adam Jonas, Morgan Stanley**
 
@@ -142,7 +134,7 @@ An investor asked when V3 satellites would lead to meaningfully higher speeds an
 
 An investor asked for the Louisiana site timeline and confidence in a first launch as early as 2029. Musk said 2028 was the internal aspiration for a first launch and called a 2029 first launch highly likely, with launches at scale in 2029 also described as highly likely. Those dates remain dependent on site construction and Starship readiness.
 
-**7. Key metrics to follow in the next results**
+**6. Key metrics to follow in the next results**
 
 | Metric | Current baseline | What management said | Type | Horizon | How to check next quarter |
 |---|---|---|---|---|---|
@@ -154,7 +146,7 @@ An investor asked for the Louisiana site timeline and confidence in a first laun
 | Starlink aviation production | Production had quadrupled since the start of the year | Management expected aviation production to double again before year end | Qualitative expectation | FY2026 | Check whether production increased as stated and whether management reports corresponding installations or activations. |
 | V3 satellite network capacity | Flight 14 deployed operational V3 satellites; user impact baseline not quantified | A few hundred satellites may be needed for a sustained user impact, potentially by mid next year | Qualitative expectation | 2027 | Check the number deployed and whether management reports sustained speed or capacity improvements in high demand areas. |
 
-**8. AI Conclusion**
+**7. AI Conclusion**
 
 Predominant tone: **confident**, with important execution conditions. Management pointed to rapid SI monetization, including a less than one year payback on new compute at current pricing, and Johnsen said SpaceX was “on track” for the previously stated $100 billion ARR goal. Musk’s compute projections were also tied to substantial power, cooling and equipment buildout, and he acknowledged that the higher infrastructure outcome was difficult. Q&A made several dependencies clearer: chip production dates are aggressive, merger terms remain undecided, and mobile network economics were not quantified. The call’s central business message is that SpaceX is investing heavily to expand compute and connectivity capacity while relying on strong demand and fast execution to generate returns. The most important next check is whether Q4 nameplate compute reaches management’s 2.5 to 3 gigawatt range.`,
   pt: `**1. O que explica os resultados**
@@ -197,16 +189,7 @@ Bret Johnsen disse que a SpaceX tem balanço sólido e grau de investimento, e c
 
 **Sinais qualitativos de demanda:** a gestão relatou forte procura por computação, uso crescente do Grok Bot, adoção corporativa e demanda em aviação. Shotwell disse que a Starlink tem contratos para cerca de 12.000 aeronaves e que a produção para aviação quadruplicou desde o início do ano, com nova duplicação esperada até o fim do ano. São indicadores de demanda e produção, que não equivalem a instalações concluídas nem a receita reconhecida.
 
-**5. Riscos, dependências e pontos evasivos**
-
-- **Execução e infraestrutura:** a expansão de computação depende da disponibilidade de energia, resfriamento, equipamentos elétricos, redes e semicondutores. Musk disse que energia e resfriamento são uma restrição e descreveu a meta de 20 gigawatts adicionais como difícil, mas não impossível. A faixa de capex do 4T também indica uma necessidade relevante de financiamento no curto prazo.
-- **Preços e durabilidade da demanda:** a gestão disse que a computação de SI está precificada acima do topo da faixa de US$ 30 a US$ 50 por watt discutida antes e que o payback é inferior a um ano. Essa economia depende dos preços e da utilização atuais. Musk espera alta do valor da computação por watt, mas a call não informou prazo dos contratos, concentração de clientes nem sensibilidade a preços menores.
-- **Cronograma e licenças do Starship:** a frequência de lançamentos, a capacidade de satélites e a redução de custos dependem de recuperação dos veículos, reutilização e licenças regulatórias. Shotwell disse esperar que a licença da FAA para o Voo 15 inclua retorno ao local de lançamento e captura pela torre; sucesso e prazo seguem sujeitos aos voos e às licenças.
-- **Fabricação de chips:** Musk chamou as datas da Terafab de agressivas e disse que a empresa ainda está aprendendo a fabricar chips. Ele não confirmou se a SpaceX encomendou máquinas EUV nem quando seriam entregues.
-- **Aquisição e comparabilidade:** a Cursor contribuiu com US$ 608 milhões de receita de soluções e infraestrutura de SI no 3T, enquanto a remuneração em ações ligada à aquisição reduziu o lucro operacional reportado de SI. A margem bruta de conectividade também incluiu restituições pontuais de tarifas. Esses itens dificultam a leitura da tendência subjacente do lucro.
-- **Temas sem resposta no Q&A:** a gestão não quantificou a divisão esperada de tráfego entre rede terrestre e satélite na rede móvel, a parcela da receita futura ligada a telefonia de varejo versus IA física, nem o valor do financiamento da expansão de computação. Os comitês que avaliam a fusão com a Tesla não haviam chegado a termos. São lacunas de informação na call, e não indício de ocultação.
-
-**6. Perguntas e respostas**
+**5. Perguntas e respostas**
 
 **Terafab e fabricação de chips — Adam Jonas, Morgan Stanley**
 
@@ -236,7 +219,7 @@ Um investidor perguntou quando os satélites V3 trarão velocidades bem maiores 
 
 Um investidor perguntou pelo cronograma da base na Louisiana e pela confiança em um primeiro lançamento já em 2029. Musk disse que a aspiração interna é um primeiro lançamento em 2028 e considerou muito provável um primeiro lançamento em 2029, assim como lançamentos em escala em 2029. As datas seguem dependentes da construção da base e da prontidão do Starship.
 
-**7. Métricas para acompanhar nos próximos resultados**
+**6. Métricas para acompanhar nos próximos resultados**
 
 | Indicador | Base atual | O que a gestão disse | Tipo | Horizonte | Como conferir no próximo trimestre |
 |---|---|---|---|---|---|
@@ -248,7 +231,7 @@ Um investidor perguntou pelo cronograma da base na Louisiana e pela confiança e
 | Produção Starlink para aviação | Produção quadruplicou desde o início do ano | Nova duplicação da produção para aviação esperada até o fim do ano | Expectativa qualitativa | 2026 | Verificar se a produção aumentou como dito e se a gestão informa instalações ou ativações correspondentes. |
 | Capacidade da rede de satélites V3 | Voo 14 lançou satélites V3 operacionais; impacto para usuários não quantificado | Algumas centenas de satélites podem ser necessárias para impacto sustentado, possivelmente até meados do próximo ano | Expectativa qualitativa | 2027 | Conferir quantos satélites foram lançados e se a gestão reporta melhora sustentada de velocidade ou capacidade em áreas de alta demanda. |
 
-**8. Conclusão da IA**
+**7. Conclusão da IA**
 
 Tom predominante: **confiante**, com condições importantes de execução. A gestão destacou a rápida monetização de SI, incluindo payback inferior a um ano na nova capacidade de computação aos preços atuais, e Johnsen disse que a SpaceX está “no caminho” da meta de US$ 100 bilhões de ARR. As projeções de computação de Musk também dependem de grande expansão de energia, resfriamento e equipamentos, e ele reconheceu que o cenário mais alto de infraestrutura é difícil. O Q&A deixou várias dependências mais claras: as datas de produção de chips são agressivas, os termos da fusão seguem indefinidos e a economia da rede móvel não foi quantificada. A mensagem central da call é que a SpaceX investe pesado para ampliar a capacidade de computação e conectividade, contando com demanda forte e execução rápida para gerar retorno. A principal verificação no próximo trimestre é se a capacidade nominal de computação do 4T chega à faixa de 2,5 a 3 gigawatts indicada pela gestão.`,
 };
