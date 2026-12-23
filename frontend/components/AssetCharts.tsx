@@ -16,14 +16,15 @@ export type Kpi = { id: string; pt: string; en: string; unit: Unit; currency: st
 type Kpis = { symbol: string; kpis: Kpi[]; limited?: Limited; releaseUrl?: string | null };
 
 // In order of interest: the first six the company has are shown, so a bank without EBITDA gets ROE and equity instead.
-const RESULTS: [ResultId, string, string, Unit][] = [["revenue", "Receita líquida", "Net revenue", "money"], ["ebitda", "EBITDA", "EBITDA", "money"], ["netIncome", "Lucro líquido", "Net income", "money"], ["freeCash", "Fluxo de caixa livre", "Free cash flow", "money"], ["ebitdaMargin", "Margem EBITDA", "EBITDA margin", "pct"], ["netMargin", "Margem líquida", "Net margin", "pct"], ["roe", "ROE", "ROE", "pct"], ["equity", "Patrimônio líquido", "Equity", "money"]];
+const RESULTS: [ResultId, string, string, Unit, string][] = [["revenue", "Receita líquida", "Net revenue", "money", "#5266eb"], ["ebitda", "EBITDA", "EBITDA", "money", "#0f6e65"], ["netIncome", "Lucro líquido", "Net income", "money", "#0e9c59"], ["freeCash", "Fluxo de caixa livre", "Free cash flow", "money", "#b97500"], ["ebitdaMargin", "Margem EBITDA", "EBITDA margin", "pct", "#c45597"], ["netMargin", "Margem líquida", "Net margin", "pct", "#0095c0"], ["roe", "ROE", "ROE", "pct", "#7e38a4"], ["equity", "Patrimônio líquido", "Equity", "money", "#94532b"]];
 const SHOWN: Record<Period, number> = { annual: 10, quarterly: 12 };
-const KPI_COLOR = "#5266eb", RESULT_COLOR = "#1f8a5c";
+// Each metric has its color, in every company. The KPIs take theirs by order, in deeper tones that no result uses.
+export const KPI_COLORS = ["#26398c", "#12739f", "#802d66", "#5b7020"];
 type Options = { values: boolean; yoy: boolean; qoq: boolean };
 const NONE: Options = { values: false, yoy: false, qoq: false };
 type Changes = { yoy: (number | null)[]; qoq: (number | null)[] | null };  // no quarter on quarter change between years
 const OPTIONS_KEY = "finanalyser.charts.options";
-const LINES = { yoy: "#c2610c", qoq: "#b0338f" };
+const LINES = { yoy: "#1e1e2a", qoq: "#70707d" };  // neutral: a hue here would read as one of the metrics
 
 function formatter(unit: Unit, currency: string | null, unitLabel: string | null, en: boolean, digits = 1) {
   const locale = en ? "en-US" : "pt-BR";
@@ -109,14 +110,14 @@ const quarterName = (year: number, quarter: number, en: boolean) => en ? `Q${qua
 
 // Every quarter from the first to the last, so one without a number leaves a gap instead of closing the ranks. A figure
 // the company rounds hard (2.5 billion) gives no change: it would differ from the one in the release.
-export function KpiCard({ kpi, held = null, options = NONE, setOptions, en }: { kpi: Kpi; held?: string | null; options?: Options; setOptions?: (o: Options) => void; en: boolean }) {
+export function KpiCard({ kpi, color = KPI_COLORS[0], held = null, options = NONE, setOptions, en }: { kpi: Kpi; color?: string; held?: string | null; options?: Options; setOptions?: (o: Options) => void; en: boolean }) {
   const at = new Map(kpi.points.map(p => [p.year * 4 + p.quarter - 1, p.value])), first = Math.min(...at.keys()), last = Math.max(...at.keys());
   const slots = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   const since = (back: number) => slots.map(s => kpi.rounded ? null : change(at.get(s), at.get(s - back), kpi.unit === "pct"));
   // Percentages keep the decimals the company publishes, so 1.02% and 0.97% don't both read as 1.0%.
   const digits = Math.min(2, Math.max(1, ...kpi.points.map(p => String(p.value).split(".")[1]?.length ?? 0)));
   return <ChartCard title={en ? kpi.en : kpi.pt} note={en ? kpi.noteEn : kpi.notePt} labels={slots.map(s => quarterName(Math.floor(s / 4), s % 4 + 1, en))} values={slots.map(s => at.get(s) ?? null)} changes={{ yoy: since(4), qoq: since(1) }} noChange={kpi.rounded ? (en ? "The company rounds this number, so its change would not be exact." : "A empresa arredonda este número, então a variação não seria exata.") : held}
-    unit={kpi.unit} currency={kpi.currency} unitLabel={kpi.unitLabel} goodUp={kpi.goodUp} digits={digits} color={KPI_COLOR} options={options} setOptions={setOptions} en={en} />;
+    unit={kpi.unit} currency={kpi.currency} unitLabel={kpi.unitLabel} goodUp={kpi.goodUp} digits={digits} color={color} options={options} setOptions={setOptions} en={en} />;
 }
 
 /** Charts after the statements: the company's operating KPIs, by quarter, then its main results. The server already
@@ -166,7 +167,7 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
     {!!kpis?.kpis.length && <section>
       <div className="flex flex-wrap items-center justify-between gap-3"><h4 className="text-sm font-medium">{kpis.kpis.every(k => k.pt.startsWith("Receita: ")) ? (en ? "Revenue by business, by quarter" : "Receita por negócio, por trimestre") : (en ? "Operating KPIs, by quarter" : "KPIs operacionais, por trimestre")}</h4>
         <OptionChips options={options} setOptions={setOptions} quarterly en={en} /></div>
-      <ul className={GRID}>{kpis.kpis.map(kpi => <KpiCard key={kpi.id} kpi={kpi} held={kpis.limited && options.yoy ? held : null} options={options} setOptions={setOptions} en={en} />)}</ul>
+      <ul className={GRID}>{kpis.kpis.map((kpi, i) => <KpiCard key={kpi.id} kpi={kpi} color={KPI_COLORS[i % KPI_COLORS.length]} held={kpis.limited && options.yoy ? held : null} options={options} setOptions={setOptions} en={en} />)}</ul>
       <p className="mt-3 text-xs text-[#70707d]">{en ? "Numbers from the company's official releases." : "Números dos releases oficiais da empresa."}{kpis.releaseUrl && <> <a href={kpis.releaseUrl} target="_blank" rel="noopener noreferrer" className="text-[#3b4bc8] hover:underline">{en ? "Open the latest one" : "Abrir o mais recente"}</a></>}</p>
     </section>}
     <section>
@@ -178,7 +179,7 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
       </div>
       {!data || !kpis || (data.pending && !rows.length) ? <p className="mt-4 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>
         : !cards.length ? <p className="mt-4 text-sm text-[#70707d]">{data.failed ? (en ? "Could not load the charts right now." : "Não foi possível carregar os gráficos agora.") : (en ? "Not enough history for charts yet." : "Ainda não há histórico suficiente para os gráficos.")}</p>
-        : <ul className={GRID}>{cards.map(([id, pt, enName, unit]) => <ChartCard key={id} title={en ? enName : pt} noChange={period === "quarterly" && data.limited && options.yoy ? held : null} labels={labels} values={rows.map(r => r[id] ?? null)} changes={{ yoy: since("yoy", id, unit), qoq: period === "quarterly" ? since("qoq", id, unit) : null }} unit={unit} currency={data.currency} color={RESULT_COLOR} options={options} setOptions={setOptions} en={en} />)}</ul>}
+        : <ul className={GRID}>{cards.map(([id, pt, enName, unit, color]) => <ChartCard key={id} title={en ? enName : pt} noChange={period === "quarterly" && data.limited && options.yoy ? held : null} labels={labels} values={rows.map(r => r[id] ?? null)} changes={{ yoy: since("yoy", id, unit), qoq: period === "quarterly" ? since("qoq", id, unit) : null }} unit={unit} currency={data.currency} color={color} options={options} setOptions={setOptions} en={en} />)}</ul>}
       {weeks && options.qoq && <p className="mt-3 text-xs text-[#70707d]">{en ? `This company's quarters run from ${weeks[0]} to ${weeks[1]} weeks, which moves the QoQ change.` : `Os trimestres desta empresa têm de ${weeks[0]} a ${weeks[1]} semanas, e isso mexe na variação QoQ.`}</p>}
     </section>
     {limited && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f3f4fe] px-3 py-2.5 text-sm text-[#3b4bc8]">
