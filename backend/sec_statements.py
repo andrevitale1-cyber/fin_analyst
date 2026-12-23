@@ -19,7 +19,10 @@ _lock = threading.Lock()
 _cache = {}
 DAY = 86400
 QUARTERS = 28
+YEARS = 10
 
+# The 40-F is a Canadian company's annual report (Shopify's until 2021).
+FORMS = ('10-K', '10-Q', '20-F', '40-F', '10-K/A', '10-Q/A')
 OTHER_DA = 'OtherDepreciationAndAmortization'
 FLOW_TAGS = {
     'grossProfit': ('GrossProfit',),
@@ -150,7 +153,7 @@ def _series(facts, tags, instant, unit='USD', original=False, dates=None):
         entries = (((facts.get(tag) or {}).get('units') or {}).get(unit)) or []
         out, filed = {}, {}
         for e in entries:
-            if not isinstance(e, dict) or e.get('form') not in ('10-K', '10-Q', '20-F', '10-K/A', '10-Q/A') or not isinstance(e.get('val'), (int, float)):
+            if not isinstance(e, dict) or e.get('form') not in FORMS or not isinstance(e.get('val'), (int, float)):
                 continue
             end, start = e.get('end'), e.get('start')
             try:
@@ -186,30 +189,46 @@ def dilution(basic, diluted):
     return 1.0
 
 
-def _quarters(flow, years, original=None):
+def _quarters(flow, years, original=None, skipped=False):
     """Quarter values ending at each quarter end, from direct quarters or year-to-date totals less the quarters before.
 
     A year-to-date total counts only when every earlier quarter of that year is known, so a full year whose quarters
     were never filed is not booked as its last quarter. The last quarter is the year less its first nine months as they
-    stood when the annual report came out (original): a later sale of a business restates the months, not that year."""
+    stood when the annual report came out (original): a later sale of a business restates the months, not that year.
+
+    skipped: also the quarters that need no more than the filed totals around them: the year to date less the one at the
+    quarter before, when an earlier quarter isn't known (the last quarter before a company went public), and the year to
+    date less the quarter that closes it, when the SEC's file lacks the report before (United Rentals' June of 2026)."""
     out, original = {}, original or flow
     for fs, fe in years:
-        ends = sorted({e for (s, e) in flow if fs < e <= fe and (s == fs or 80 <= _days(s, e) <= 100)})
+        mine = {e: v for (s, e), v in flow.items() if s == fs and e <= fe}  # year to date by end
+        direct = {}
+        for (s, e), v in flow.items():
+            if fs < e <= fe and 80 <= _days(s, e) <= 100:
+                direct.setdefault(e, (s, v))
+        for e in sorted(direct, reverse=True) if skipped else ():
+            before = (date.fromisoformat(direct[e][0]) - timedelta(days=1)).isoformat()
+            if e in mine and before > fs and _days(fs, before) >= 80 and not any(abs(_days(before, d)) <= 10 for d in (*mine, *direct)):
+                mine[before] = mine[e] - direct[e][1]
+        place = lambda end: max(1, min(4, round(_days(fs, end) / 91.3)))
         total, seen = 0.0, set()
-        for end in ends:
-            place = max(1, min(4, round(_days(fs, end) / 91.3)))
-            direct = next((v for (s, e), v in flow.items() if e == end and 80 <= _days(s, e) <= 100), None)
-            ytd = flow.get((fs, end))
-            if direct is not None:
-                value = direct
-            elif ytd is not None and seen == set(range(1, place)):
+        for end in sorted({e for e in mine if fs < e} | set(direct)):
+            at, ytd = place(end), mine.get(end)
+            if end in direct:
+                value = direct[end][1]
+            elif ytd is not None:
+                before = total if seen == set(range(1, at)) else None
+                if before is None and skipped and at not in seen:
+                    before = next((v for d, v in mine.items() if place(d) == at - 1 and 75 <= _days(d, end) <= 125), None)
+                if before is None:
+                    continue
                 nine = next((v for (s, e), v in original.items() if s == fs and 260 <= _days(s, e) <= 290), None) if end == fe else None
-                value = ytd - total if nine is None else original.get((fs, end), ytd) - nine
+                value = ytd - before if nine is None else original.get((fs, end), ytd) - nine
             else:
                 continue
             out[end] = value
             total += value
-            seen.add(place)
+            seen.add(at)
     return out
 
 
@@ -325,7 +344,7 @@ def _flow(facts, field, years, beside=None):
             short = {e: math.nan for e, v in sums.items() if v < 0.99 * spent.get(e, v)}
             refused |= short
             sums = {e: v for e, v in sums.items() if e not in short}
-        found.append((_quarters(flow, years, first), {e: v for (s, e), v in flow.items() if e in ends and _days(s, e) >= 340}, sums))
+        found.append((_quarters(flow, years, first), _quarters(flow, years, first, skipped=True), {e: v for (s, e), v in flow.items() if e in ends and _days(s, e) >= 340}, sums))
 
     def best(candidates):
         """({end: value}, {end: group}). Of the lines in WIDEST, the largest at the latest date; the dates before it take
@@ -343,13 +362,15 @@ def _flow(facts, field, years, beside=None):
                     out[e], by[e] = v, lead
         return out, by
 
-    full, scope = best([x[1] for x in found])
+    full, scope = best([x[2] for x in found])
     if widest:  # a tag that covered only part of the line in the last full year covers only part of it since
         def whole(year, values):
             last = lambda e: max((d for d in full if d <= e), default=None)
             return {e: v for e, v in values.items() if not v < 0 and ((d := last(e)) is None or year.get(d) is not None and year[d] >= 0.8 * full[d])}
-        found = [(whole(year, new), year, whole(year, new_twelve)) for new, year, new_twelve in found]
-    (quarters, by_quarter), (twelve, by_twelve) = best([x[0] for x in found]), best([x[2] for x in found])
+        found = [(whole(year, new), whole(year, more), year, whole(year, new_twelve)) for new, more, year, new_twelve in found]
+    (quarters, by_quarter), (more, by_more), (twelve, by_twelve) = (best([x[i] for x in found]) for i in (0, 1, 3))
+    if field != 'salesTaxes':  # it only corrects a revenue, so it counts as filed alone
+        quarters, by_quarter = {**more, **quarters}, {**by_more, **by_quarter}
     return quarters, full, {**refused, **twelve}, {**by_quarter, **scope, **by_twelve}
 
 
@@ -431,6 +452,36 @@ def _operating_leases(series, year_end, end):
     return long[end] + (lately(short) or 0) if end in long else lately(total)
 
 
+def _distinct(ends, lines, balances, quarters=False):
+    """The period ends, oldest first, each period once; lines: {name: {end: value}}.
+
+    A filing may date a period a few days off (Waters tags its segments to June 30 and its quarter to June 28): of two
+    ends within ten days one stays, with a revenue and a balance sheet if either has them, or the later, and takes the
+    lines only the other has when the two don't contradict each other. A company that moves its fiscal year restates past
+    quarters on the new calendar beside the old ones (Ferguson): of two quarters that overlap, the one with fewer lines
+    goes, unless that leaves a hole or a later year's quarter needs it to compare with."""
+    out = []
+    count = lambda end: sum(line.get(end) is not None for line in lines.values())
+    for end in sorted(ends):
+        if not out or _days(out[-1], end) > 10:
+            out.append(end)
+            continue
+        other, kept = sorted((out[-1], end), key=lambda e: (bool(lines['revenue'].get(e)), e in balances, e))
+        out[-1] = kept
+        both = [(line[kept], line[other]) for line in lines.values() if line.get(kept) is not None and line.get(other) is not None]
+        for line in lines.values() if all(abs(a - b) <= 0.01 * abs(a) for a, b in both) else ():
+            if line.get(kept) is None and line.get(other) is not None:
+                line[kept] = line[other]
+    for first, second in list(zip(out, out[1:]))[::-1] if quarters else ():
+        for end in sorted((first, second), key=count) if _days(first, second) < 70 and first in out and second in out else ():
+            i = out.index(end)
+            if 0 < i < len(out) - 1 and _days(out[i - 1], out[i + 1]) <= 125 and not any(355 <= _days(end, d) <= 375 for d in out):
+                del out[i]
+                break
+    # What was filed before years of silence is another life of the company (Talen until 2015 and since 2024).
+    return out[max((i for i in range(1, len(out)) if _days(out[i - 1], out[i]) > 800), default=0):]
+
+
 def rows(symbol, period):
     """Rows oldest first: {'end', fields...}, in US dollars; [] when the SEC has no filings for the ticker.
 
@@ -505,8 +556,10 @@ def rows(symbol, period):
             interest[end] = max(interest.get(end, 0), abs(value))
     deposits = {*series('Deposits'), *(e for _, e in _series(facts, ('InterestExpenseDeposits',), False))}
     if period == 'annual':
-        ends, ratios = [e for _, e in years][-10:], {}
+        ratios = {}
         values = {k: full for k, (_, full, _, _) in read.items()}
+        # Ten years for the table and the charts, and the one before, for the first one's change over a year.
+        ends = _distinct([e for _, e in years], values, series('Assets'))[-YEARS - 1:]
         for s, e in years:
             for k in EPS_TAGS:
                 ratios[k, e] = eps[k].get((s, e))
@@ -522,7 +575,7 @@ def rows(symbol, period):
         ratios = {(k, e): v for k in EPS_TAGS for (s, e), v in eps[k].items() if 80 <= _days(s, e) <= 100}
         yearly = {e: dilution(eps['epsBasic'].get((s, e)), eps['epsDiluted'].get((s, e))) for s, e in years}
         # Seven years of quarters: the multiples' history and five-year growth need them; the table shows the last twelve.
-        ends = sorted(set().union(*(set(v) for v in values.values())))[-QUARTERS:]
+        ends = _distinct(set().union(*values.values()), values, series('Assets'), quarters=True)[-QUARTERS:]
     out = []
     for end in ends:
         at = lambda *tags: next((v for tag in tags if (v := series(tag).get(end)) is not None), None)

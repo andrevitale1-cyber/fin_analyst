@@ -23,7 +23,8 @@ def _archive(year):
     cache = Path(tempfile.gettempdir()) / "finanalyser-cvm-itr"
     cache.mkdir(exist_ok=True)
     target = cache / f"itr-{year}.zip"
-    if not target.exists() or time.time() - target.stat().st_mtime > 12 * 3600:
+    # Filings for years long closed rarely change, so their archive is kept.
+    if not target.exists() or year > date.today().year - 3 and time.time() - target.stat().st_mtime > 12 * 3600:
         with requests.get(f"{BASE}/itr_cia_aberta_{year}.zip", timeout=(4, 60), stream=True, allow_redirects=False) as response:
             response.raise_for_status()
             if response.status_code != 200:
