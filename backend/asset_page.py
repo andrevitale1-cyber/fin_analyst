@@ -515,7 +515,17 @@ def free_view(table, period):
     full = [r for r in rows if not r.get('ttm')]
     if len(full) <= keep:
         return table
-    shown = full[-keep:] + [r for r in rows if r.get('ttm')]
+    ago = lambda r: next((x for x in full if 350 <= (date.fromisoformat(r['end']) - date.fromisoformat(x['end'])).days <= 380), None)
+
+    def bare(row):
+        """A year before that the plan doesn't show stays out, restated or not; that the quarter is on another basis stays."""
+        year, before = row.get('yearAgo'), ago(row)
+        if year is None or before in full[-keep:]:
+            return row
+        far = lambda k, a, b: a is None or b is not None and abs(a - b) > (1 if k.endswith('Margin') else 0.03 * max(abs(a), abs(b)))
+        moved = [k for k, v in year.items() if before and far(k, v, before.get(k))]
+        return {k: v for k, v in row.items() if k != 'yearAgo'} | ({'newBasis': moved} if moved else {})
+    shown = [bare(r) for r in full[-keep:]] + [r for r in rows if r.get('ttm')]
     return {**table, 'rows': shown, 'limited': {'shown': keep, 'total': len(full)}}
 
 

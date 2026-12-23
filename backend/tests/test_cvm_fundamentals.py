@@ -683,3 +683,255 @@ def test_the_oldest_of_ten_years_has_one_to_compare_with():
     assert cvm_fundamentals._oldest_year(date(2026, 12, 16)) == 2015  # 2016 to 2025 shown
     assert cvm_fundamentals._oldest_year(date(2027, 2, 1)) == 2015  # 2026's filings aren't out yet
     assert cvm_fundamentals._oldest_year(date(2027, 4, 1)) == 2016
+
+
+def filing(ref, value, start=None, quarter=None, code='3.01', desc='Receita de Venda de Bens e/ou Serviços'):
+    """A line of the year to date and, when given, of the quarter alone, as the second and third quarters state both."""
+    out = [line(ref, start or ref[:4] + '-01-01', ref, code, desc, value)]
+    if quarter is not None:
+        out.append(line(ref, f'{ref[:4]}-{int(ref[5:7]) - 2:02d}-01', ref, code, desc, quarter))
+    return out
+
+
+def result(ref, value, **more):
+    return filing(ref, value, code='3.11', desc='Lucro/Prejuízo Consolidado do Período', **more)
+
+
+def test_the_change_over_a_year_is_measured_against_the_year_the_company_restated(archives):
+    # Motiva sold its airports: 1Q26 states 1Q25 at 3,904, and 1Q25 was filed with 4,595.9.
+    archives['dfp'] = {}
+    archives['itr'] = {2025: archive('itr', 2025, filing('2025-03-31', 4595.9) + result('2025-03-31', 539), *balance('2025-03-31', 1, 1), []),
+                       2026: archive('itr', 2026, filing('2026-03-31', 4376) + result('2026-03-31', 643)
+                                     + before(filing('2026-03-31', 3904) + result('2026-03-31', 549)), *balance('2026-03-31', 1, 1), [])}
+    first, last = cvm_fundamentals.quarters(None, CNPJ, date(2026, 5, 16))[0]
+    assert first['revenue'] == pytest.approx(4595900) and 'yearAgo' not in first  # the quarter keeps the number it was filed with
+    assert last['yearAgo'] == {'revenue': 3904000, 'netIncome': 549000}
+    assert cvm_fundamentals._decode(json.loads(cvm_fundamentals._encode([last])))[0]['yearAgo'] == last['yearAgo']
+    shown = asset_market._table_row(last, {k: last.get(k) for k in asset_market.TABLE_FLOWS}, None, quarterly=True)
+    assert shown['yearAgo'] == {'revenue': 3904000, 'netIncome': 549000, 'netMargin': pytest.approx(100 * 549 / 3904)}
+
+
+def test_the_same_numbers_a_year_later_say_nothing(archives):
+    archives['dfp'] = {}
+    archives['itr'] = {2025: archive('itr', 2025, filing('2025-03-31', 500), *balance('2025-03-31', 1, 1), []),
+                       2026: archive('itr', 2026, filing('2026-03-31', 600) + before(filing('2026-03-31', 500)), *balance('2026-03-31', 1, 1), [])}
+    assert not any('yearAgo' in r for r in cvm_fundamentals.quarters(None, CNPJ, date(2026, 5, 16))[0])
+
+
+@pytest.mark.parametrize('stated, individual', [
+    (656.3, False),  # Vivara's 2Q26 left 2024's numbers in the column of 2025
+    (0, False),      # the banks left 2024 at zero in 2025
+    (300, True)])    # the parent company alone, beside a consolidated quarter
+def test_a_wrong_column_of_the_year_before_is_left_out(archives, stated, individual):
+    first = lambda y, v: filing(f'{y}-03-31', v) + balance(f'{y}-03-31', 1, 1)[0][:0]
+    last = before(filing('2026-03-31', stated))
+    archives['dfp'] = {}
+    archives['itr'] = {2024: archive('itr', 2024, first(2024, 656.3), *balance('2024-03-31', 1, 1), []),
+                       2025: archive('itr', 2025, first(2025, 761), *balance('2025-03-31', 1, 1), []),
+                       2026: archive('itr', 2026, first(2026, 833.1) + ([] if individual else last), *balance('2026-03-31', 1, 1), [],
+                                     individual={'DRE': last} if individual else None)}
+    rows = cvm_fundamentals.quarters(None, CNPJ, date(2026, 5, 16))[0]
+    assert [r['revenue'] for r in rows] == pytest.approx([656300, 761000, 833100]) and not any('yearAgo' in r for r in rows)
+
+
+def test_a_quarter_is_the_one_the_filing_states_when_the_basis_moves_within_the_year(archives):
+    # Hapvida in 3Q26: 8,317 for the quarter, and the nine months less the first six give 21,917.7.
+    archives['dfp'] = {2025: archive('dfp', 2025, filing('2025-12-31', 30000), *balance('2025-12-31', 1, 1), [])}
+    archives['itr'] = {2025: archive('itr', 2025, filing('2025-09-30', 22000), *balance('2025-09-30', 1, 1), []),
+                       2026: archive('itr', 2026, filing('2026-03-31', 1391.8) + filing('2026-06-30', 2610.6, quarter=1218.8)
+                                     + filing('2026-09-30', 24528.3, quarter=8317), *balance('2026-09-30', 1, 1), [])}
+    rows = cvm_fundamentals.quarters(None, CNPJ, date(2026, 12, 16))[0]
+    assert [r['revenue'] for r in rows] == pytest.approx([8000000, 1391800, 1218800, 8317000])
+    assert asset_market._ttm(rows, 3, 'revenue') == pytest.approx(8000000 + 24528300)  # the year to date still adds up
+
+
+def test_a_slip_in_the_quarters_own_column_is_not_taken():
+    # Alpark's 3Q26 turned the sign of its taxes; Biomm's 2Q26 has a column that adds up.
+    whole = {'ebit': 30.0, 'financialResult': -10.0, 'taxes': -5.0, 'netTotal': 15.0}
+    quarter = dict(whole)
+    cvm_fundamentals._as_stated(quarter, {**whole, '_quarter': {**whole, 'taxes': 5.0, 'netTotal': 25.0}})
+    assert quarter == whole
+    cvm_fundamentals._as_stated(quarter, {**whole, '_quarter': {**whole, 'ebit': 40.0}})  # doesn't add up
+    assert quarter == whole
+    cvm_fundamentals._as_stated(quarter, {**whole, '_quarter': {**whole, 'ebit': 40.0, 'netTotal': 25.0}})
+    assert (quarter['ebit'], quarter['netTotal'], quarter['_moved']) == (40, 25, {'ebit': -10, 'netTotal': -10})
+
+
+@pytest.mark.parametrize('start', ['2017-12-01', '2017-01-31'])
+def test_a_year_typed_with_a_wrong_start_is_whole(archives, start):
+    # Gafisa's 2017 "starts" on December 1st and Schulz's 2018 on January 31st; both closed the year before.
+    ref = '2017-12-31'
+    typed = filing(ref, 608.8, start=start)
+    held, owed = balance(ref, 5, 5)
+    archives['dfp'] = {2017: archive('dfp', 2017, typed + before(filing(ref, 915.7)), held + before(held), owed, [])}
+    rows = cvm_fundamentals.years(None, CNPJ, date(2018, 3, 1))[0]
+    assert [(r['end'].year, r['revenue']) for r in rows] == [(2016, pytest.approx(915700)), (2017, pytest.approx(608800))]
+    # A company with no year before it did open in December: its few weeks are not a year.
+    archives['dfp'] = {2017: archive('dfp', 2017, typed, held, owed, [])}
+    assert [r['revenue'] for r in cvm_fundamentals.years(None, CNPJ, date(2018, 3, 1))[0]] == [None]
+
+
+def test_february_closes_on_the_28th_or_the_29th():
+    # Camil: 2020 ended on February 29th, and its next filing states it for comparison.
+    year = lambda end, start, v: {end: {'_start': start, 'revenue': v}}
+    own = {**year('2019-02-28', '2018-03-01', 4.0), **year('2020-02-29', '2019-03-01', 5.0), **year('2021-02-28', '2020-03-01', 7.0)}
+    rows = cvm_fundamentals._full_years(own, {}, {}, year('2020-02-29', '2019-03-01', 5.0), {}, 2011)
+    assert [r['end'].isoformat() for r in rows] == ['2019-02-28', '2020-02-29', '2021-02-28']
+    assert [r['end'].isoformat() for r in cvm_fundamentals._full_years(year('2024-02-28', '2023-03-01', 9.0), {}, {}, year('2024-02-29', '2023-03-01', 9.0), {}, 2011)] == ['2024-02-28']
+
+
+def test_a_cash_flow_filed_in_totals_is_opened_by_the_next_filing():
+    # Grupo Mateus's 2020, its first annual filing, states the cash flow in totals; 2021's opens the same year.
+    scope = {'DRE': 'con', 'DFC_MI': 'con'}
+    own = lambda **more: {'2020-12-31': {'revenue': 12397.0, 'ebit': 869.7, 'operatingCash': -234.2, '_scope': scope, **more}}
+    later = {'2020-12-31': {'revenue': 12397.0, 'ebit': 869.7, 'operatingCash': -234.2, 'da': 192.0, 'capex': -641.4, '_scope': scope}}
+    rows = own()
+    cvm_fundamentals._complete(rows, later)
+    assert (rows['2020-12-31']['da'], rows['2020-12-31']['capex']) == (192, -641.4)
+    for other in ({'revenue': 900.0}, {'_scope': {'DRE': 'ind', 'DFC_MI': 'ind'}}):  # another company's size, or the parent alone
+        rows = own(**other)
+        cvm_fundamentals._complete(rows, later)
+        assert 'da' not in rows['2020-12-31'] and 'capex' not in rows['2020-12-31']
+
+
+def test_banks_state_income_tax_in_two_lines(archives):
+    ref = '2018-12-31'
+    tax = [line(ref, '2018-01-01', ref, '3.08', 'Provisão para IR e Contribuição Social', -145021),
+           line(ref, '2018-01-01', ref, '3.08.01', 'Provisão para Imposto de Renda', -90000), line(ref, '2018-01-01', ref, '3.09', 'IR Diferido', -10628)]
+    archives['dfp'] = {2018: archive('dfp', 2018, net(ref, 100) + tax, *balance(ref, 5, 5), [])}
+    assert cvm_fundamentals.years(None, CNPJ, date(2019, 3, 1))[0][-1]['taxes'] == -155649000
+
+
+def test_capex_named_by_the_group_of_assets():
+    for desc in ('Aquisição de ativos fixos', 'Adições ao permanente', 'Aquisição de Imobilzado de Uso'):
+        assert cvm_fundamentals._field('DFC_MI', '6.02.07', cvm_fundamentals._plain(desc)) == 'capex'
+    # Iguatemi's line holds stakes in malls too, which no other company's capex counts.
+    for desc in ('Aquisições de Ativo Não Circulante', 'Aquisição de propriedades para investimento', 'Venda de ativo permanente', 'Aquisição de investimentos', 'Baixa de imobilzado e intangível', 'Resultado na baixa de ativo não circulante'):
+        assert cvm_fundamentals._field('DFC_MI', '6.02.07', cvm_fundamentals._plain(desc)) is None
+
+
+def test_a_line_repeated_in_cvms_file_counts_once(archives):
+    # Automob's 2023 (and Auau's, three times over) comes with every line twice.
+    ref = '2023-12-31'
+    cash = [line(ref, '2023-01-01', ref, '6.01', 'Caixa Líquido Atividades Operacionais', 500), line(ref, '2023-01-01', ref, '6.01.01.02', 'Depreciação e amortização', 37),
+            line(ref, '2023-01-01', ref, '6.02.02', 'Adições ao imobilizado', -100), line(ref, '2023-01-01', ref, '6.02.03', 'Adições ao intangível', -100)]
+    archives['dfp'] = {2023: archive('dfp', 2023, net(ref, 100), *balance(ref, 5, 5), [], consolidated={'DFC_MI': cash * 2})}
+    last = cvm_fundamentals.years(None, CNPJ, date(2024, 3, 1))[0][-1]
+    assert (last['da'], last['capex'], last['freeCash']) == (37000, 200000, 300000)
+
+
+def test_costs_netted_inside_the_revenue_account_come_back_out(archives):
+    # Hapvida's 1Q26: 7,914.5 of insurance and 161.6 of services, less 6,684.4 of insurance expenses, filed as 1,391.8.
+    ref = '2026-03-31'
+    parts = [line(ref, '2026-01-01', ref, code, desc, value) for code, desc, value in (
+        ('3.01.01', 'Receita de seguros', 7914.5), ('3.01.02', 'Despesa de seguros', -6684.4), ('3.01.03', 'Receita operacional líquida', 161.6))]
+    archives['dfp'], archives['itr'] = {}, {2026: archive('itr', 2026, filing(ref, 1391.7) + parts, *balance(ref, 1, 1), [])}
+    assert cvm_fundamentals.quarters(None, CNPJ, date(2026, 5, 16))[0][-1]['revenue'] == pytest.approx(8076100)
+    # What a company's own line nets of taxes and returns stays netted.
+    assert cvm_fundamentals._field('DRE', '3.01.02', 'DEDUCOES DA RECEITA') is None
+
+
+@pytest.mark.parametrize('parent, minority, total, own, shown, whole', [
+    (329.0, 0.0, -329.0, -329.0, -329.0, None),      # Americanas in 1Q26: the sign turned around
+    (274.2, 125.1, 447.9, 322.9, 322.9, None),       # Eneva in 3Q26: 323 in its release
+    (-0.6, -284.3, -284.8, -284.3, -284.3, None),    # OSX in 1Q26: the two shares swapped
+    (0.0, 10.4, 322.4, 312.1, 312.1, None),          # Grupo Mateus in 3Q26: no parent's share
+    (0.0, 0.0, 477.9, 348.6, 477.9, True),           # Klabin in 3Q25: nothing splits it, and its individual result follows other rules
+    (2237.3, 0.0, 3006.7, 3027.9, 2237.3, None),     # Banco do Brasil in 3Q25: near isn't the same
+    (1649.0, -272.1, 1921.1, 1649.0, 1649.0, None)])  # Cyrela states the minority's share with the other sign
+def test_the_parents_share_is_told_by_its_own_result(parent, minority, total, own, shown, whole):
+    values = {'netParent': parent, 'netMinority': minority, 'netTotal': total, 'netOwn': own}
+    cvm_fundamentals._settle({'': values})
+    assert values['netParent'] == pytest.approx(shown) and values.get('_whole') is whole and 'netOwn' not in values
+
+
+def test_the_individual_statement_is_read_for_that_alone(archives):
+    ref = '2026-03-31'
+    share = lambda v: [line(ref, '2026-01-01', ref, '3.11.01', 'Atribuído a Sócios da Empresa Controladora', v)]
+    archives['dfp'] = {}
+    archives['itr'] = {2026: archive('itr', 2026, [], *balance(ref, 1, 1), [], consolidated={'DRE': filing(ref, 3088.0) + result(ref, -329.0) + share(329.0)},
+                                     individual={'DRE': filing(ref, 12.0) + result(ref, -329.0)})}
+    row = cvm_fundamentals.quarters(None, CNPJ, date(2026, 5, 16))[0][-1]
+    assert (row['revenue'], row['netIncome']) == (3088000, -329000)
+
+
+def test_a_total_is_never_less_another_filings_parent_share():
+    # Klabin split its result in the half year and not in the nine months: the quarter is of the whole company.
+    quarter = cvm_fundamentals._quarterly({'2026-06-30': {'netTotal': 100.0, 'netParent': 80.0}, '2026-03-31': {'netTotal': 40.0, 'netParent': 30.0},
+                                           '2026-09-30': {'netTotal': 190.0, 'netParent': 0.0}})
+    assert (quarter['2026-06-30']['netParent'], quarter['2026-09-30']['netParent']) == (50, 90)
+
+
+def test_a_filing_left_at_zero_fills_no_period(archives):
+    # The banks left 2024 at zero in 2025's filings.
+    archives['dfp'] = {}
+    zero = filing('2025-03-31', 0) + result('2025-03-31', 0)
+    archives['itr'] = {2025: archive('itr', 2025, filing('2025-03-31', 500) + before(zero), *balance('2025-03-31', 1, 1), [])}
+    assert [(r['end'], r['revenue']) for r in cvm_fundamentals.quarters(None, CNPJ, date(2025, 5, 16))[0]] == [(date(2025, 3, 31), 500000)]
+
+
+def test_a_quarter_whose_filing_before_is_missing_is_its_own_column():
+    ytd = {'2025-09-30': {'revenue': 300.0, 'netTotal': 30.0, 'da': 9.0, '_quarter': {'revenue': 110.0, 'netTotal': 12.0}}}
+    quarter = cvm_fundamentals._quarterly(ytd)['2025-09-30']
+    assert (quarter['revenue'], quarter['netTotal'], 'da' in quarter) == (110, 12, False)
+    assert '2025-09-30' not in cvm_fundamentals._quarterly({'2025-09-30': {'revenue': 300.0}})
+
+
+def motiva(nine_2024=15571.0, restated_2025=13605.0):
+    """Motiva's years to date: 2025's annual filing leaves the airports out, of 2024 as well, and its nine months didn't."""
+    scope = {'DRE': 'con', 'DFC_MI': 'con'}
+    of = lambda **ends: {f'20{k[1:3]}-{k[3:5]}-{"31" if k[3:5] in ("03", "12") else "30"}': {'revenue': v, 'netTotal': v / 10, '_scope': scope} for k, v in ends.items() if v}
+    own = of(d2403=4600.0, d2406=9900.0, d2409=15571.0, d2412=21783.8, d2503=4595.9, d2506=9258.2, d2509=15605.3, d2512=18850.6,
+             d2603=4376.0, d2606=9203.0, d2609=14762.0)
+    stated = of(d2409=nine_2024, d2412=18115.9, d2503=3904.0, d2506=7931.0, d2509=restated_2025)
+    return own, stated
+
+
+def test_the_last_quarter_is_never_a_year_less_nine_months_of_another_basis():
+    own, stated = motiva()
+    rows = {r['end'].isoformat()[:7]: r for r in cvm_fundamentals._quarter_rows(own, {}, {}, stated, {})}
+    assert rows['2025-12']['revenue'] == pytest.approx(18850.6 - 13605.0)  # and not 3,245.3, beside quarters of 5,000
+    # 18,115.9 less 15,571 is no quarter either, and the 6,212.8 filed for 4Q24 still has the airports: -15.6% would be false.
+    assert rows['2025-12']['yearAgo'] == {'revenue': None, 'ebitda': None}
+    assert cvm_fundamentals._decode(json.loads(cvm_fundamentals._encode([rows['2025-12']])))[0]['yearAgo'] == {'revenue': None, 'ebitda': None}
+    assert rows['2024-12']['revenue'] == pytest.approx(21783.8 - 15571.0)
+    # Twelve months: the year as filed, then the year to date with the part of 2025 the same filing compares it with.
+    twelve = lambda month: asset_market._ttm(list(rows.values()), list(rows).index(month), 'revenue')
+    assert twelve('2025-12') == pytest.approx(18850.6)
+    assert twelve('2026-03') == pytest.approx(4376.0 + 18850.6 - 3904.0)
+    assert twelve('2026-09') == pytest.approx(14762.0 + 18850.6 - 13605.0)
+
+
+def test_the_last_quarter_is_blank_while_no_filing_gives_the_nine_months_on_its_basis():
+    own, stated = motiva(restated_2025=None)
+    own = {end: v for end, v in own.items() if end < '2026-07'}
+    row = next(r for r in cvm_fundamentals._quarter_rows(own, {}, {}, stated, {}) if r['end'] == date(2025, 12, 31))
+    assert row['revenue'] is None and row['netIncome'] == pytest.approx(1885.06 - 1560.53)  # the result doesn't move
+    # The nine months were already on it (Americanas, whose third quarter moved): the subtraction stands.
+    own, stated = motiva(nine_2024=15571.0 * 18115.9 / 21783.8, restated_2025=None)
+    row = next(r for r in cvm_fundamentals._quarter_rows(own, {}, {}, stated, {}) if r['end'] == date(2025, 12, 31))
+    assert row['revenue'] == pytest.approx(18850.6 - 15605.3)
+
+
+def test_what_a_quarter_moved_leaves_with_the_quarters_it_belongs_to():
+    # Americanas's 3Q25: 2,690 in its column, 1,714 by subtraction. A year on, the first half it corrects is out.
+    held = {'2025-03-31': 3058.0, '2025-06-30': 6901.0, '2025-09-30': 8615.0, '2025-12-31': 12305.0, '2026-03-31': 3088.0, '2026-06-30': 6390.0}
+    own = {end: {'revenue': v, 'netTotal': 1.0} for end, v in held.items()}
+    own['2025-09-30']['_quarter'] = {'revenue': 2690.0, 'netTotal': 1.0}
+    rows = cvm_fundamentals._quarter_rows(own, {}, {}, {}, {})
+    assert [asset_market._ttm(rows, i, 'revenue') for i in (3, 4, 5)] == [pytest.approx(12305), None, pytest.approx(2690 + 3690 + 3088 + 3302)]
+
+
+@pytest.mark.parametrize('earned, shown', [(2333.3, None), (-90.7, 0)])
+def test_a_holding_that_never_states_revenue_has_none(earned, shown):
+    # BB Seguridade earns through its share of other companies; one still without sales does have zero.
+    rows = cvm_fundamentals._build({f'2026-0{m}-30': {'revenue': 0.0, 'netTotal': earned} for m in (4, 6)}, {}, {})
+    assert [r['revenue'] for r in rows] == [shown, shown]
+
+
+def test_a_last_quarter_below_nothing_is_blank():
+    # Rio Alto in 2025: 139.9 for the year after 157.7 in nine months. PDTC3's year came a thousand times smaller.
+    of = lambda year: cvm_fundamentals._quarterly({'2025-09-30': {'revenue': 157.7, 'ebit': 5.0, 'netTotal': -194.2}, '2025-12-31': {'revenue': year, 'ebit': 4.0, 'netTotal': -537.4}})
+    assert of(139.9)['2025-12-31'] == {'netTotal': pytest.approx(-343.2)}
+    assert '2025-12-31' not in of(0.2)
+    assert of(200.0)['2025-12-31']['revenue'] == pytest.approx(42.3)

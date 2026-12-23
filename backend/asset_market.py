@@ -615,11 +615,25 @@ def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=Non
     year_dividends = ttm_dividends if quarterly else flows.get('dividends')
     out['ebitdaMargin'] = _ratio(flows.get('ebitda'), revenue if revenue and revenue > 0 else None, 100)
     out['netMargin'] = _ratio(net, revenue if revenue and revenue > 0 else None, 100)
+    if row.get('yearAgo'):
+        out['yearAgo'] = _year_ago(row['yearAgo'])
     out['roe'] = _ratio(year_net, row.get('equity') if row.get('equity') and row['equity'] > 0 else None, 100)
     out['payout'] = _ratio(flows.get('dividends'), net if net and net > 0 else None, 100)
     # The period's own, diluted.
     out['eps'] = _ratio(diluted_net(_common(net, flows.get('netCommon')), row.get('dilution')), row.get('shares') if row.get('shares') and row['shares'] > 0 else None)
     out['dy'] = _ratio(year_dividends, cap, 100) if cap else None
+    return out
+
+
+def _year_ago(figures):
+    """The year before as this period's filing restates it, with its margins, which the change over a year is measured against.
+    A None says that no filing gives that year on this basis, so there is no change to show, in the margin either."""
+    revenue = figures['revenue'] if (figures.get('revenue') or 0) > 0 else None
+    out = dict(figures)
+    for name, part in (('ebitdaMargin', 'ebitda'), ('netMargin', 'netIncome')):
+        value = _ratio(figures.get(part), revenue, 100)
+        if value is not None or any(k in figures and figures[k] is None for k in ('revenue', part)):
+            out[name] = value
     return out
 
 
@@ -663,6 +677,7 @@ def statement_table(symbol, period, shares, ratio=None):
         if flows['revenue'] is not None or flows['netIncome'] is not None:
             line = _table_row(recent[-1], flows, cap_at(recent[-1]))
             line['ttm'] = True
+            line.pop('yearAgo', None)  # that of its last quarter alone
             out.append(line)
     # Banks and insurers split their balance sheet by no term and have no EBITDA; a company that only lacks the EBITDA isn't one.
     financial = not any(r.get('currentAssets') is not None or r.get('ebitda') is not None for r in (*found, *(recent or [])))

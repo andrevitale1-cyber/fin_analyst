@@ -1,6 +1,6 @@
 import requests
 import pytest
-from datetime import date
+from datetime import date, timedelta
 
 import asset_market
 import sec_statements
@@ -404,3 +404,387 @@ def test_the_first_of_ten_years_has_one_to_compare_with(monkeypatch):
     years = [(f'{y}-01-01', f'{y}-12-31', y, '40-F' if y < 2020 else '10-K') for y in range(2010, 2026)]
     company(monkeypatch, {'Revenues': years, 'NetIncomeLoss': years}, {})
     assert [r['end'].year for r in sec_statements.rows('X', 'annual')] == list(range(2015, 2026))
+
+
+PRETAX = 'IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest'
+YEAR = ('2025-01-01', '2025-12-31')
+
+
+def filer(monkeypatch, cik=1, extra=None, classified=True, periods=(YEAR,), **lines):
+    """The annual rows of a company with those lines, {tag: value} or {tag: [value of each period]}."""
+    units = lambda v: {'units': {'USD': [entry(s, e, x, '10-K') for (s, e), x in zip(periods, v if isinstance(v, list) else [v]) if x is not None]}}
+    facts = {tag: units(v) for tag, v in {'Revenues': [1000] * len(periods), 'NetIncomeLoss': [100] * len(periods), **lines}.items()}
+    if classified:
+        facts['LiabilitiesCurrent'] = {'units': {'USD': [{'end': periods[-1][1], 'val': 50, 'form': '10-K', 'filed': '2026-01-01'}]}}
+    monkeypatch.setattr(sec_statements, '_facts', lambda _: {'us-gaap': facts})
+    monkeypatch.setattr(sec_statements, '_extra', lambda: extra or {})
+    monkeypatch.setattr(sec_statements.company_financials, '_ticker_index', lambda: {'ABC': cik})
+    return sec_statements.rows('ABC', 'annual')
+
+
+def test_financial_result_is_what_stands_between_the_operating_income_and_the_income_before_taxes(monkeypatch):
+    # Broadcom files no such line; Walmart's "other income" leaves the interest out.
+    assert filer(monkeypatch, OperatingIncomeLoss=200, **{PRETAX: 130})[0]['financialResult'] == -70
+    assert filer(monkeypatch, OperatingIncomeLoss=200, NonoperatingIncomeExpense=10, **{PRETAX: 130})[0]['financialResult'] == -70
+    # Without the income before taxes the filed line stands in, unless it is known to be only a part.
+    assert filer(monkeypatch, OperatingIncomeLoss=200, NonoperatingIncomeExpense=-70)[0]['financialResult'] == -70
+    two = (('2024-01-01', '2024-12-31'), YEAR)
+    rows = filer(monkeypatch, periods=two, OperatingIncomeLoss=[190, 200], NonoperatingIncomeExpense=[9, 10], **{PRETAX: [None, 130]})
+    assert [r['financialResult'] for r in rows] == [None, -70]
+
+
+def test_a_company_without_operating_income_gets_its_earnings_before_interest_and_taxes(monkeypatch):
+    row = filer(monkeypatch, InterestExpense=30, DepreciationDepletionAndAmortization=40, **{PRETAX: 130})[0]
+    assert (row['ebit'], row['ebitda'], row['financialResult']) == (160, 200, -30)
+    row = filer(monkeypatch, InterestIncomeExpenseNonoperatingNet=5, **{PRETAX: 130})[0]  # Nike: net interest income
+    assert (row['ebit'], row['financialResult']) == (125, 5)
+    assert filer(monkeypatch, InterestExpense=30, classified=False, **{PRETAX: 130})[0]['ebit'] is None  # a lender
+    # Lilly's "other income" holds the interest: 26,302 in its own release for 2025.
+    row = filer(monkeypatch, cik=59478, InterestExpenseNonoperating=895, NonoperatingIncomeExpense=-571, **{PRETAX: 25731})[0]
+    assert (row['ebit'], row['financialResult']) == (26302, -571)
+    # One that stopped stating it (TJX, Eaton) gets one meaning for every year, so they compare.
+    three = (('2023-01-01', '2023-12-31'), ('2024-01-01', '2024-12-31'), YEAR)
+    lines = {'InterestExpense': [30, 30, 30], PRETAX: [140, 150, 130]}
+    assert [r['ebit'] for r in filer(monkeypatch, periods=three, OperatingIncomeLoss=[190, None, None], **lines)] == [170, 180, 160]
+    assert [r['ebit'] for r in filer(monkeypatch, periods=three, OperatingIncomeLoss=[190, 195, None], **lines)] == [170, 180, 160]
+
+
+def test_the_income_before_taxes_is_the_net_income_plus_the_taxes_where_no_filing_tags_it(monkeypatch):
+    two = (('2024-01-01', '2024-12-31'), YEAR)
+    result = lambda **lines: [r['financialResult'] for r in filer(monkeypatch, periods=two, OperatingIncomeLoss=[200, 200], IncomeTaxExpenseBenefit=[30, 30], **lines)]
+    assert result(NetIncomeLoss=[90, 100]) == [-80, -70]  # PayPal, with nothing in between
+    assert result(NetIncomeLoss=[90, 100], NonoperatingIncomeExpense=[5, -40]) == [5, -40]  # something is in between: the filed line stays
+    assert result(NetIncomeLoss=[90, 100], NonoperatingIncomeExpense=[-20, 60], InterestExpense=[60, 10]) == [-80, -70]  # McDonald's: less the interest, or an expense with no minus
+    # Its part in other companies' profit comes after the taxes for some and before for others: only a year that shows which settles it.
+    assert result(NetIncomeLoss=[90, 100], IncomeLossFromEquityMethodInvestments=[7, 8]) == [None, None]
+    assert result(NetIncomeLoss=[90, 100], IncomeLossFromEquityMethodInvestments=[7, 8], **{PRETAX: [120, None]}) == [-80, -70]
+    assert result(NetIncomeLoss=[90, 100], IncomeLossFromEquityMethodInvestments=[7, 8], **{PRETAX: [113, None]}) == [-87, -78]
+    home, abroad = 'IncomeLossFromContinuingOperationsBeforeIncomeTaxesDomestic', 'IncomeLossFromContinuingOperationsBeforeIncomeTaxesForeign'
+    assert result(NetIncomeLoss=[90, 100], IncomeLossFromEquityMethodInvestments=[7, 8], **{home: [50, None], abroad: [70, None]}) == [-80, -70]
+    # The net income of a company with other owners in its subsidiaries is not the whole one.
+    assert result(NetIncomeLoss=[90, 100], NetIncomeLossAttributableToNoncontrollingInterest=[4, 5]) == [None, None]
+    assert result(NetIncomeLoss=[90, 100], ProfitLoss=[94, 105], NetIncomeLossAttributableToNoncontrollingInterest=[4, 5]) == [-76, -65]
+
+
+def test_da_without_the_amortization_takes_it(monkeypatch):
+    da = lambda **lines: filer(monkeypatch, OperatingIncomeLoss=200, **lines)[0]['da']
+    assert da(DepreciationAndAmortization=108, AmortizationOfIntangibleAssets=223) == 331  # CME
+    assert da(DepreciationDepletionAndAmortization=369, Depreciation=369, AmortizationOfIntangibleAssets=300) == 669  # Marsh
+    assert da(DepreciationDepletionAndAmortization=331, Depreciation=139, AmortizationOfIntangibleAssets=192) == 331  # it holds both
+    assert da(DepreciationAndAmortization=160, Depreciation=91, AmortizationOfIntangibleAssets=182) == 273  # a part of each: not added again
+
+
+def test_a_name_often_given_to_a_part_of_the_da_counts_only_when_nothing_contradicts_it(monkeypatch):
+    tag = 'CostOfGoodsAndServicesSoldDepreciationAndAmortization'
+    assert filer(monkeypatch, OperatingIncomeLoss=200, **{tag: 135})[0]['da'] == 135  # MPLX
+    assert filer(monkeypatch, OperatingIncomeLoss=200, DepreciationDepletionAndAmortization=85, **{tag: 135})[0]['da'] == 85
+
+
+def test_published_figures_fill_the_periods_the_sec_file_lacks(monkeypatch):
+    two = (('2024-01-01', '2024-12-31'), YEAR)
+    extra = {'1': {'name': 'ABC', 'AmortizationOfIntangibleAssets': [entry(*two[0], 60, '10-K'), entry(*YEAR, 999, '10-K')]}}
+    rows = filer(monkeypatch, extra=extra, periods=two, OperatingIncomeLoss=[190, 200], Depreciation=[20, 25], AmortizationOfIntangibleAssets=[None, 70])
+    assert [r['da'] for r in rows] == [80, 95]  # the SEC's own 70 stands
+    alone = {'1': {'only': {'da': 'DepreciationAmortizationAndOther'}, 'DepreciationAmortizationAndOther': [entry(*YEAR, 250, '10-K')]}}
+    rows = filer(monkeypatch, extra=alone, periods=two, OperatingIncomeLoss=[190, 200], DepreciationDepletionAndAmortization=[70, 70])
+    assert [r['da'] for r in rows] == [None, 250]  # the part of the line isn't shown as the line
+
+
+def quarters_of(monkeypatch, extra=None, **lines):
+    """2025 by quarter from the filings of its months, and what the filings of 2026 say again of them ('later')."""
+    ends = ('03-31', '06-30', '09-30', '12-31')
+    facts = {}
+    for tag, (first, later) in lines.items():
+        entries = []
+        for filed, spans in (('2025', first), ('2026', later)):
+            for (start, end), val in spans.items():
+                close = f'2025-{ends[end - 1]}'
+                begin = '2025-01-01' if start == 1 else str(date.fromisoformat(f'2025-{ends[start - 2]}') + timedelta(days=1))
+                entries.append({'start': begin, 'end': close, 'val': val, 'form': '10-K' if (start, end) == (1, 4) else '10-Q',
+                                'filed': '2026-02-10' if (start, end) == (1, 4) and filed == '2025' else f'{filed}-{int(close[5:7]) % 12 + 1:02d}-20' if (start, end) != (1, 4) else '2027-02-10'})
+        facts[tag] = {'units': {'USD': entries}}
+    facts['NetCashProvidedByUsedInOperatingActivities'] = {'units': {'USD': [{'start': '2025-01-01', 'end': '2025-12-31', 'val': 1, 'form': '10-K', 'filed': '2026-02-10'}]}}
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts})
+    monkeypatch.setattr(sec_statements, '_extra', lambda: extra or {})
+    monkeypatch.setitem(sec_statements.company_financials._KNOWN_CIKS, 'ABC', 1)
+    return {r['end'].isoformat()[5:7]: r for r in sec_statements.rows('ABC', 'quarterly')}
+
+
+def test_the_first_and_last_quarters_follow_a_year_restated_without_a_business(monkeypatch):
+    # Kimberly-Clark's 2024: the filings of a year later restate the second quarter, the half, the nine months and the year.
+    said = lambda *q: {(1, 1): q[0], (2, 2): q[1], (3, 3): q[2], (1, 2): q[0] + q[1], (1, 3): sum(q[:3]), (1, 4): sum(q)}
+    again = lambda *q: {k: v for k, v in said(*q).items() if k != (1, 1)}
+    sales = said(100, 100, 100, 100), {}
+    rows = quarters_of(monkeypatch, Revenues=sales, OperatingIncomeLoss=(said(853, 655, 1154, 548), again(715, 539, 1026, 420)))
+    assert [rows[m]['ebit'] for m in ('03', '06', '09', '12')] == [715, 539, 1026, 420]
+
+
+def test_the_financial_result_takes_both_lines_from_one_report(monkeypatch):
+    # Dell's fiscal 2025: a later report restates the operating income and not the income before taxes of the months.
+    said = lambda *q: {(1, 1): q[0], (2, 2): q[1], (3, 3): q[2], (1, 2): q[0] + q[1], (1, 3): sum(q[:3]), (1, 4): sum(q)}
+    rows = quarters_of(monkeypatch, Revenues=(said(100, 100, 100, 100), {}), OperatingIncomeLoss=(said(50, 60, 70, 80), {(2, 2): 40}), **{PRETAX: (said(40, 50, 60, 70), {})})
+    assert [rows[m]['financialResult'] for m in ('03', '06', '09', '12')] == [-10, -10, -10, -10]
+
+
+def said(*q):
+    return {(1, 1): q[0], (2, 2): q[1], (3, 3): q[2], (1, 2): q[0] + q[1], (1, 3): sum(q[:3]), (1, 4): sum(q)}
+
+
+def test_a_year_restated_alone_leaves_its_quarters_as_filed(monkeypatch):
+    # Cleveland-Cliffs' 2023: the next annual report changes the year, and no report its nine months.
+    rows = quarters_of(monkeypatch, Revenues=(said(5295, 5984, 5605, 5112), {}), OperatingIncomeLoss=(said(2, 503, 272, -100), {(1, 4): 659}))
+    assert [rows[m]['ebit'] for m in ('03', '06', '09', '12')] == [2, 503, 272, -100]
+
+
+def test_nine_months_restated_after_the_year_are_not_taken_off_it(monkeypatch):
+    # CBRE's 2025: the reports of 2026 state less depreciation for its months, and nothing says that the year has less too.
+    da = said(180, 182, 178, 189), {(1, 1): 142, (2, 2): 145, (3, 3): 145, (1, 2): 287, (1, 3): 432}
+    rows = quarters_of(monkeypatch, Revenues=(said(100, 100, 100, 100), {}), OperatingIncomeLoss=(said(9, 9, 9, 9), {}), DepreciationAndAmortization=da)
+    assert rows['12']['da'] == 189
+
+
+def test_an_amortization_that_gives_back_is_taken_off(monkeypatch):
+    # Eversource's June of 2024: 354.6 of depreciation less 114.1 of regulatory costs put off, in a year that amortizes some.
+    rows = quarters_of(monkeypatch, Revenues=(said(100, 100, 100, 100), {}), OperatingIncomeLoss=(said(9, 9, 9, 9), {}), Depreciation=(said(340, 355, 360, 365), {}),
+                       AdjustmentForAmortization=(said(-2, -114, 150, 90), {}))
+    assert [rows[m]['da'] for m in ('03', '06', '09', '12')] == [338, 241, 510, 455]
+
+
+def test_a_figure_set_by_hand_comes_last_and_an_empty_one_leaves_the_line_empty(monkeypatch):
+    fixed = [{'line': 'ebit', 'start': '2025-10-01', 'end': '2025-12-31', 'val': 7}, {'line': 'da', 'start': '2025-07-01', 'end': '2025-09-30', 'val': None}]
+    rows = quarters_of(monkeypatch, {'1': {'name': 'ABC', 'set': fixed}}, Revenues=(said(100, 100, 100, 100), {}), OperatingIncomeLoss=(said(9, 9, 9, 9), {}),
+                       DepreciationAndAmortization=(said(3, 3, 3, 3), {}))
+    assert (rows['12']['ebit'], rows['12']['ebitda']) == (7, 10) and rows['09']['da'] is rows['09']['ebitda'] is None and rows['06']['ebitda'] == 12
+    assert rows['12']['ttm']['ebit'] == 34 and rows['09']['ttm']['ebit'] is None or 'ebit' not in rows['09']['ttm']  # the twelve months hold it too
+
+
+def test_a_pretax_tag_in_another_currency_alone_does_not_stop_the_page(monkeypatch):
+    facts = {'Revenues': {'units': {'USD': [entry(*YEAR, 100, '10-K')]}}, 'OperatingIncomeLoss': {'units': {'USD': [entry(*YEAR, 10, '10-K')]}},
+             'NetCashProvidedByUsedInOperatingActivities': {'units': {'USD': [entry(*YEAR, 1, '10-K')]}}, PRETAX: {'units': {'CNY': [entry(*YEAR, 70, '10-K')]}}}
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts})
+    monkeypatch.setitem(sec_statements.company_financials._KNOWN_CIKS, 'ABC', 1)
+    assert sec_statements.rows('ABC', 'annual')[0]['ebit'] == 10
+
+
+def test_a_line_split_in_two_since_keeps_its_first_quarter_whole():
+    # Home Depot's fiscal 2023: the reports of 2024 take the amortization out of the half and the nine months, and say nothing of the first quarter.
+    q1, half, nine, whole = (('2023-01-30', e) for e in ('2023-04-30', '2023-07-30', '2023-10-29', '2024-01-28'))
+    first = {q1: 793, half: 1588, nine: 2415, whole: 3247}
+    latest = {q1: 793, half: 1500, nine: 2279, whole: 3061}
+    apart = {half: 88, nine: 136, whole: 186, ('2024-01-29', '2025-02-02'): 420}
+    for flow in (first, latest):
+        flow['2024-01-29', '2025-02-02'] = 3341
+    tag = sec_statements.FLOW_TAGS['da'].index('DepreciationDepletionAndAmortization')
+    each = lambda flow: [flow if i == tag else {} for i in range(len(sec_statements.FLOW_TAGS['da']))]
+    for flow in (first, latest):
+        assert sec_statements._whole_da(each(flow), {whole: 3020, ('2024-01-29', '2025-02-02'): 3300}, apart, each(first), each(latest))[tag] == {**first, ('2024-01-29', '2025-02-02'): 3761}
+
+
+def test_a_quarter_filed_with_the_figure_of_the_half_is_not_one():
+    # SAIC's July of 2024: the amortization of six months, also as that of three. News Corp's two quarters of 114 million are both right.
+    at = lambda s, e, v, filed: entry(s, e, v * 1e6, filed=filed)
+    spans = lambda entries: {(e['start'], e['end'], e['val'] / 1e6) for e in sec_statements._well_dated(entries)}
+    saic = [at('2024-02-03', '2024-05-03', 29, '2024-06-03'), at('2024-02-03', '2024-08-02', 58, '2024-09-05'), at('2024-05-04', '2024-08-02', 58, '2024-09-05')]
+    assert ('2024-05-04', '2024-08-02', 58) not in spans(saic) and len(spans(saic)) == 2
+    news = [at('2024-01-01', '2024-03-31', 192, '2024-05-09'), at('2024-01-01', '2024-03-31', 114, '2025-05-09'), at('2025-01-01', '2025-03-31', 114, '2025-05-09')]
+    assert ('2024-01-01', '2024-03-31', 114) in spans(news)
+
+
+def test_one_tag_a_thousand_times_off_the_other_gives_way():
+    year = lambda y: (f'{y}-01-01', f'{y}-12-31')
+    tags = {'Revenues': [entry(*year(2025), 4_033_000), entry(*year(2024), 3_961_000_000)],
+            'RevenueFromContractWithCustomerExcludingAssessedTax': [entry(*year(2025), 4_033_000_000)]}
+    kept = sec_statements._one_scale(tags)
+    assert [e['val'] for entries in kept.values() for e in entries] == [3_961_000_000, 4_033_000_000]
+
+
+def test_an_amortization_stated_in_two_lines_is_added_up(monkeypatch):
+    # Texas Instruments: that of software apart; a report that puts it under the other name isn't added to itself.
+    two = (('2024-01-01', '2024-12-31'), YEAR)
+    extra = {'1': {'name': 'ABC', 'with': {'AmortizationOfIntangibleAssets': 'CapitalizedComputerSoftwareAmortization1'}}}
+    rows = filer(monkeypatch, extra=extra, periods=two, OperatingIncomeLoss=[190, 200], Depreciation=[100, 110], AmortizationOfIntangibleAssets=[142, 81],
+                 CapitalizedComputerSoftwareAmortization1=[60, 81])
+    assert [r['da'] for r in rows] == [302, 191]
+
+
+def test_the_published_figures_file_is_sound():
+    seen = 0
+    for cik, company in sec_statements._extra().items():
+        assert cik.isdigit() and company['name']
+        assert set(company.get('only') or {}) <= set(sec_statements.FLOW_TAGS)
+        for tag, entries in company.items():
+            if tag in ('name', 'only', 'with', 'plain'):
+                continue
+            if tag == 'set':
+                assert len({(e['line'], e['start'], e['end']) for e in entries}) == len(entries)
+                for e in entries:
+                    days = sec_statements._days(e['start'], e['end'])
+                    assert e['line'] in ('revenue', 'ebit', 'da', 'financialResult', 'taxes', 'netIncome', 'discontinued') and (80 <= days <= 100 or 340 <= days <= 380)
+                    assert e['why'] if e['val'] is None else isinstance(e['val'], int) and e['quote'] and e['url'].startswith('https://')
+                continue
+            assert any(tag in tags for tags in sec_statements.FLOW_TAGS.values()), tag
+            assert len({(e['start'], e['end']) for e in entries}) == len(entries)
+            for e in entries:
+                seen += 1
+                days = sec_statements._days(e['start'], e['end'])
+                assert e['form'] in sec_statements.FORMS and (days >= 340) == (e['form'] == '10-K') and 80 <= days <= 380
+                assert isinstance(e['val'], int) and e['quote'] and e['url'].startswith('https://')
+    assert seen
+
+
+def test_broadcoms_year_is_the_sum_of_its_quarters():
+    amortization = {(e['start'], e['end']): e['val'] / 1e6 for e in sec_statements._extra()['1730168']['AmortizationOfIntangibleAssets']}
+    assert amortization['2023-10-30', '2024-08-04'] + 1602 + 813 == 9267  # the last quarter in the release, the year at the SEC
+    assert amortization['2022-10-31', '2023-07-30'] + 438 + 348 == 3247
+
+
+def test_a_line_relabelled_after_its_first_filing_still_gives_the_last_quarter():
+    # AMD filed its nine months of 2024 as 2,309 and a year later as 499, beside the amortization.
+    old, new = '2024-10-30', '2025-11-05'
+    nine, year = ('2023-12-31', '2024-09-28'), ('2023-12-31', '2024-12-28')
+    usd = lambda *entries: {'units': {'USD': list(entries)}}
+    facts = {sec_statements.OTHER_DA: usd(entry(*nine, 2309, filed=old), entry(*nine, 499, filed=new), entry(*year, 671, '10-K', new)),
+             'Depreciation': usd(entry(*year, 454, '10-K', new)),
+             'AmortizationOfIntangibleAssets': usd(entry(*nine, 1810, filed=old), entry('2023-12-31', '2024-06-29', 1225), entry('2023-12-31', '2024-03-30', 622), entry(*year, 2400, '10-K', new)),
+             'AdjustmentForAmortization': usd(entry(*year, 2393, '10-K', new))}
+    facts[sec_statements.OTHER_DA]['units']['USD'] += [entry('2023-12-31', '2024-03-30', 162), entry('2023-12-31', '2024-06-29', 328)]
+    assert sec_statements._flow(facts, 'da', [year])[0] == {'2024-03-30': 784, '2024-06-29': 769, '2024-09-28': 756, '2024-12-28': 755}
+
+
+def filed(monkeypatch, tags, period='quarterly'):
+    """The rows of a company whose filings hold these entries, (start, end, value, form, filed[, fiscal year]) by tag."""
+    keys = ('start', 'end', 'val', 'form', 'filed', 'fy')
+    facts = {tag: {'units': {'USD': [dict(zip(keys, e)) for e in entries]}} for tag, entries in tags.items()}
+    monkeypatch.setattr(sec_statements.company_financials, '_KNOWN_CIKS', {'X': 1})
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts, 'dei': {}})
+    return {r['end'].isoformat(): r for r in sec_statements.rows('X', period)}
+
+
+YEAR_ENDS = ('03-31', '06-30', '09-30', '12-31')
+
+
+def year(y, quarters, filed_in=None, whole=None):
+    """A year's three quarters and nine months from its 10-Qs, and its total from the 10-K; filed_in: a later report's year."""
+    starts, shift = ('01-01', '04-01', '07-01'), (filed_in or y) - y
+    out = [(f'{y}-{s}', f'{y}-{e}', v, '10-Q', f'{y + shift}-{e[:2]}-31'.replace('-06-31', '-07-31').replace('-09-31', '-10-31').replace('-03-31', '-04-30'))
+           for s, e, v in zip(starts, YEAR_ENDS, quarters)]
+    out.append((f'{y}-01-01', f'{y}-09-30', sum(quarters[:3]), '10-Q', f'{y + shift}-10-31'))
+    if len(quarters) > 3 or whole:
+        out.append((f'{y}-01-01', f'{y}-12-31', whole or sum(quarters), '10-K', f'{y + shift + 1}-02-15'))
+    return out
+
+
+def test_a_banks_revenue_is_its_net_interest_and_noninterest_income(monkeypatch):
+    # Huntington tags no total, only the fees from contracts with customers; M&T and Zions do the same.
+    bank = {'InterestIncomeExpenseNet': year(2025, (200, 210, 220, 230)), 'NoninterestIncome': year(2025, (50, 50, 50, 50)),
+            'RevenueFromContractWithCustomerExcludingAssessedTax': year(2024, (39, 39, 39, 39)) + year(2025, (40, 40, 40, 40))}
+    assert [filed(monkeypatch, bank)[f'2025-{e}']['revenue'] for e in YEAR_ENDS] == [250, 260, 270, 280]
+    years = filed(monkeypatch, bank, 'annual')
+    assert years['2025-12-31']['revenue'] == 1060 and years.get('2024-12-31', {}).get('revenue') is None  # the fees alone aren't the revenue
+    # The total comes from the bank's own line where it has one, even if it leaves something out of the sum.
+    own = filed(monkeypatch, {**bank, 'RevenuesNetOfInterestExpense': year(2025, (245, 255, 265, 275))})
+    assert [own[f'2025-{e}']['revenue'] for e in YEAR_ENDS] == [245, 255, 265, 275]
+
+
+def test_a_total_first_tagged_this_year_counts_for_all_its_quarters(monkeypatch):
+    # American Express tags its total revenue since 2024: the quarters of that year showed the fees until it closed.
+    rows = filed(monkeypatch, {'RevenuesNetOfInterestExpense': year(2024, (150, 160, 165, 170)),
+                               'RevenueFromContractWithCustomerExcludingAssessedTax': year(2023, (80, 80, 80, 80)) + year(2024, (90, 95, 97, 99))})
+    assert [rows[f'2024-{e}']['revenue'] for e in YEAR_ENDS] == [150, 160, 165, 170]
+
+
+def test_the_revenue_is_the_line_that_closes_with_the_costs(monkeypatch):
+    # Williams's contracts come before eliminations (3,491 beside 2,923); Hasbro's "Revenues" does.
+    gross, net = year(2025, (3400, 3400, 3491, 3843)), year(2025, (2900, 2900, 2923, 3198))
+    costs = {'CostsAndExpenses': year(2025, (1900, 1900, 1900, 2000)), 'OperatingIncomeLoss': year(2025, (1000, 1000, 1023, 1198))}
+    contracts, total = 'RevenueFromContractWithCustomerExcludingAssessedTax', 'Revenues'
+    for wide, right in ((contracts, total), (total, contracts)):
+        assert [filed(monkeypatch, {wide: gross, right: net, **costs})[f'2025-{e}']['revenue'] for e in YEAR_ENDS] == [2900, 2900, 2923, 3198]
+    # Without them the larger counts, as when "Revenues" is a part of the contracts (BlackRock, NetApp)...
+    assert filed(monkeypatch, {contracts: gross, total: net})['2025-09-30']['revenue'] == 3491
+    # ...unless "Revenues" is now above and now below, moved by derivatives, in a company with a classified balance sheet.
+    swing = {contracts: year(2024, (100, 100, 100, 100)) + year(2025, (100, 100, 100, 100)), total: year(2024, (110, 90, 110, 90)) + year(2025, (110, 90, 110, 90))}
+    assert filed(monkeypatch, swing)['2025-06-30']['revenue'] == 100
+    facts = {tag: {'units': {'USD': [dict(zip(('start', 'end', 'val', 'form', 'filed'), e)) for e in entries]}} for tag, entries in swing.items()}
+    facts['LiabilitiesCurrent'] = {'units': {'USD': [{'end': '2025-12-31', 'val': 9, 'form': '10-K', 'filed': '2026-02-15'}]}}
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts, 'dei': {}})
+    assert [r['revenue'] for r in sec_statements.rows('X', 'quarterly')][-4:] == [110, 90, 110, 90]
+
+
+def test_a_year_filed_as_its_last_quarter_is_not_one(monkeypatch):
+    # NiSource, Tractor Supply: the year's figure also dated October to December.
+    twice = year(2025, (100, 110, 120), whole=460) + [('2025-10-01', '2025-12-31', 460, '10-K', '2026-02-15')]
+    assert filed(monkeypatch, {'Revenues': twice})['2025-12-31']['revenue'] == 130
+    # L3Harris did it in both years of its 10-K, and gave 2025 no other date: the report dates 2024 wrong, so 2025 too.
+    both = year(2024, (90, 90, 90, 90)) + [('2024-10-01', '2024-12-31', 360, '10-K', '2026-02-15')] + year(2025, (100, 110, 120)) \
+        + [('2025-10-01', '2025-12-31', 460, '10-K', '2026-02-15')]
+    assert [filed(monkeypatch, {'Revenues': both})[f'{y}-12-31']['revenue'] for y in (2024, 2025)] == [90, 130]
+    assert filed(monkeypatch, {'Revenues': both}, 'annual')['2025-12-31']['revenue'] == 460
+    # A company that sold next to nothing until October did make its year in that quarter.
+    late = year(2025, (0, 0, 1), whole=460) + [('2025-10-01', '2025-12-31', 459, '10-K', '2026-02-15')]
+    assert filed(monkeypatch, {'Revenues': late})['2025-12-31']['revenue'] == 459
+
+
+def test_a_figure_repeated_under_the_wrong_dates_does_not_replace_the_right_one(monkeypatch):
+    # Comfort Systems' 10-Q of 2026 gave the first quarter of 2025 also as all of 2025; H&R Block's, one quarter as another.
+    wrong = year(2025, (100, 110, 120, 130)) + [('2025-01-01', '2025-03-31', 100, '10-Q', '2026-04-30'), ('2025-01-01', '2025-12-31', 100, '10-Q', '2026-04-30'),
+                                                ('2026-01-01', '2026-03-31', 140, '10-Q', '2026-04-30')]
+    assert filed(monkeypatch, {'Revenues': wrong}, 'annual')['2025-12-31']['revenue'] == 460
+    loss = year(2025, (700, 50, -160, 10)) + [('2025-01-01', '2025-03-31', -160, '10-Q', '2026-10-31'), ('2025-07-01', '2025-09-30', -160, '10-Q', '2026-10-31')]
+    assert filed(monkeypatch, {'NetIncomeLoss': loss})['2025-03-31']['netIncome'] == 700
+
+
+def test_the_last_quarter_takes_its_year_and_nine_months_on_one_basis(monkeypatch):
+    # Occidental: the 10-K of 2025 leaves the chemicals out, and restates 2024; the 10-Q of September still had them.
+    old = year(2024, (100, 100, 100, 100)) + [(s.replace('2024', '2024'), e, v, '10-Q', '2025-10-31') for s, e, v, *_ in year(2024, (100, 100, 100))[2:]]
+    now = year(2025, (100, 100, 100)) + [('2025-01-01', '2025-12-31', 330, '10-K', '2026-02-15'), ('2024-01-01', '2024-12-31', 320, '10-K', '2026-02-15')]
+    assert filed(monkeypatch, {'Revenues': old + now}).get('2025-12-31', {}).get('revenue') is None  # 30 would be neither
+    later = year(2025, (80, 82, 84), filed_in=2026)
+    rows = filed(monkeypatch, {'Revenues': old + now + later})
+    assert rows['2025-12-31']['revenue'] == 84 and rows['2025-12-31']['ttm']['revenue'] == 330
+    assert rows['2025-12-31']['yearAgo']['revenue'] is None  # the last quarter of 2024 still has them
+
+
+def test_a_change_of_basis_says_what_the_year_before_compares_with(monkeypatch):
+    # Becton Dickinson: the years are restated in the next 10-K, so the last quarter has a year before on its own basis.
+    first = year(2024, (100, 100, 100, 100)) + year(2025, (100, 100, 100, 100)) + year(2024, (100, 100, 100, 100), filed_in=2025)
+    next_year = year(2026, (85, 86, 87, 88)) + year(2025, (80, 81, 82, 83), filed_in=2026)
+    rows = filed(monkeypatch, {'Revenues': first + next_year, 'NetIncomeLoss': year(2024, (9, 9, 9, 9)) + year(2025, (9, 9, 9, 9)) + year(2026, (9, 9, 9, 9))})
+    assert rows['2026-12-31']['yearAgo'] == {'revenue': 83, 'ebitda': None, 'netIncome': 9}
+    # The quarter that was restated has nothing to compare with: no report gives its year before on that basis.
+    assert rows['2025-09-30']['revenue'] == 82 and rows['2025-09-30']['yearAgo']['revenue'] is None
+    assert 'yearAgo' not in rows['2026-09-30']
+    assert rows['2026-09-30']['scope'] != rows['2024-09-30']['scope'] and rows['2025-09-30']['scope'] == rows['2026-09-30']['scope']
+    table = asset_market._year_ago(rows['2025-09-30']['yearAgo'])
+    assert table['revenue'] is None and table['netMargin'] is None and table['netIncome'] == 9
+
+
+def test_the_part_of_the_common_shares_stands_in_for_a_net_income_not_tagged(monkeypatch):
+    common = 'NetIncomeLossAvailableToCommonStockholdersBasic'
+    assert filed(monkeypatch, {common: year(2025, (10, 11, 12, 13))})['2025-12-31']['netIncome'] == 13  # Booking, Viatris
+    # With preferred dividends between the two, it doesn't fill the periods the net income lacks.
+    apart = filed(monkeypatch, {common: year(2025, (10, 11, 12, 13)), 'NetIncomeLoss': year(2025, (15, 16, 17, 18))[1:]})
+    assert apart['2025-06-30']['netIncome'] == 16 and apart.get('2025-03-31', {}).get('netIncome') is None
+
+
+def test_a_change_of_fiscal_year_leaves_no_quarter_out(monkeypatch):
+    # Ferguson moved from July to December: its 10-KT has five months, and the same five a year before.
+    entries = [('2024-08-01', '2025-07-31', 1000, '10-KT', '2026-02-27'), ('2024-08-01', '2024-12-31', 400, '10-KT', '2026-02-27'),
+               ('2025-08-01', '2025-12-31', 440, '10-KT', '2026-02-27'), ('2025-05-01', '2025-07-31', 270, '10-Q', '2025-09-01'),
+               ('2025-01-01', '2025-03-31', 240, '10-Q', '2026-05-05'), ('2025-04-01', '2025-06-30', 260, '10-Q', '2026-08-05'),
+               ('2025-07-01', '2025-09-30', 265, '10-Q', '2026-11-05'), ('2025-01-01', '2025-09-30', 765, '10-Q', '2026-11-05'),
+               ('2026-01-01', '2026-03-31', 250, '10-Q', '2026-05-05'), ('2024-08-01', '2025-07-31', 1000, '10-K', '2025-09-25')]
+    rows = filed(monkeypatch, {'Revenues': entries})
+    assert rows['2025-12-31']['revenue'] == 1000 + 440 - 400 - 765
+    assert [(rows[e]['fiscalYear'], rows[e]['fiscalQuarter']) for e in ('2025-09-30', '2025-12-31', '2026-03-31')] == [(2025, 3), (2025, 4), (2026, 1)]
+    assert list(filed(monkeypatch, {'Revenues': entries}, 'annual')) == ['2025-07-31']  # no company year closed in December
+
+
+@pytest.mark.parametrize('years, name', [((2023, 2024, 2025), 2025), ((2024, 2025, 2026), 2026), ((2024, 2024, 2025), 2026)])
+def test_a_year_ending_in_january_has_the_companys_own_name(monkeypatch, years, name):
+    # Home Depot's fiscal 2025 ended in February of 2026, Nvidia's fiscal 2026 in January of it; a few wrong reports prove nothing.
+    entries = [(f'{y - 1}-02-01', f'{y}-01-31', 400, '10-K', f'{y}-03-20', fy) for y, fy in zip((2024, 2025, 2026), years)]
+    entries += [('2025-11-01', '2026-01-31', 100, '10-K', '2026-03-20', years[-1])]
+    entries += [(f'{y}-02-01', f'{y}-04-30', 100, '10-Q', f'{y}-05-20', y + (name == 2026)) for y in (2023, 2024, 2025)]
+    row = filed(monkeypatch, {'NetIncomeLoss': entries})['2026-01-31']
+    assert (row['fiscalYear'], row['fiscalQuarter']) == (name, 4)

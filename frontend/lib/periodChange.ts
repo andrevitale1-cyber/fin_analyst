@@ -21,6 +21,36 @@ export function earlier<T extends Row>(rows: T[], row: T, back: "yoy" | "qoq"): 
   return row.ttm ? undefined : rows.find(r => { const gap = (Date.parse(row.end) - Date.parse(r.end)) / 864e5; return !r.ttm && gap >= min && gap <= max; });
 }
 
+type Compared<K extends string> = Partial<Record<K, Value>> & { yearAgo?: Partial<Record<K, Value>>; newBasis?: string[] };
+
+/** The number of a year before to compare with: the one this period's own filing states, when the company restated that
+ * year (it sold a business, or changed how it accounts), or the one that year was filed with. None when the filing
+ * changed basis and no filing gives that year on it, which comes as a null: the two don't compare. */
+export function yearBefore<K extends string>(row: Compared<K>, before: Partial<Record<K, Value>> | undefined, id: K): Value {
+  const own = row.yearAgo?.[id];
+  return before && own === null ? null : before && known(own) ? own : before?.[id];
+}
+
+/** Whether a quarter is on another basis than the one before it: its filing restates the year before, or says that it
+ * doesn't compare, by more than 3% (a point, for a percentage), and the filing of the quarter before didn't. The server
+ * says so itself (newBasis) where the plan doesn't show the year before. */
+export function newBasis<K extends string>(rows: (Row & Compared<K>)[], row: Row & Compared<K>, id: K, points = false): boolean {
+  const moved = (r: Row & Compared<K>) => {
+    if (r.newBasis) return r.newBasis.includes(id);
+    const own = r.yearAgo?.[id], filed = earlier(rows, r, "yoy")?.[id];
+    return own === null || known(own) && known(filed) && Math.abs(own - filed) > (points ? 1 : 0.03 * Math.max(Math.abs(own), Math.abs(filed)));
+  };
+  const before = earlier(rows, row, "qoq");
+  return !!before && moved(row) && !moved(before);
+}
+
+/** Whether that choice moves the change by more than a point, so the chart says what it compares with. */
+export function restated(now: Value, used: Value, filed: Value, points: boolean): boolean {
+  if (used === filed) return false;
+  const a = change(now, used, points), b = change(now, filed, points);
+  return a !== null && (b === null || Math.abs(a - b) > 1);
+}
+
 /** Where a chart begins: at its first period with one of the year before to compare with, so the YoY line runs along
  * every column. The periods before it are only what it is compared with. When fewer than four would be left, it begins
  * at the first number instead. */

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { change, earlier, everyPeriod, firstShown, gap, shortValues, unevenQuarters } from './periodChange.ts';
+import { change, earlier, everyPeriod, firstShown, gap, newBasis, restated, shortValues, unevenQuarters, yearBefore } from './periodChange.ts';
 
 const near = (got, want) => assert.ok(Math.abs(got - want) < 0.05, `${got} is not ${want}`);
 
@@ -19,6 +19,28 @@ assert.equal(earlier(rows, rows[4], 'yoy'), rows[0]);
 assert.equal(earlier(rows, rows[4], 'qoq'), rows[3]);
 assert.equal(earlier(rows, rows[3], 'yoy'), undefined);
 assert.equal(earlier([rows[0], rows[2]], rows[2], 'qoq'), undefined);  // a missing quarter is not skipped over
+
+// Motiva in 1Q26: 4,376 against 4,595.9 as filed is -4.8%, and against the 3,904 of the new filing, without the airports, +12.1%.
+const motiva = { revenue: 4376, ebitda: 2027, yearAgo: { revenue: 3904 } }, filed = { revenue: 4595.9, ebitda: 2221.3 };
+near(change(motiva.revenue, yearBefore(motiva, filed, 'revenue'), false), 12.1);
+assert.equal(yearBefore(motiva, filed, 'ebitda'), 2221.3);  // a line the filing doesn't restate keeps the number it had
+assert.equal(yearBefore(motiva, undefined, 'revenue'), undefined);  // a year the plan doesn't show gives no change
+assert.equal(yearBefore({ revenue: 5 }, filed, 'revenue'), 4595.9);
+assert.equal(yearBefore({ revenue: 5246, yearAgo: { revenue: null } }, filed, 'revenue'), null);  // no filing gives that year on the new basis
+assert.equal(restated(4376, 3904, 4595.9, false), true);
+assert.equal(restated(4376, 4590, 4595.9, false), false);
+assert.equal(restated(4376, 3904, -3, false), true);  // the filed number gave no percentage
+assert.equal(restated(null, 3904, 4595.9, false), false);
+
+// Motiva sold its airports in December 2025: 4Q25 doesn't compare with 3Q25, and 1Q26 does with 4Q25.
+const sold = [['2024-12-31', 6212.8], ['2025-03-31', 4595.9], ['2025-09-30', 6347.1], ['2025-12-31', 5245.6, null], ['2026-03-31', 4376, 3904]].map(([end, revenue, ago]) => ({ end, revenue, ...(ago === undefined ? {} : { yearAgo: { revenue: ago } }) }));
+assert.deepEqual(sold.map(r => newBasis(sold, r, 'revenue')), [false, false, false, true, false]);
+assert.equal(newBasis(sold.map(r => r.yearAgo ? { ...r, yearAgo: { revenue: 4590 } } : r), sold[1], 'revenue'), false);
+
+assert.equal(newBasis([sold[2], { end: '2025-12-31', revenue: 5245.6, newBasis: ['revenue'] }], { end: '2025-12-31', revenue: 5245.6, newBasis: ['revenue'] }, 'revenue'), true);  // the free plan
+const margins = [['2024-12-31', 10], ['2025-09-30', 10], ['2025-12-31', 11, 10.4]].map(([end, m, ago]) => ({ end, m, ...(ago ? { yearAgo: { m: ago } } : {}) }));
+assert.deepEqual([newBasis(margins, margins[2], 'm', true), newBasis(margins, margins[2], 'm')], [false, true]);
+
 const ttm = { end: '2026-04-19', ttm: true };
 assert.equal(earlier([...rows, ttm], ttm, 'yoy'), undefined);
 assert.deepEqual(unevenQuarters(rows), [12, 16]);
