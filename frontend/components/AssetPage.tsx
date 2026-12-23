@@ -14,6 +14,7 @@ import { useCellRange, VariationBubble } from "./StatementVariation";
 import TickerPicker from "./TickerPicker";
 import { FULL_REPORTS_ENABLED, publishedReportForCompany } from "../lib/publishedReports";
 import { reportMatches } from "../lib/reportMatch";
+import { displayName } from "../lib/companyName";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api-finanalyzer.onrender.com";
 
@@ -561,16 +562,6 @@ export function Stars({ value, en, size = 14, label = true }: { value: number | 
       </span>; })}</span>
     {label && <span aria-hidden="true" className="text-xs tabular-nums text-[#4a4a57]">{score.toLocaleString(en ? "en-US" : "pt-BR", { maximumFractionDigits: 1 })}</span>}
   </span>;
-}
-
-// What the company does, the facts an investor looks up first, and what users rate it.
-// "MICROSOFT CORP" reads as "Microsoft": registry names come in capitals with the legal suffix.
-export function displayName(name: string | null | undefined) {
-  const raw = (name || "").trim();
-  if (!raw || raw !== raw.toUpperCase()) return raw;
-  const words = raw.split(/\s+/);
-  while (words.length > 1 && /^(CORP\.?|CORPORATION|INC\.?|CO\.?|LTD\.?|PLC|S\.?A\.?|S\/A|N\.?V\.?|AG|SE)$/.test(words[words.length - 1])) words.pop();
-  return words.map(w => w.length <= 2 || /[.&/]/.test(w) ? w : w[0] + w.slice(1).toLowerCase()).join(" ");
 }
 
 // What the company does, the facts an investor looks up first, what users rate it and whether it is a favorite.

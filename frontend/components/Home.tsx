@@ -8,6 +8,7 @@ import AssetPage from "./AssetPage";
 import { Avatar } from "./Portfolio";
 import CompanySearch, { useSlash } from "./CompanySearch";
 import { useOpenAsset } from "../lib/useOpenAsset";
+import { tidyName } from "../lib/companyName";
 import styles from "./Home.module.css";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL || "https://api-finanalyzer.onrender.com";
@@ -36,7 +37,7 @@ export default function Home({ onOpenAnalysis, onNewAnalysis, onUpgrade, onUsage
         if (!token) return;
         const response = await fetch(`${API}/api/assets/favorites`, { cache: "no-store", headers: { Authorization: `Bearer ${token}` } });
         const body = response.ok ? await response.json() : null;
-        if (live && body && Array.isArray(body.favorites)) { setFavorites(body.favorites.filter((f: { symbol?: unknown }) => typeof f.symbol === "string").map((f: { symbol: string; name?: string }) => ({ name: f.name || f.symbol, ticker: f.symbol, market: /\d$/.test(f.symbol) ? "B3" : "Nasdaq" }))); setFavoritesRead(true); }
+        if (live && body && Array.isArray(body.favorites)) { setFavorites(body.favorites.filter((f: { symbol?: unknown }) => typeof f.symbol === "string").map((f: { symbol: string; name?: string }) => ({ name: tidyName(f.name || "") || f.symbol, ticker: f.symbol, market: /\d$/.test(f.symbol) ? "B3" : "Nasdaq" }))); setFavoritesRead(true); }
         if (!live || !body?.favorites?.length) return;
         // The cards' score and results dates come slower than the list, so the cards show first and fill in.
         const overview = await fetch(`${API}/api/favorites/overview`, { cache: "no-store", headers: { Authorization: `Bearer ${token}` } });
