@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Maximize2, X } from "lucide-react";
 import PeriodChart, { LineKey, type ChangeLine } from "./PeriodChart";
-import { change, earlier, everyPeriod, firstShown, known, shortValues, unevenQuarters } from "../lib/periodChange";
+import { change, earlier, everyPeriod, firstShown, gap, known, shortValues, unevenQuarters, type Gap } from "../lib/periodChange";
 
 type Authorized = (path: string, init?: RequestInit) => Promise<Response>;
 type Period = "annual" | "quarterly";
@@ -16,14 +16,17 @@ export type Kpi = { id: string; pt: string; en: string; unit: Unit; currency: st
 type Kpis = { symbol: string; kpis: Kpi[]; limited?: Limited; releaseUrl?: string | null };
 
 // In order of interest: the first six the company has are shown, so a bank without EBITDA gets ROE and equity instead.
-const RESULTS: [ResultId, string, string, Unit][] = [["revenue", "Receita líquida", "Net revenue", "money"], ["ebitda", "EBITDA", "EBITDA", "money"], ["netIncome", "Lucro líquido", "Net income", "money"], ["freeCash", "Fluxo de caixa livre", "Free cash flow", "money"], ["ebitdaMargin", "Margem EBITDA", "EBITDA margin", "pct"], ["netMargin", "Margem líquida", "Net margin", "pct"], ["roe", "ROE", "ROE", "pct"], ["equity", "Patrimônio líquido", "Equity", "money"]];
+const RESULTS: [ResultId, string, string, Unit, string][] = [["revenue", "Receita líquida", "Net revenue", "money", "#5266eb"], ["ebitda", "EBITDA", "EBITDA", "money", "#0f6e65"], ["netIncome", "Lucro líquido", "Net income", "money", "#0e9c59"], ["freeCash", "Fluxo de caixa livre", "Free cash flow", "money", "#b97500"], ["ebitdaMargin", "Margem EBITDA", "EBITDA margin", "pct", "#c45597"], ["netMargin", "Margem líquida", "Net margin", "pct", "#0095c0"], ["roe", "ROE", "ROE", "pct", "#7e38a4"], ["equity", "Patrimônio líquido", "Equity", "money", "#94532b"]];
 const SHOWN: Record<Period, number> = { annual: 10, quarterly: 12 };
-const KPI_COLOR = "#5266eb", RESULT_COLOR = "#1f8a5c";
+// Each metric has its color, in every company. The KPIs take theirs by order, in deeper tones that no result uses.
+export const KPI_COLORS = ["#26398c", "#12739f", "#802d66", "#5b7020"];
+type Change = { value: number | null; gap: Gap };
 type Options = { values: boolean; yoy: boolean; qoq: boolean };
+const TWELVE = ["12m", "LTM"];
 const NONE: Options = { values: false, yoy: false, qoq: false };
-type Changes = { yoy: (number | null)[]; qoq: (number | null)[] | null };  // no quarter on quarter change between years
+type Changes = { yoy: Change[]; qoq: Change[] | null };  // no quarter on quarter change between years
 const OPTIONS_KEY = "finanalyser.charts.options";
-const LINES = { yoy: "#c2610c", qoq: "#b0338f" };
+const LINES = { yoy: "#1e1e2a", qoq: "#70707d" };  // neutral: a hue here would read as one of the metrics
 
 function formatter(unit: Unit, currency: string | null, unitLabel: string | null, en: boolean, digits = 1) {
   const locale = en ? "en-US" : "pt-BR";
@@ -43,7 +46,7 @@ function OptionChips({ options, setOptions, quarterly, en }: { options: Options;
   </div>;
 }
 
-type CardProps = { title: string; note?: string | null; labels: string[]; values: (number | null)[]; changes: Changes; noChange?: string | null; unit: Unit; currency: string | null; unitLabel?: string | null; goodUp?: boolean | null; digits?: number; color: string; options: Options; setOptions?: (o: Options) => void; en: boolean };
+type CardProps = { title: string; note?: string | null; labels: string[]; values: (number | null)[]; changes: Changes; noChange?: string | null; unit: Unit; currency: string | null; unitLabel?: string | null; goodUp?: boolean | null; digits?: number; profit?: boolean; limited?: boolean; color: string; options: Options; setOptions?: (o: Options) => void; en: boolean };
 
 // The newest value with its changes, and the chart. Picking a period on the chart puts that period in their place.
 // Without a way to set the options, as on the landing page, the card stands alone and doesn't expand.
@@ -58,32 +61,40 @@ function ChartCard(props: CardProps) {
 
 const ICON = "-mr-3 -mt-3 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#70707d] transition hover:bg-[#f0f0f3] focus-visible:outline-2 focus-visible:outline-[#5266eb]";
 
-// Only the chart on the screen. The browser's own full screen doesn't exist for this on iPhones; a modal dialog does.
+// A large card over the blurred page. The browser's own full screen doesn't exist for this on iPhones; a modal dialog does.
+// The backdrop's colors are literal: before Safari 17.4 and Chrome 122, the theme's variables don't reach it.
 function Expanded({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  const box = useRef<HTMLDialogElement>(null);
+  const box = useRef<HTMLDialogElement>(null), outside = useRef(false);
   useEffect(() => { const el = box.current; if (el && !el.open) el.showModal(); }, []);
-  return <dialog ref={box} aria-label={title} onClose={onClose} className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none flex-col overflow-y-auto overscroll-contain bg-white p-4 text-[#1e1e2a] open:flex sm:p-6">{children}</dialog>;
+  // A drag from the chart to the backdrop also ends in a click on the dialog, so where the press began decides.
+  return <dialog ref={box} aria-label={title} onClose={onClose} onPointerDown={e => { outside.current = e.target === e.currentTarget; }} onClick={e => { if (outside.current && e.target === e.currentTarget) e.currentTarget.close(); }}
+    className="m-auto h-[min(45rem,90dvh)] max-h-none w-[min(70rem,100vw-4rem)] max-w-none overflow-hidden rounded-2xl border border-[#e6e6eb] bg-white p-0 text-[#1e1e2a] shadow-2xl transition duration-[180ms] ease-out backdrop:bg-[#1e1e2a3d] backdrop:[-webkit-backdrop-filter:blur(8px)] backdrop:[backdrop-filter:blur(8px)] backdrop:[transition:opacity_180ms] max-sm:h-[min(36rem,84dvh)] max-sm:w-[calc(100vw-1.5rem)] [@media(max-height:30rem)]:h-[calc(100dvh-1rem)] motion-reduce:transition-none motion-reduce:backdrop:transition-none starting:open:scale-[.97] starting:open:opacity-0 starting:open:backdrop:opacity-0">
+    <div className="flex h-full flex-col overflow-y-auto overscroll-contain p-4 sm:p-6 [@media(max-height:30rem)]:py-3">{children}</div>
+  </dialog>;
 }
 
-function Chart({ title, note, labels, values, changes, noChange, unit, currency, unitLabel = null, goodUp = true, digits = 1, color, options, setOptions, en, button, tall }: CardProps & { button: React.ReactNode; tall?: boolean }) {
+function Chart({ title, note, labels, values, changes, noChange, unit, currency, unitLabel = null, goodUp = true, digits = 1, profit, limited, color, options, setOptions, en, button, tall }: CardProps & { button: React.ReactNode; tall?: boolean }) {
   const [at, setAt] = useState<number | null>(null);
   const show = formatter(unit, currency, unitLabel, en, digits), tag = formatter(unit, currency, null, en, digits), points = unit === "pct", quarterly = !!changes.qoq;
   // The twelve-month column closes the drawing, but the headline is the last full period.
-  const last = values.length - (labels[labels.length - 1] === "12m" || labels[labels.length - 1] === "LTM" ? 2 : 1), i = at != null && at < values.length ? at : last;
+  const last = values.length - (labels[labels.length - 1] === TWELVE[+en] ? 2 : 1), i = at != null && at < values.length ? at : last;
   const places = points ? digits : 1, plain = new Intl.NumberFormat(en ? "en-US" : "pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
-  const said = (id: "yoy" | "qoq") => { const v = changes[id]?.[i];
+  const said = (id: "yoy" | "qoq") => { const v = changes[id]?.[i]?.value;
     if (!known(v)) return null;
     const text = `${new Intl.NumberFormat(en ? "en-US" : "pt-BR", { signDisplay: "exceptZero", minimumFractionDigits: places, maximumFractionDigits: places }).format(v)}${points ? (en ? " pp" : " p.p.") : "%"}`;
     const tone = goodUp == null || Math.abs(v) < (places > 1 ? 0.005 : 0.05) ? "text-[#70707d]" : (v > 0) === goodUp ? "text-[#1f8a4c]" : "text-[#b83535]";
     return <span key={id} className={`text-xs font-medium tabular-nums ${tone}`}>{text} <span className="font-normal text-[#70707d]">{id === "yoy" ? (en ? "YoY" : "em 1 ano") : (en ? "QoQ" : "em 1 tri")}</span></span>; };
   const wanted = (["yoy", "qoq"] as const).filter(id => options[id] && changes[id]);
-  const lines: ChangeLine[] = wanted.filter(id => changes[id]!.some(known)).map(id => ({ name: id === "yoy" ? "YoY" : "QoQ", color: LINES[id], dashed: id === "qoq", values: changes[id]!, digits: places, points }));
-  const missing = wanted.filter(id => !changes[id]!.some(known)).map(id => id === "yoy" ? "YoY" : "QoQ");
+  const none = (id: "yoy" | "qoq") => !changes[id]!.some(c => known(c.value)), late = changes.yoy.findIndex(c => known(c.value) || c.gap !== "none"), begun = values.findIndex(known);
+  // Before the first change there is no line. After it, a period without one says why on the line itself.
+  const words = en ? { loss: profit ? "loss" : "negative", turned: profit ? "to profit" : "to positive", none: "n/a" } : { loss: profit ? "prejuízo" : "negativo", turned: profit ? "virou lucro" : "virou positivo", none: "n/d" };
+  const lines: ChangeLine[] = wanted.filter(id => !none(id)).map(id => ({ name: id === "yoy" ? "YoY" : "QoQ", color: LINES[id], dashed: id === "qoq", values: changes[id]!.map(c => c.value), digits: places, points,
+    gaps: changes[id]!.map((c, j) => known(c.value) || (c.gap === "none" && !changes[id]!.slice(0, j).some(b => known(b.value) || b.gap !== "none")) || labels[j] === TWELVE[+en] ? null : words[c.gap]) }));
+  const missing = wanted.filter(none).map(id => id === "yoy" ? "YoY" : "QoQ");
   // Why a line is missing, or has holes.
-  const late = changes.yoy.findIndex(known), begun = values.findIndex(known);
   const why = missing.length > 0 && noChange ? noChange
-    : wanted.length > 0 && !points && values.some(v => known(v) && v <= 0) ? (en ? "No change is shown from or into a negative number: the percentage would mislead." : "Sem variação quando um dos números é negativo: o percentual enganaria.")
-    : late > begun && begun >= 0 && options.yoy ? (en ? `No YoY before ${labels[late]}: the number of a year earlier is missing.` : `Sem YoY antes do ${labels[late]}: falta o número de um ano antes.`)
+    : wanted.some(id => changes[id]!.some(c => !known(c.value) && c.gap !== "none")) ? (en ? "No change is shown from or into a negative number: the percentage would mislead." : "Sem variação quando um dos números é negativo: o percentual enganaria.")
+    : late > begun && begun >= 0 && options.yoy && !limited ? (en ? `No YoY before ${labels[late]}: the number of a year earlier is missing.` : `Sem YoY antes ${quarterly ? "do" : "de"} ${labels[late]}: falta o número de um ano antes.`)
     : missing.length > 0 ? (en ? `No earlier period to compare for ${missing.join(" and ")}.` : `Sem período anterior para comparar no ${missing.join(" e no ")}.`) : null;
   const short = points ? { texts: values.map(v => known(v) ? plain.format(v) : ""), scale: "" } : shortValues(values, en);
   // Few columns have room for their numbers, and columns of almost the same height say nothing without them.
@@ -100,7 +111,7 @@ function Chart({ title, note, labels, values, changes, noChange, unit, currency,
       {tall && setOptions && <div className="max-sm:order-last max-sm:mt-3 max-sm:w-full"><OptionChips options={options} setOptions={setOptions} quarterly={quarterly} en={en} /></div>}
       {button}
     </div>
-    <PeriodChart label={title} labels={labels} values={values} color={color} en={en} full={values.map(tag)} short={short.texts} units={units} tagged={options.values || values.length <= 4 || alike} changes={lines} at={at} onPick={setAt} tall={tall} />
+    <PeriodChart label={title} labels={labels} values={values} color={color} en={en} full={values.map(tag)} short={short.texts} units={units} percent={points} tagged={options.values || values.length <= 4 || alike} changes={lines} at={at} onPick={setAt} tall={tall} />
     {why && <p className="mt-2 text-xs leading-5 text-[#70707d]">{why}</p>}
     {note && <p className="mt-2 text-xs leading-5 text-[#70707d]">{note}</p>}
   </>;
@@ -112,15 +123,15 @@ const quarterName = (year: number, quarter: number, en: boolean) => en ? `Q${qua
 // Every quarter from the first to the last, so one without a number leaves a gap instead of closing the ranks. A figure
 // the company rounds hard (2.5 billion) gives no change of ours: it would differ from the one in the release. Where the
 // release states the change over a year itself, that is the one shown.
-export function KpiCard({ kpi, held = null, options = NONE, setOptions, en }: { kpi: Kpi; held?: string | null; options?: Options; setOptions?: (o: Options) => void; en: boolean }) {
+export function KpiCard({ kpi, color = KPI_COLORS[0], held = null, options = NONE, setOptions, en }: { kpi: Kpi; color?: string; held?: string | null; options?: Options; setOptions?: (o: Options) => void; en: boolean }) {
   const at = new Map(kpi.points.map(p => [p.year * 4 + p.quarter - 1, p.value])), first = Math.min(...at.keys()), last = Math.max(...at.keys());
   const stated = new Map(kpi.points.map(p => [p.year * 4 + p.quarter - 1, p.yoy])), every = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   const slots = every.slice(firstShown(every.map(s => at.get(s)), every.map(s => known(stated.get(s)) || (!kpi.rounded && known(at.get(s)) && known(at.get(s - 4))))));
-  const since = (back: number) => slots.map(s => back === 4 && known(stated.get(s)) ? stated.get(s)! : kpi.rounded ? null : change(at.get(s), at.get(s - back), kpi.unit === "pct"));
+  const since = (back: number): Change[] => slots.map(s => ({ value: back === 4 && known(stated.get(s)) ? stated.get(s)! : kpi.rounded ? null : change(at.get(s), at.get(s - back), kpi.unit === "pct"), gap: gap(at.get(s), at.get(s - back)) }));
   // Percentages keep the decimals the company publishes, so 1.02% and 0.97% don't both read as 1.0%.
   const digits = Math.min(2, Math.max(1, ...kpi.points.map(p => String(p.value).split(".")[1]?.length ?? 0)));
   return <ChartCard title={en ? kpi.en : kpi.pt} note={en ? kpi.noteEn : kpi.notePt} labels={slots.map(s => quarterName(Math.floor(s / 4), s % 4 + 1, en))} values={slots.map(s => at.get(s) ?? null)} changes={{ yoy: since(4), qoq: since(1) }} noChange={kpi.rounded ? (en ? "The company rounds this number, so its change would not be exact." : "A empresa arredonda este número, então a variação não seria exata.") : held}
-    unit={kpi.unit} currency={kpi.currency} unitLabel={kpi.unitLabel} goodUp={kpi.goodUp} digits={digits} color={KPI_COLOR} options={options} setOptions={setOptions} en={en} />;
+    unit={kpi.unit} currency={kpi.currency} unitLabel={kpi.unitLabel} goodUp={kpi.goodUp} digits={digits} limited={!!held} color={color} options={options} setOptions={setOptions} en={en} />;
 }
 
 /** Charts after the statements: the company's operating KPIs, by quarter, then its main results. The server already
@@ -156,9 +167,9 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
 
   const kpis = operating?.symbol === symbol ? operating : null, data = statements?.key === key ? statements : null;
   const full: Row[] = everyPeriod((data?.rows ?? []).filter(r => !r.ttm), period === "quarterly").slice(-SHOWN[period]), rows = [...full, ...(data?.rows ?? []).filter(r => r.ttm)];
-  const labels = rows.map(r => r.ttm ? (en ? "LTM" : "12m") : period === "annual" ? r.end.slice(0, 4) : r.fiscalQuarter && r.fiscalYear ? quarterName(r.fiscalYear, r.fiscalQuarter, en) : `${r.end.slice(5, 7)}/${r.end.slice(2, 4)}`);
+  const labels = rows.map(r => r.ttm ? TWELVE[+en] : period === "annual" ? r.end.slice(0, 4) : r.fiscalQuarter && r.fiscalYear ? quarterName(r.fiscalYear, r.fiscalQuarter, en) : `${r.end.slice(5, 7)}/${r.end.slice(2, 4)}`);
   // Compared with every row the server sent, so the first columns have their changes too.
-  const since = (back: "yoy" | "qoq", id: ResultId, unit: Unit) => rows.map(r => change(r[id], earlier(data?.rows ?? [], r, back)?.[id], unit === "pct"));
+  const since = (back: "yoy" | "qoq", id: ResultId, unit: Unit): Change[] => rows.map(r => { const before = earlier(data?.rows ?? [], r, back)?.[id]; return { value: change(r[id], before, unit === "pct"), gap: gap(r[id], before) }; });
   const start = (id: ResultId) => firstShown(full.map(r => r[id]), full.map(r => known(r[id]) && known(earlier(data?.rows ?? [], r, "yoy")?.[id])));
   const weeks = period === "quarterly" ? unevenQuarters(rows.filter(r => !r.gap)) : null;
   // A bank's cash flow is its clients' money coming and going, not a result, so it stays out there.
@@ -171,7 +182,7 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
     {!!kpis?.kpis.length && <section>
       <div className="flex flex-wrap items-center justify-between gap-3"><h4 className="text-sm font-medium">{kpis.kpis.every(k => k.pt.startsWith("Receita: ")) ? (en ? "Revenue by business, by quarter" : "Receita por negócio, por trimestre") : (en ? "Operating KPIs, by quarter" : "KPIs operacionais, por trimestre")}</h4>
         <OptionChips options={options} setOptions={setOptions} quarterly en={en} /></div>
-      <ul className={GRID}>{kpis.kpis.map(kpi => <KpiCard key={kpi.id} kpi={kpi} held={kpis.limited && options.yoy ? held : null} options={options} setOptions={setOptions} en={en} />)}</ul>
+      <ul className={GRID}>{kpis.kpis.map((kpi, i) => <KpiCard key={kpi.id} kpi={kpi} color={KPI_COLORS[i % KPI_COLORS.length]} held={kpis.limited && options.yoy ? held : null} options={options} setOptions={setOptions} en={en} />)}</ul>
       <p className="mt-3 text-xs text-[#70707d]">{en ? "Numbers from the company's official releases." : "Números dos releases oficiais da empresa."}{kpis.releaseUrl && <> <a href={kpis.releaseUrl} target="_blank" rel="noopener noreferrer" className="text-[#3b4bc8] hover:underline">{en ? "Open the latest one" : "Abrir o mais recente"}</a></>}</p>
     </section>}
     <section>
@@ -183,7 +194,7 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
       </div>
       {!data || !kpis || (data.pending && !rows.length) ? <p className="mt-4 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>
         : !cards.length ? <p className="mt-4 text-sm text-[#70707d]">{data.failed ? (en ? "Could not load the charts right now." : "Não foi possível carregar os gráficos agora.") : (en ? "Not enough history for charts yet." : "Ainda não há histórico suficiente para os gráficos.")}</p>
-        : <ul className={GRID}>{cards.map(([id, pt, enName, unit]) => ({ id, pt, enName, unit, from: start(id) })).map(({ id, pt, enName, unit, from }) => <ChartCard key={id} title={en ? enName : pt} noChange={period === "quarterly" && data.limited && options.yoy ? held : null} labels={labels.slice(from)} values={rows.slice(from).map(r => r[id] ?? null)} changes={{ yoy: since("yoy", id, unit).slice(from), qoq: period === "quarterly" ? since("qoq", id, unit).slice(from) : null }} unit={unit} currency={data.currency} color={RESULT_COLOR} options={options} setOptions={setOptions} en={en} />)}</ul>}
+        : <ul className={GRID}>{cards.map(([id, pt, enName, unit, color]) => ({ id, pt, enName, unit, color, from: start(id) })).map(({ id, pt, enName, unit, color, from }) => <ChartCard key={id} title={en ? enName : pt} noChange={period === "quarterly" && data.limited && options.yoy ? held : null} labels={labels.slice(from)} values={rows.slice(from).map(r => r[id] ?? null)} changes={{ yoy: since("yoy", id, unit).slice(from), qoq: period === "quarterly" ? since("qoq", id, unit).slice(from) : null }} unit={unit} currency={data.currency} profit={id === "netIncome"} limited={!!data.limited} color={color} options={options} setOptions={setOptions} en={en} />)}</ul>}
       {weeks && options.qoq && <p className="mt-3 text-xs text-[#70707d]">{en ? `This company's quarters run from ${weeks[0]} to ${weeks[1]} weeks, which moves the QoQ change.` : `Os trimestres desta empresa têm de ${weeks[0]} a ${weeks[1]} semanas, e isso mexe na variação QoQ.`}</p>}
     </section>
     {limited && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f3f4fe] px-3 py-2.5 text-sm text-[#3b4bc8]">

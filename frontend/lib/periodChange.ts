@@ -8,6 +8,10 @@ export function change(now: Value, before: Value, points: boolean): number | nul
   return points ? now - before : before > 0 && now >= 0 ? (now / before - 1) * 100 : null;
 }
 
+/** Why there is no percentage: a loss now, a loss before that is over, or a number that is missing. */
+export type Gap = "loss" | "turned" | "none";
+export const gap = (now: Value, before: Value): Gap => !known(now) || !known(before) || before === 0 && now >= 0 ? "none" : now < 0 ? "loss" : "turned";
+
 export type Row = { end: string; ttm?: boolean };
 const DAYS = { yoy: [350, 380], qoq: [70, 125] };  // retailers close quarters of 12 and 16 weeks
 
