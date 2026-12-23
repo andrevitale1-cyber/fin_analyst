@@ -1089,7 +1089,8 @@ def _derived(read, classified, interest_in_other):
     close = lambda a, b, size: abs(a - b) <= 0.01 * max(abs(a), abs(b), abs(size))
     last = max((e for i in (0, 1) for e in pretax[i] if known(pretax[i], e)), default=None)
     since = (date.fromisoformat(last) - timedelta(days=370)).isoformat() if last else ''
-    gross = any(known(spent[i], last) for i in (0, 1)) or not any(known(net[i], last) for i in (0, 1))
+    latest = lambda flow: max((e for i in (0, 1) for e in flow[i] if known(flow[i], e)), default='')
+    gross = latest(spent) >= latest(net)
     if last and classified and not any(known(ebit[i], e) for i in (0, 1) for e in ebit[i] if e > since):
         for i in range(3):
             ebit[i].clear()  # one meaning for the whole series, for who stopped stating it too (TJX, Eaton)
