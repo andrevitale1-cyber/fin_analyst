@@ -46,6 +46,8 @@ const RANGE_NAMES = (en: boolean): Record<Range, string> => ({ "1d": en ? "Today
 const COLORS = ["#5266eb", "#f2b441", "#2bb3a3", "#e0628a", "#8b5cf6"];
 const SECTION_IDS = ["sec-about", "sec-quote", "sec-multiples", "sec-table", "sec-charts", "sec-results", "sec-highlights", "sec-reports"];
 const SUGGEST = ["IBOV", "CDI", "IFIX", "S&P 500", "IVVB11", "BOVA11", "SPY", "QQQ"];
+// The section bar and the cards share one column. The side padding keeps the cards off the side menu on laptops.
+const WIDTH = "mx-auto max-w-[1264px] xl:px-8";
 
 // Price over the chosen period, like the brokers' charts: touch a point to see its date, price and the change from it
 // to today; the strip below picks the window shown. With comparisons every line shows its change from the first day.
@@ -939,23 +941,23 @@ export default function AssetPage({ symbol, onBack, onOpenAsset, onOpenAnalysis,
   });
 
   return <div className="-mx-4 -mb-4 min-h-full bg-white p-4 text-[#1e1e2a] md:-m-8 md:p-8">
-    <div className="mx-auto max-w-[1600px] pb-20">
-      {/* The bar sticks to the very top of the scrolling area, whose padding would otherwise leave a strip of page above it. */}
-      <nav aria-label={en ? "Asset sections" : "Seções do ativo"} className="sticky -top-4 z-20 -mx-4 -mt-4 border-b border-[#ededf0] bg-white px-4 md:-top-8 md:-mx-8 md:-mt-8 md:px-8">
-        <div className="flex items-center gap-3 overflow-x-auto no-scrollbar sm:gap-4">
-          <button type="button" onClick={onBack} aria-label={en ? `Back to ${backLabel ?? "Portfolio"}` : `Voltar para ${backLabel ?? "Carteira"}`} title={en ? `Back to ${backLabel ?? "Portfolio"}` : `Voltar para ${backLabel ?? "Carteira"}`} className="-ml-1 grid h-10 w-10 shrink-0 place-items-center rounded-full text-[#1e1e2a] transition hover:bg-[#f0f0f3] focus-visible:outline-2 focus-visible:outline-[#5266eb]"><ArrowLeft size={20} aria-hidden="true" /></button>
-          <h1 className="flex shrink-0 items-center gap-2.5 py-2"><Avatar symbol={symbol} large flag /><span className="rounded-lg bg-[#f0f0f3] px-2.5 py-1 text-sm font-semibold tracking-wide">{symbol}</span></h1>
-          <AssetSearch symbol={symbol} onOpen={onOpenAsset} />
-          <span aria-hidden="true" className={`h-8 w-px shrink-0 bg-[#ededf0] ${styles.sep}`} />
-          {NAV.map(([id, pt, enName, Icon]) => { const on = section === id; return <button key={id} type="button" aria-current={on ? "true" : undefined} onClick={() => goTo(id)} className={`relative flex shrink-0 flex-col items-center gap-0.5 px-3 py-2.5 text-xs transition focus-visible:outline-2 focus-visible:outline-[#5266eb] ${styles.tab} ${on ? "text-[#3b4bc8]" : "text-[#70707d] hover:text-[#1e1e2a]"}`}><Icon size={18} aria-hidden="true" />{en ? enName : pt}{on && <span aria-hidden="true" className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-[#5266eb]" />}</button>; })}
-          <select className={styles.select} aria-label={en ? "Go to section" : "Ir para a seção"} value={section} onChange={e => goTo(e.target.value)}>{NAV.map(([id, pt, enName]) => <option key={id} value={id}>{en ? enName : pt}</option>)}</select>
-        </div>
-      </nav>
+    {/* The bar sticks to the very top of the scrolling area, whose padding would otherwise leave a strip of page above it. */}
+    <nav aria-label={en ? "Asset sections" : "Seções do ativo"} className="sticky -top-4 z-20 -mx-4 -mt-4 border-b border-[#ededf0] bg-white px-4 md:-top-8 md:-mx-8 md:-mt-8 md:px-8">
+      <div className={`${WIDTH} flex items-center gap-3 overflow-x-auto no-scrollbar sm:gap-4`}>
+        <button type="button" onClick={onBack} aria-label={en ? `Back to ${backLabel ?? "Portfolio"}` : `Voltar para ${backLabel ?? "Carteira"}`} title={en ? `Back to ${backLabel ?? "Portfolio"}` : `Voltar para ${backLabel ?? "Carteira"}`} className="-ml-1 grid h-10 w-10 shrink-0 place-items-center rounded-full text-[#1e1e2a] transition hover:bg-[#f0f0f3] focus-visible:outline-2 focus-visible:outline-[#5266eb]"><ArrowLeft size={20} aria-hidden="true" /></button>
+        <h1 className="flex shrink-0 items-center gap-2.5 py-2"><Avatar symbol={symbol} large flag /><span className="rounded-lg bg-[#f0f0f3] px-2.5 py-1 text-sm font-semibold tracking-wide">{symbol}</span></h1>
+        <AssetSearch symbol={symbol} onOpen={onOpenAsset} />
+        <span aria-hidden="true" className={`h-8 w-px shrink-0 bg-[#ededf0] ${styles.sep}`} />
+        {NAV.map(([id, pt, enName, Icon]) => { const on = section === id; return <button key={id} type="button" aria-current={on ? "true" : undefined} onClick={() => goTo(id)} className={`relative flex shrink-0 flex-col items-center gap-0.5 px-3 py-2.5 text-xs transition focus-visible:outline-2 focus-visible:outline-[#5266eb] ${styles.tab} ${on ? "text-[#3b4bc8]" : "text-[#70707d] hover:text-[#1e1e2a]"}`}><Icon size={18} aria-hidden="true" />{en ? enName : pt}{on && <span aria-hidden="true" className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-[#5266eb]" />}</button>; })}
+        <select className={styles.select} aria-label={en ? "Go to section" : "Ir para a seção"} value={section} onChange={e => goTo(e.target.value)}>{NAV.map(([id, pt, enName]) => <option key={id} value={id}>{en ? enName : pt}</option>)}</select>
+      </div>
+    </nav>
 
+    <div className={`${WIDTH} pb-20`}>
       {error && <p role="alert" className="mt-6 rounded-xl border border-[#f3c9c9] bg-[#fdf3f3] p-4 text-sm text-[#a12b2b]">{error} <button type="button" onClick={load} className="ml-2 font-medium underline">{en ? "Try again" : "Tentar de novo"}</button></p>}
       {!asset && !error && <p className="mt-10 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>}
 
-      {asset && <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6">
+      {asset && <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 md:mt-10">
         <div id="sec-about" className="grid scroll-mt-24 grid-cols-1 gap-3"><Card title={en ? "About" : "Sobre"}><About symbol={symbol} profile={profile} en={en} rating={<UserRating key={symbol} symbol={symbol} authorized={authorized} en={en} />} favorite={<FavoriteButton key={symbol} symbol={symbol} name={displayName(profile?.name) || symbol} authorized={authorized} en={en} />} /></Card>
           <AboutFacts profile={profile} en={en} marketCap={asset.multiples.marketCap} currency={asset.quote.currency} /></div>
 
