@@ -1,0 +1,461 @@
+{
+ "1730168": {
+  "name": "Broadcom",
+  "AmortizationOfIntangibleAssets": [
+   {
+    "start": "2018-11-05",
+    "end": "2019-11-03",
+    "val": 5212000000,
+    "form": "10-K",
+    "quote": "Amortization of acquisition-related intangible assets: cost of revenue 3,314; operating expenses 1,898 (fiscal year ended Nov 3, 2019, US$ millions)",
+    "url": "https://investors.broadcom.com/node/54006/pdf"
+   },
+   {
+    "start": "2019-11-04",
+    "end": "2020-11-01",
+    "val": 6220000000,
+    "form": "10-K",
+    "quote": "Amortization of acquisition-related intangible assets: cost of revenue 3,819; operating expenses 2,401 (fiscal year ended Nov 1, 2020, US$ millions)",
+    "url": "https://investors.broadcom.com/node/54006/pdf"
+   },
+   {
+    "start": "2020-11-02",
+    "end": "2021-10-31",
+    "val": 5403000000,
+    "form": "10-K",
+    "quote": "Amortization of acquisition-related intangible assets: cost of revenue 3,427; operating expenses 1,976 (fiscal year ended Oct 31, 2021, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016822000110/avgo-10302022x8kxex99.htm"
+   },
+   {
+    "start": "2021-11-01",
+    "end": "2022-10-30",
+    "val": 4359000000,
+    "form": "10-K",
+    "quote": "Amortization of acquisition-related intangible assets: cost of revenue 2,847; operating expenses 1,512 (fiscal year ended Oct 30, 2022, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016822000110/avgo-10302022x8kxex99.htm"
+   },
+   {
+    "start": "2022-10-31",
+    "end": "2023-01-29",
+    "val": 883000000,
+    "form": "10-Q",
+    "quote": "Amortization of acquisition-related intangible assets: cost of revenue 535; operating expenses 348 (fiscal quarter ended Jan 29, 2023, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/0001730168/000173016824000012/avgo-02042024x8kxex99.htm"
+   },
+   {
+    "start": "2023-10-30",
+    "end": "2024-02-04",
+    "val": 2172000000,
+    "form": "10-Q",
+    "quote": "Amortization of acquisition-related intangible assets: cost of revenue 1,380; operating expenses 792 (fiscal quarter ended Feb 4, 2024, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/0001730168/000173016824000012/avgo-02042024x8kxex99.htm"
+   },
+   {
+    "start": "2022-10-31",
+    "end": "2023-04-30",
+    "val": 1672000000,
+    "form": "10-Q",
+    "quote": "Amortization of acquisition-related intangible assets: cost of revenue 976; operating expenses 696 (two fiscal quarters ended Apr 30, 2023, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016824000077/avgo-05052024x8kxex99.htm"
+   },
+   {
+    "start": "2023-10-30",
+    "end": "2024-05-05",
+    "val": 4515000000,
+    "form": "10-Q",
+    "quote": "Amortization of acquisition-related intangible assets: cost of revenue 2,896; operating expenses 1,619 (two fiscal quarters ended May 5, 2024, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016824000077/avgo-05052024x8kxex99.htm"
+   },
+   {
+    "start": "2022-10-31",
+    "end": "2023-07-30",
+    "val": 2461000000,
+    "form": "10-Q",
+    "quote": "Amortization of acquisition-related intangible assets: cost of revenue 1,415; operating expenses 1,046 (three fiscal quarters ended Jul 30, 2023, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016824000095/avgo-08042024x8kxex99.htm"
+   },
+   {
+    "start": "2023-10-30",
+    "end": "2024-08-04",
+    "val": 6852000000,
+    "form": "10-Q",
+    "quote": "Amortization of acquisition-related intangible assets: cost of revenue 4,421; operating expenses 2,431 (three fiscal quarters ended Aug 4, 2024, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016824000095/avgo-08042024x8kxex99.htm"
+   },
+   {
+    "start": "2022-05-02",
+    "end": "2022-07-31",
+    "val": 1064000000,
+    "form": "10-Q",
+    "quote": "Amortization of acquisition-related intangible assets: cost of revenue 705; operating expenses 359 (fiscal quarter ended Jul 31, 2022, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016822000110/avgo-10302022x8kxex99.htm"
+   },
+   {
+    "start": "2022-08-01",
+    "end": "2022-10-30",
+    "val": 1063000000,
+    "form": "10-Q",
+    "quote": "Amortization of acquisition-related intangible assets: cost of revenue 705; operating expenses 358 (fiscal quarter ended Oct 30, 2022, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016822000110/avgo-10302022x8kxex99.htm"
+   }
+  ],
+  "Depreciation": [
+   {
+    "start": "2022-05-02",
+    "end": "2022-07-31",
+    "val": 129000000,
+    "form": "10-Q",
+    "quote": "Depreciation 129 (fiscal quarter ended Jul 31, 2022, statements of cash flows, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016822000110/avgo-10302022x8kxex99.htm"
+   },
+   {
+    "start": "2022-08-01",
+    "end": "2022-10-30",
+    "val": 129000000,
+    "form": "10-Q",
+    "quote": "Depreciation 129 (fiscal quarter ended Oct 30, 2022, statements of cash flows, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016822000110/avgo-10302022x8kxex99.htm"
+   }
+  ]
+ },
+ "2488": {
+  "name": "AMD",
+  "OtherDepreciationAndAmortization": [
+   {
+    "start": "2019-12-29",
+    "end": "2020-12-26",
+    "val": 312000000,
+    "form": "10-K",
+    "quote": "Depreciation and amortization: 312 (year ended December 26, 2020, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248822000014/q421991amd.htm"
+   },
+   {
+    "start": "2020-12-27",
+    "end": "2021-12-25",
+    "val": 407000000,
+    "form": "10-K",
+    "quote": "Depreciation and amortization: 407 (year ended December 25, 2021, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248822000014/q421991amd.htm"
+   },
+   {
+    "start": "2021-12-26",
+    "end": "2022-12-31",
+    "val": 626000000,
+    "form": "10-K",
+    "quote": "Depreciation and amortization: 626 (year ended December 31, 2022, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/0000002488/000000248824000009/q42023991final.htm"
+   },
+   {
+    "start": "2023-01-01",
+    "end": "2023-12-30",
+    "val": 642000000,
+    "form": "10-K",
+    "quote": "Depreciation and amortization: 642 (year ended December 30, 2023, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/0000002488/000000248824000009/q42023991final.htm"
+   },
+   {
+    "start": "2022-09-25",
+    "end": "2022-12-31",
+    "val": 176000000,
+    "form": "10-Q",
+    "quote": "Depreciation and amortization: 176 (three months ended December 31, 2022, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/0000002488/000000248824000009/q42023991final.htm"
+   },
+   {
+    "start": "2023-10-01",
+    "end": "2023-12-30",
+    "val": 164000000,
+    "form": "10-Q",
+    "quote": "Depreciation and amortization: 164 (three months ended December 30, 2023, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/0000002488/000000248824000009/q42023991final.htm"
+   },
+   {
+    "start": "2021-12-26",
+    "end": "2022-09-24",
+    "val": 450000000,
+    "form": "10-Q",
+    "quote": "Depreciation and amortization: 450 (nine months ended September 24, 2022, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248823000192/q32023991.htm"
+   },
+   {
+    "start": "2022-06-26",
+    "end": "2022-09-24",
+    "val": 163000000,
+    "form": "10-Q",
+    "quote": "Depreciation and amortization: 163 (three months ended September 24, 2022, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248823000192/q32023991.htm"
+   },
+   {
+    "start": "2023-04-02",
+    "end": "2023-07-01",
+    "val": 156000000,
+    "form": "10-Q",
+    "quote": "Depreciation and amortization: 156 (three months ended July 1, 2023, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248823000192/q32023991.htm"
+   },
+   {
+    "start": "2023-07-02",
+    "end": "2023-09-30",
+    "val": 163000000,
+    "form": "10-Q",
+    "quote": "Depreciation and amortization: 163 (three months ended September 30, 2023, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248823000192/q32023991.htm"
+   },
+   {
+    "start": "2023-01-01",
+    "end": "2023-09-30",
+    "val": 478000000,
+    "form": "10-Q",
+    "quote": "Depreciation and amortization: 478 (nine months ended September 30, 2023, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248823000192/q32023991.htm"
+   },
+   {
+    "start": "2023-01-01",
+    "end": "2023-04-01",
+    "val": 159000000,
+    "form": "10-Q",
+    "quote": "Depreciation and amortization: 159 (nine months 478 less 156 and 163 of the second and third quarters of 2023, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248823000192/q32023991.htm"
+   }
+  ],
+  "AdjustmentForAmortization": [
+   {
+    "start": "2020-12-27",
+    "end": "2021-12-25",
+    "val": 0,
+    "form": "10-K",
+    "quote": "Amortization of acquired intangible assets: — (year ended December 25, 2021, GAAP to non-GAAP reconciliation)",
+    "url": "https://ir.amd.com/news-events/press-releases/detail/1115/amd-reports-fourth-quarter-and-full-year-2022-financial"
+   },
+   {
+    "start": "2021-12-26",
+    "end": "2022-12-31",
+    "val": 3548000000,
+    "form": "10-K",
+    "quote": "Amortization of acquisition-related intangibles: 3,548 (year ended December 31, 2022, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/0000002488/000000248824000009/q42023991final.htm"
+   },
+   {
+    "start": "2023-01-01",
+    "end": "2023-12-30",
+    "val": 2811000000,
+    "form": "10-K",
+    "quote": "Amortization of acquisition-related intangibles: 2,811 (year ended December 30, 2023, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/0000002488/000000248824000009/q42023991final.htm"
+   },
+   {
+    "start": "2022-09-25",
+    "end": "2022-12-31",
+    "val": 1044000000,
+    "form": "10-Q",
+    "quote": "Amortization of acquisition-related intangibles: 1,044 (three months ended December 31, 2022, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/0000002488/000000248824000009/q42023991final.htm"
+   },
+   {
+    "start": "2023-10-01",
+    "end": "2023-12-30",
+    "val": 635000000,
+    "form": "10-Q",
+    "quote": "Amortization of acquisition-related intangibles: 635 (three months ended December 30, 2023, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/0000002488/000000248824000009/q42023991final.htm"
+   },
+   {
+    "start": "2021-12-26",
+    "end": "2022-09-24",
+    "val": 2504000000,
+    "form": "10-Q",
+    "quote": "Amortization of acquisition-related intangibles: 2,504 (nine months ended September 24, 2022, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248823000192/q32023991.htm"
+   },
+   {
+    "start": "2022-06-26",
+    "end": "2022-09-24",
+    "val": 1002000000,
+    "form": "10-Q",
+    "quote": "Amortization of acquisition-related intangibles: 1,002 (three months ended September 24, 2022, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248823000192/q32023991.htm"
+   },
+   {
+    "start": "2023-04-02",
+    "end": "2023-07-01",
+    "val": 693000000,
+    "form": "10-Q",
+    "quote": "Amortization of acquisition-related intangibles: 693 (three months ended July 1, 2023, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248823000192/q32023991.htm"
+   },
+   {
+    "start": "2023-07-02",
+    "end": "2023-09-30",
+    "val": 660000000,
+    "form": "10-Q",
+    "quote": "Amortization of acquisition-related intangibles: 660 (three months ended September 30, 2023, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248823000192/q32023991.htm"
+   },
+   {
+    "start": "2023-01-01",
+    "end": "2023-09-30",
+    "val": 2176000000,
+    "form": "10-Q",
+    "quote": "Amortization of acquisition-related intangibles: 2,176 (nine months ended September 30, 2023, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://www.sec.gov/Archives/edgar/data/2488/000000248823000192/q32023991.htm"
+   }
+  ]
+ },
+ "858877": {
+  "name": "Cisco",
+  "only": {
+   "da": "DepreciationAmortizationAndOther"
+  },
+  "DepreciationAmortizationAndOther": [
+   {
+    "start": "2021-08-01",
+    "end": "2022-07-30",
+    "val": 1957000000,
+    "form": "10-K",
+    "quote": "Depreciation, amortization, and other: 1,957 (fiscal year ended July 30, 2022, statements of cash flows, US$ millions)",
+    "url": "https://investor.cisco.com/news/news-details/2023/CISCO-REPORTS-FOURTH-QUARTER-AND-FISCAL-YEAR-2023-EARNINGS/default.aspx"
+   },
+   {
+    "start": "2022-07-31",
+    "end": "2023-07-29",
+    "val": 1726000000,
+    "form": "10-K",
+    "quote": "Depreciation, amortization, and other: 1,726 (fiscal year ended July 29, 2023, statements of cash flows, US$ millions)",
+    "url": "https://investor.cisco.com/news/news-details/2023/CISCO-REPORTS-FOURTH-QUARTER-AND-FISCAL-YEAR-2023-EARNINGS/default.aspx"
+   },
+   {
+    "start": "2023-07-30",
+    "end": "2024-07-27",
+    "val": 2507000000,
+    "form": "10-K",
+    "quote": "Depreciation, amortization, and other: 2,507 (fiscal year ended July 27, 2024, statements of cash flows, US$ millions)",
+    "url": "https://investor.cisco.com/news/news-details/2025/CISCO-REPORTS-FOURTH-QUARTER-AND-FISCAL-YEAR-2025-EARNINGS/default.aspx"
+   },
+   {
+    "start": "2024-07-28",
+    "end": "2025-07-26",
+    "val": 2811000000,
+    "form": "10-K",
+    "quote": "Depreciation, amortization, and other: 2,811 (fiscal year ended July 26, 2025, statements of cash flows, US$ millions)",
+    "url": "https://investor.cisco.com/news/news-details/2025/CISCO-REPORTS-FOURTH-QUARTER-AND-FISCAL-YEAR-2025-EARNINGS/default.aspx"
+   },
+   {
+    "start": "2024-04-28",
+    "end": "2024-07-27",
+    "val": 823000000,
+    "form": "10-Q",
+    "quote": "Depreciation, amortization, and other: 823 (three months ended July 27, 2024, statements of cash flows, US$ millions)",
+    "url": "https://investor.cisco.com/news/news-details/2025/CISCO-REPORTS-FOURTH-QUARTER-AND-FISCAL-YEAR-2025-EARNINGS/default.aspx"
+   },
+   {
+    "start": "2025-04-27",
+    "end": "2025-07-26",
+    "val": 635000000,
+    "form": "10-Q",
+    "quote": "Depreciation, amortization, and other: 635 (three months ended July 26, 2025, statements of cash flows, US$ millions)",
+    "url": "https://investor.cisco.com/news/news-details/2025/CISCO-REPORTS-FOURTH-QUARTER-AND-FISCAL-YEAR-2025-EARNINGS/default.aspx"
+   },
+   {
+    "start": "2025-07-27",
+    "end": "2026-07-25",
+    "val": 2540000000,
+    "form": "10-K",
+    "quote": "Depreciation, amortization, and other: 2,540 (fiscal year ended July 25, 2026, statements of cash flows, US$ millions)",
+    "url": "https://investor.cisco.com/news/news-details/2026/CISCO-REPORTS-FOURTH-QUARTER-AND-FISCAL-YEAR-2026-EARNINGS/default.aspx"
+   },
+   {
+    "start": "2026-04-26",
+    "end": "2026-07-25",
+    "val": 638000000,
+    "form": "10-Q",
+    "quote": "Depreciation, amortization, and other: 638 (three months ended July 25, 2026, statements of cash flows, US$ millions)",
+    "url": "https://investor.cisco.com/news/news-details/2026/CISCO-REPORTS-FOURTH-QUARTER-AND-FISCAL-YEAR-2026-EARNINGS/default.aspx"
+   }
+  ]
+ },
+ "1559720": {
+  "name": "Airbnb",
+  "OtherDepreciationAndAmortization": [
+   {
+    "start": "2023-01-01",
+    "end": "2023-03-31",
+    "val": 11000000,
+    "form": "10-Q",
+    "quote": "Depreciation and amortization: 11 (Q1 2023, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://s26.q4cdn.com/656283129/files/doc_financials/2025/q4/Airbnb_Q4-2025-Shareholder-Letter-Final.pdf"
+   },
+   {
+    "start": "2023-04-01",
+    "end": "2023-06-30",
+    "val": 9000000,
+    "form": "10-Q",
+    "quote": "Depreciation and amortization: 9 (Q2 2023, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://s26.q4cdn.com/656283129/files/doc_financials/2025/q4/Airbnb_Q4-2025-Shareholder-Letter-Final.pdf"
+   },
+   {
+    "start": "2023-07-01",
+    "end": "2023-09-30",
+    "val": 8000000,
+    "form": "10-Q",
+    "quote": "Depreciation and amortization: 8 (Q3 2023, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://s26.q4cdn.com/656283129/files/doc_financials/2025/q4/Airbnb_Q4-2025-Shareholder-Letter-Final.pdf"
+   },
+   {
+    "start": "2023-10-01",
+    "end": "2023-12-31",
+    "val": 16000000,
+    "form": "10-Q",
+    "quote": "Depreciation and amortization: 16 (Q4 2023, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://s26.q4cdn.com/656283129/files/doc_financials/2025/q4/Airbnb_Q4-2025-Shareholder-Letter-Final.pdf"
+   },
+   {
+    "start": "2025-01-01",
+    "end": "2025-03-31",
+    "val": 25000000,
+    "form": "10-Q",
+    "quote": "Depreciation and amortization: 25 (Q1 2025, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://s26.q4cdn.com/656283129/files/doc_financials/2025/q4/Airbnb_Q4-2025-Shareholder-Letter-Final.pdf"
+   },
+   {
+    "start": "2025-04-01",
+    "end": "2025-06-30",
+    "val": 21000000,
+    "form": "10-Q",
+    "quote": "Depreciation and amortization: 21 (Q2 2025, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://s26.q4cdn.com/656283129/files/doc_financials/2025/q4/Airbnb_Q4-2025-Shareholder-Letter-Final.pdf"
+   },
+   {
+    "start": "2025-07-01",
+    "end": "2025-09-30",
+    "val": 22000000,
+    "form": "10-Q",
+    "quote": "Depreciation and amortization: 22 (Q3 2025, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://s26.q4cdn.com/656283129/files/doc_financials/2025/q4/Airbnb_Q4-2025-Shareholder-Letter-Final.pdf"
+   },
+   {
+    "start": "2025-10-01",
+    "end": "2025-12-31",
+    "val": 23000000,
+    "form": "10-Q",
+    "quote": "Depreciation and amortization: 23 (Q4 2025, reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://s26.q4cdn.com/656283129/files/doc_financials/2025/q4/Airbnb_Q4-2025-Shareholder-Letter-Final.pdf"
+   },
+   {
+    "start": "2023-01-01",
+    "end": "2023-12-31",
+    "val": 44000000,
+    "form": "10-K",
+    "quote": "Depreciation and amortization: 11, 9, 8 and 16 in the four quarters of 2023, which add up to 44 (reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://s26.q4cdn.com/656283129/files/doc_financials/2025/q4/Airbnb_Q4-2025-Shareholder-Letter-Final.pdf"
+   },
+   {
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "val": 91000000,
+    "form": "10-K",
+    "quote": "Depreciation and amortization: 25, 21, 22 and 23 in the four quarters of 2025, which add up to 91 (reconciliation to Adjusted EBITDA, US$ millions)",
+    "url": "https://s26.q4cdn.com/656283129/files/doc_financials/2025/q4/Airbnb_Q4-2025-Shareholder-Letter-Final.pdf"
+   }
+  ]
+ }
+}

@@ -4,8 +4,10 @@
 fourth quarter is the full year less the first nine months."""
 from datetime import date, timedelta
 from functools import lru_cache
+import json
 import logging
 import math
+from pathlib import Path
 import re
 import threading
 import time
@@ -24,6 +26,9 @@ YEARS = 10
 # The 40-F is a Canadian company's annual report (Shopify's until 2021).
 FORMS = ('10-K', '10-Q', '20-F', '40-F', '10-K/A', '10-Q/A')
 OTHER_DA = 'OtherDepreciationAndAmortization'
+# D&A under names that some companies give to only a part of it (the cost of sales' share, the oil fields').
+PARTIAL_DA = ('UtilitiesOperatingExpenseDepreciationAndAmortization', 'CostOfGoodsAndServicesSoldDepreciationAndAmortization',
+              'CostDepreciationAmortizationAndDepletion', 'ResultsOfOperationsDepreciationDepletionAmortizationAndAccretion')
 FLOW_TAGS = {
     'grossProfit': ('GrossProfit',),
     'revenue': ('RevenueFromContractWithCustomerExcludingAssessedTax', 'Revenues', 'SalesRevenueNet', 'RevenueFromContractWithCustomerIncludingAssessedTax',
@@ -33,8 +38,12 @@ FLOW_TAGS = {
     # Microsoft and others report D&A only as "depreciation, amortization and other" in the cash flow statement.
     'da': ('DepreciationDepletionAndAmortization', 'DepreciationAndAmortization', 'DepreciationAmortizationAndOther',
            'DepreciationAmortizationAndAccretionNet', 'DepreciationDepletionAndAmortizationPropertyPlantAndEquipment',
-           OTHER_DA),
+           OTHER_DA, *PARTIAL_DA),
+    # "Other income", with the interest in it for most companies and beside it for others (Walmart, Comcast): see _derived.
     'financialResult': ('NonoperatingIncomeExpense',),
+    'pretax': ('IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments',
+               'IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest'),
+    'netInterest': ('InterestIncomeExpenseNonoperatingNet', 'InterestIncomeExpenseNet'),
     'taxes': ('IncomeTaxExpenseBenefit',),
     'discontinued': ('IncomeLossFromDiscontinuedOperationsNetOfTax',),
     'operatingCash': ('NetCashProvidedByUsedInOperatingActivities', 'NetCashProvidedByUsedInOperatingActivitiesContinuingOperations'),
@@ -113,6 +122,12 @@ SIGNS = re.compile(r'(Debt|Borrowing|Notes|LineOfCredit).*(FairValue|FaceAmount)
 INTEREST = (*FLOW_TAGS['interestExpense'], 'InterestPaidNet', 'InterestPaid')
 # Berkshire states its average count in class A equivalents, each worth 1,500 class B shares.
 UNITS = {'BRK-B': 1500, 'BRK.B': 1500}
+# Companies without an operating income line whose "other income" holds all their interest (Lilly's and Biogen's notes on it say so).
+INTEREST_IN_OTHER = (59478, 875045)
+# Figures the companies published that aren't in companyfacts, because they tag the line with a name of their own:
+# {cik: {tag: [{start, end, val, form, quote, url}]}}. The SEC's own figure for a period always comes first. "only" lists
+# the lines read from one tag alone, {line: tag}, for a company whose other tags for it hold a part of the line (Cisco).
+EXTRA = Path(__file__).with_name('data') / 'sec_extra.json'
 
 
 @lru_cache(maxsize=100_000)  # the same few dates are compared again and again
@@ -254,6 +269,30 @@ def _facts(cik):
     return facts
 
 
+@lru_cache(maxsize=1)
+def _extra():
+    try:
+        return json.loads(EXTRA.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        logger.exception('sec_extra outcome=unreadable')
+        return {}
+
+
+def _with_extra(cik, facts):
+    """The us-gaap facts with the figures of sec_extra.json in the periods the SEC's file lacks; facts isn't changed."""
+    more = dict(_extra().get(str(cik)) or {})
+    more.pop('name', None)
+    alone = more.pop('only', None) or {}
+    dropped = {t for line, tag in alone.items() for t in (*FLOW_TAGS[line], *(t for k in PARTS if line == 'da' for t in FLOW_TAGS[k])) if t != tag}
+    out = {tag: fact for tag, fact in facts.items() if tag not in dropped}
+    for tag, entries in more.items():
+        units = (facts.get(tag) or {}).get('units') or {}
+        filed = units.get('USD') or []
+        known = {(e.get('start'), e.get('end')) for e in filed if isinstance(e, dict) and e.get('form') in FORMS}
+        out[tag] = {'units': {**units, 'USD': [*filed, *(e for e in entries if (e['start'], e['end']) not in known)]}}
+    return out
+
+
 def _twelve(flow, original, end, beside=0):
     """The twelve months ending at end, with the signs as filed: that full year, or the last full year plus this year to
     date less the same months a year before. None when the filings don't give it. No single quarter is needed, so a line
@@ -297,6 +336,46 @@ def _with_amortization(other, depreciation, amortization):
     return {k: v + amortization[k] for k, v in other.items() if k in amortization}
 
 
+def _amortization(facts, original):
+    """The amortization of intangibles, to the million where the note rounds it (AMD's "$2.4 billion") and the cash flow doesn't."""
+    note, cash = (_series(facts, (tag,), False, original=original) for tag in FLOW_TAGS['amortization'])
+    return {**cash, **{k: cash[k] if k in cash and abs(cash[k] - v) <= 0.05 * abs(v) else v for k, v in note.items()}}
+
+
+def _whole_da(each, depreciation, amortization):
+    """The D&A tags, each as the whole line or not at all.
+
+    Whatever its name, a tag equal to the depreciation (Marsh's since 2022), or below the year's amortization of
+    intangibles (CME, Jacobs), leaves the amortization out and takes it here; below it and not the depreciation alone
+    either, the tag holds a part of each and goes. The last full year speaks for the tag, except in a year where it is
+    seen to hold both. One of the PARTIAL_DA counts only when nothing else the company filed for a full year differs."""
+    full = lambda flow: [k for k in flow if _days(*k) >= 340]
+    near = lambda a, b, room: abs(a - b) <= room * abs(b)
+    out = []
+    for i, flow in enumerate(each):
+        years, last = full(flow), max(full(flow), key=lambda k: k[1], default=None)
+        added, first = amortization.get(last), depreciation.get(last)
+        if last and any(_days(last[1], k[1]) > 370 for k in full(depreciation)):
+            added = None  # a tag dropped years ago
+        if i == FLOW_TAGS['da'].index(OTHER_DA) or not added or added <= 0.1 * flow[last]:
+            out.append(flow)  # OTHER_DA has its own rule, _with_amortization
+        elif first and near(flow[last], first, 0.02) or first is None and 0 < flow[last] < 0.98 * added:
+            both = [k for k in years if k in depreciation and k in amortization and near(flow[k], depreciation[k] + amortization[k], 0.02)]
+            begun = min((k for k in years if k in amortization), key=lambda k: k[1])
+            small = amortization[begun] <= 0.1 * flow[begun]  # not stated in the years before because it was next to nothing
+            holds = lambda p: any(s <= p[0] and p[1] <= e for s, e in both) or small and p[1] <= begun[0]
+            out.append({p: v if holds(p) else v + amortization[p] for p, v in flow.items() if holds(p) or p in amortization})
+        else:
+            out.append({} if 0 < flow[last] < 0.98 * added else flow)
+    for i, tag in enumerate(FLOW_TAGS['da']):
+        if tag in PARTIAL_DA:
+            years = full(out[i])
+            most = lambda k: max((flow.get(k, 0) for j, flow in enumerate(out) if j != i), default=0) or out[i][k]
+            if not years or not all(near(out[i][k], most(k), 0.05) for k in years):
+                out[i] = {}
+    return out
+
+
 def _flow(facts, field, years, beside=None):
     """({end: quarter}, {end: full year}, {end: twelve months}, {end: scope}) of one line.
 
@@ -311,8 +390,11 @@ def _flow(facts, field, years, beside=None):
     for original in (False, True):
         each = [_series(facts, (t,), False, original=original) for t in FLOW_TAGS[field]]
         if field == 'da':
-            parts = [_series(facts, FLOW_TAGS[k], False, original=original) for k in PARTS]
-            each += [_both_parts(*parts), _with_amortization(each[FLOW_TAGS['da'].index(OTHER_DA)], *parts)]
+            parts = _series(facts, FLOW_TAGS['depreciation'], False, original=original), _amortization(facts, original)
+            each = _whole_da(each, *parts) + [_both_parts(*parts), _with_amortization(each[FLOW_TAGS['da'].index(OTHER_DA)], *parts)]
+            if original:  # first filed as the whole line and relabelled since (AMD's 2024): the amortization isn't added to it twice
+                each[-1] = {k: latest[k] if k in latest and abs(v - parts[1][k] - latest[k]) <= 0.02 * latest[k] else v for k, v in each[-1].items()}
+            latest = each[-1]
         if field == 'revenue':  # sales with the taxes on them stand in only where the filing doesn't state them without
             net, taxed = (each[FLOW_TAGS[field].index(f'RevenueFromContractWithCustomer{x}cludingAssessedTax')] for x in ('Ex', 'In'))
             for k in net.keys() & taxed.keys():
@@ -490,7 +572,7 @@ def rows(symbol, period):
     if not cik:
         return []
     taxonomies = _facts(cik)
-    facts = taxonomies.get('us-gaap') or {}
+    facts = _with_extra(cik, taxonomies.get('us-gaap') or {})
     restated = {}
     counts = _shares(taxonomies.get('dei') or {}, facts, restated)
     # Companies with more than one class of stock (Meta, Alphabet) file their counts by class, which companyfacts
@@ -524,6 +606,7 @@ def rows(symbol, period):
         last = date.fromisoformat(years[-1][1])
         under_way = [((last + timedelta(days=1)).isoformat(), (last + timedelta(days=371)).isoformat())]
     read = {k: _flow(facts, k, years + under_way) for k in FLOW_TAGS if k not in PARTS}
+    _derived(read, bool(_series(facts, STOCK_TAGS['currentLiabilities'], True)), cik in INTEREST_IN_OTHER)
     # A small restatement of the D&A may be a large part of it and still nothing beside the EBITDA (eBay): then only the
     # EBITDA has a number.
     whole_da = {}
@@ -621,6 +704,45 @@ def rows(symbol, period):
         row['eps'] = row['netIncome'] / row['shares'] if row['netIncome'] is not None and row['shares'] else None
         out.append(row)
     return out
+
+
+def _derived(read, classified, interest_in_other):
+    """Fill the operating income and the financial result from the income before taxes, in place; it leaves read.
+
+    The financial result is what stands between the operating income and the income before taxes, so that the lines add up.
+    The filed "other income" is that for most companies, and leaves the interest out for the rest (Walmart, Netflix, Comcast):
+    it stands in for a period without the income before taxes only when the two agree where both are known.
+
+    A company that never states an operating income (Nike, J&J, Merck) gets its earnings before interest and taxes: the
+    income before taxes plus the interest. classified: whether its balance sheet has current liabilities; one without is
+    a lender's or a lessor's (Deere, banks), for whom interest is a cost of the business."""
+    pretax, net, spent, other, ebit = (read[k] for k in ('pretax', 'netInterest', 'interestExpense', 'financialResult', 'ebit'))
+    del read['pretax'], read['netInterest']
+    known = lambda values, e: values.get(e) is not None and not math.isnan(values[e])
+    close = lambda a, b, size: abs(a - b) <= 0.01 * max(abs(a), abs(b), abs(size))
+    last = max(pretax[1], default=None)
+    since = (date.fromisoformat(last) - timedelta(days=365 * YEARS)).isoformat() if last else ''
+    if last and classified and not any(known(ebit[i], e) for i in (0, 1) for e in ebit[i] if e > since):
+        for i in range(3):
+            for e in pretax[i]:
+                if not known(pretax[i], e):
+                    continue
+                if interest_in_other:
+                    interest = -other[i][e] if known(other[i], e) else None
+                elif known(spent[1], last):  # one meaning for the whole series: the expense, or the net for who states only that
+                    interest = spent[i][e] if known(spent[i], e) else None
+                else:
+                    interest = -net[i][e] if known(net[i], e) else None
+                if interest is not None:
+                    ebit[i][e] = pretax[i][e] + interest
+    whole = [close(pretax[i][e] - ebit[i][e], other[i][e], ebit[i][e]) for i in (1, 0) for e in sorted(other[i], reverse=True)
+             if known(other[i], e) and known(pretax[i], e) and known(ebit[i], e)]
+    for i in range(3):
+        for e in {*other[i], *pretax[i]}:
+            if known(pretax[i], e) and known(ebit[i], e):
+                other[i][e] = pretax[i][e] - ebit[i][e]
+            elif whole and sum(whole) < 0.9 * len(whole):
+                other[i].pop(e, None)
 
 
 def _yearly_sums(flow, original=None, beside=None):
