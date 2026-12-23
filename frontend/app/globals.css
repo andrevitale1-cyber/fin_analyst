@@ -11,6 +11,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-page: #f1f3f8; /* behind white cards */
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }

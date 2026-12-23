@@ -1,20 +1,6 @@
-/* The history of a multiple opens over the page: a sheet from the bottom on phones, a centred card on wider screens. */
-.sheet { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center; }
-.sheetBg { position: absolute; inset: 0; background: rgb(30 30 42 / .45); animation: fade .15s ease-out; }
-.sheetBox { position: relative; width: 100%; max-height: 88dvh; overflow-y: auto; background: #fff; color: #1e1e2a; border-radius: 20px 20px 0 0; padding: 10px 20px max(20px, env(safe-area-inset-bottom)); box-shadow: 0 -12px 40px rgb(0 0 0 / .18); outline: none; animation: up .22s ease-out; }
-.grip { width: 40px; height: 4px; border-radius: 9px; background: #dcdce3; margin: 0 auto 14px; }
 .close { display: flex; flex: none; width: 44px; height: 44px; margin: -8px -10px 0 0; align-items: center; justify-content: center; border-radius: 999px; color: #70707d; background: none; border: 0; cursor: pointer; }
 .close:hover { background: #f0f0f3; }
 .close:focus-visible { outline: 2px solid #5266eb; }
-@media (min-width: 640px) {
-  .sheet { align-items: center; padding: 24px; }
-  .sheetBox { max-width: 560px; border-radius: 16px; padding: 24px; animation: pop .18s ease-out; }
-  .grip { display: none; }
-}
-@keyframes up { from { transform: translateY(32px); opacity: .6; } }
-@keyframes pop { from { transform: scale(.97); opacity: 0; } }
-@keyframes fade { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .sheetBg, .sheetBox { animation: none; } }
 
 /* Section bar: icon tabs on wide screens, one section picker on phones. */
 .select { display: none; }
