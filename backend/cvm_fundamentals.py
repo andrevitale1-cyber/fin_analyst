@@ -25,7 +25,7 @@ READY_SECONDS, MISS_SECONDS, UNKNOWN_SECONDS = 12 * 3600, 1800, 120
 STORED_SECONDS, STORED_DAYS = 3600, 7
 # When the reading rules last changed, also the mark each kept row carries: rows with another mark are read again (the
 # nightly refresh runs at once after the deploy), so a fix to how a line is read reaches every company that night.
-RULES_CHANGED_AT = '2026-12-23T13:30:00+00:00'
+RULES_CHANGED_AT = '2026-12-23T15:02:00+00:00'
 
 
 def _plain(text):

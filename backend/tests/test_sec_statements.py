@@ -1,6 +1,6 @@
 import requests
 import pytest
-from datetime import date
+from datetime import date, timedelta
 
 import asset_market
 import sec_statements
@@ -488,6 +488,42 @@ def test_published_figures_fill_the_periods_the_sec_file_lacks(monkeypatch):
     alone = {'1': {'only': {'da': 'DepreciationAmortizationAndOther'}, 'DepreciationAmortizationAndOther': [entry(*YEAR, 250, '10-K')]}}
     rows = filer(monkeypatch, extra=alone, periods=two, OperatingIncomeLoss=[190, 200], DepreciationDepletionAndAmortization=[70, 70])
     assert [r['da'] for r in rows] == [None, 250]  # the part of the line isn't shown as the line
+
+
+def quarters_of(monkeypatch, **lines):
+    """2025 by quarter from the filings of its months, and what the filings of 2026 say again of them ('later')."""
+    ends = ('03-31', '06-30', '09-30', '12-31')
+    facts = {}
+    for tag, (first, later) in lines.items():
+        entries = []
+        for filed, spans in (('2025', first), ('2026', later)):
+            for (start, end), val in spans.items():
+                close = f'2025-{ends[end - 1]}'
+                begin = '2025-01-01' if start == 1 else str(date.fromisoformat(f'2025-{ends[start - 2]}') + timedelta(days=1))
+                entries.append({'start': begin, 'end': close, 'val': val, 'form': '10-K' if (start, end) == (1, 4) else '10-Q',
+                                'filed': '2026-02-10' if (start, end) == (1, 4) and filed == '2025' else f'{filed}-{int(close[5:7]) % 12 + 1:02d}-20' if (start, end) != (1, 4) else '2027-02-10'})
+        facts[tag] = {'units': {'USD': entries}}
+    facts['NetCashProvidedByUsedInOperatingActivities'] = {'units': {'USD': [{'start': '2025-01-01', 'end': '2025-12-31', 'val': 1, 'form': '10-K', 'filed': '2026-02-10'}]}}
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts})
+    monkeypatch.setattr(sec_statements, '_extra', lambda: {})
+    monkeypatch.setitem(sec_statements.company_financials._KNOWN_CIKS, 'ABC', 1)
+    return {r['end'].isoformat()[5:7]: r for r in sec_statements.rows('ABC', 'quarterly')}
+
+
+def test_the_first_and_last_quarters_follow_a_year_restated_without_a_business(monkeypatch):
+    # Kimberly-Clark's 2024: the filings of a year later restate the second quarter, the half, the nine months and the year.
+    said = lambda *q: {(1, 1): q[0], (2, 2): q[1], (3, 3): q[2], (1, 2): q[0] + q[1], (1, 3): sum(q[:3]), (1, 4): sum(q)}
+    again = lambda *q: {k: v for k, v in said(*q).items() if k != (1, 1)}
+    sales = said(100, 100, 100, 100), {}
+    rows = quarters_of(monkeypatch, Revenues=sales, OperatingIncomeLoss=(said(853, 655, 1154, 548), again(715, 539, 1026, 420)))
+    assert [rows[m]['ebit'] for m in ('03', '06', '09', '12')] == [715, 539, 1026, 420]
+
+
+def test_the_financial_result_takes_both_lines_from_one_report(monkeypatch):
+    # Dell's fiscal 2025: a later report restates the operating income and not the income before taxes of the months.
+    said = lambda *q: {(1, 1): q[0], (2, 2): q[1], (3, 3): q[2], (1, 2): q[0] + q[1], (1, 3): sum(q[:3]), (1, 4): sum(q)}
+    rows = quarters_of(monkeypatch, Revenues=(said(100, 100, 100, 100), {}), OperatingIncomeLoss=(said(50, 60, 70, 80), {(2, 2): 40}), **{PRETAX: (said(40, 50, 60, 70), {})})
+    assert [rows[m]['financialResult'] for m in ('03', '06', '09', '12')] == [-10, -10, -10, -10]
 
 
 def test_the_published_figures_file_is_sound():

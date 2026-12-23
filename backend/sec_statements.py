@@ -1113,9 +1113,8 @@ def _add_up(read, facts, years):
         for (fs, fe), (first, second, third, last) in ends.items():
             if full.get(fe) is None or math.isnan(full[fe]):
                 continue
-            off = lambda values: abs(sum(values) - full[fe]) > 0.02 * size(fe)
             shown = [quarters.get(e) for e in (first, second, third, last)]
-            if any(v is None or math.isnan(v) for v in shown) or not off(shown):
+            if any(v is None or math.isnan(v) for v in shown) or abs(sum(shown) - full[fe]) <= 0.02 * max(size(fe), *map(abs, shown)):
                 continue
             for flow in flows:
                 own = lambda e: next((v for (s, d), v in flow.items() if d == e and _days(s, d) <= 100 and s > fs or d == e == first and s == fs), None)
@@ -1127,11 +1126,18 @@ def _add_up(read, facts, years):
                     quarters.update({first: opening, second: own(second), third: own(third), last: year - nine})
                     break
             else:
+                if field in ('da', 'interestExpense') and 0 < max(shown) <= 2.5 * min(shown):
+                    continue  # the year's note counts a little more or less than the quarters' cash flows, which agree (Apple, Lowe's)
                 if field == 'da' and abs(sum(shown) - full[fe]) > 0.2 * size(fe):  # the cash flows of its months hold the business sold
                     for e in (first, second, third, last):
                         del quarters[e]
                 elif not any(e == last and _days(s, e) <= 100 for flow in flows for s, e in flow):
                     del quarters[last]
+    da = read['da'][0]
+    for mine in ends.values():  # a last quarter below zero: the year has left out a business its months still hold (Teleflex's 2024)
+        if any((da.get(e) or 0) < 0 for e in mine):
+            for e in mine:
+                da.pop(e, None)
 
 
 def _before_taxes(read, minority, plain=False):
