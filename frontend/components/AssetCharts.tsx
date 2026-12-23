@@ -58,11 +58,16 @@ function ChartCard(props: CardProps) {
 
 const ICON = "-mr-3 -mt-3 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#70707d] transition hover:bg-[#f0f0f3] focus-visible:outline-2 focus-visible:outline-[#5266eb]";
 
-// Only the chart on the screen. The browser's own full screen doesn't exist for this on iPhones; a modal dialog does.
+// A large card over the blurred page. The browser's own full screen doesn't exist for this on iPhones; a modal dialog does.
+// The backdrop's colors are literal: before Safari 17.4 and Chrome 122, the theme's variables don't reach it.
 function Expanded({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  const box = useRef<HTMLDialogElement>(null);
+  const box = useRef<HTMLDialogElement>(null), outside = useRef(false);
   useEffect(() => { const el = box.current; if (el && !el.open) el.showModal(); }, []);
-  return <dialog ref={box} aria-label={title} onClose={onClose} className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none flex-col overflow-y-auto overscroll-contain bg-white p-4 text-[#1e1e2a] open:flex sm:p-6">{children}</dialog>;
+  // A drag from the chart to the backdrop also ends in a click on the dialog, so where the press began decides.
+  return <dialog ref={box} aria-label={title} onClose={onClose} onPointerDown={e => { outside.current = e.target === e.currentTarget; }} onClick={e => { if (outside.current && e.target === e.currentTarget) e.currentTarget.close(); }}
+    className="m-auto h-[min(45rem,90dvh)] max-h-none w-[min(70rem,100vw-4rem)] max-w-none overflow-hidden rounded-2xl border border-[#e6e6eb] bg-white p-0 text-[#1e1e2a] shadow-2xl transition duration-[180ms] ease-out backdrop:bg-[#1e1e2a3d] backdrop:[-webkit-backdrop-filter:blur(8px)] backdrop:[backdrop-filter:blur(8px)] backdrop:[transition:opacity_180ms] max-sm:h-[min(36rem,84dvh)] max-sm:w-[calc(100vw-1.5rem)] [@media(max-height:30rem)]:h-[calc(100dvh-1rem)] motion-reduce:transition-none motion-reduce:backdrop:transition-none starting:open:scale-[.97] starting:open:opacity-0 starting:open:backdrop:opacity-0">
+    <div className="flex h-full flex-col overflow-y-auto overscroll-contain p-4 sm:p-6 [@media(max-height:30rem)]:py-3">{children}</div>
+  </dialog>;
 }
 
 function Chart({ title, note, labels, values, changes, noChange, unit, currency, unitLabel = null, goodUp = true, digits = 1, color, options, setOptions, en, button, tall }: CardProps & { button: React.ReactNode; tall?: boolean }) {
