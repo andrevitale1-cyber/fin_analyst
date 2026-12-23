@@ -25,6 +25,9 @@ YEARS = 10
 
 # The 40-F is a Canadian company's annual report (Shopify's until 2021).
 FORMS = ('10-K', '10-Q', '20-F', '40-F', '10-K/A', '10-Q/A')
+# A bank's total revenue, for the many that don't tag one: net interest income plus noninterest income, of one filing.
+BANK_REVENUE, BANK_PARTS = 'NetInterestAndNoninterestIncome', ('InterestIncomeExpenseNet', 'NoninterestIncome')
+COMMON, COMMON_AS_WHOLE = 'NetIncomeLossAvailableToCommonStockholdersBasic', 'NetIncomeWithoutPreferredDividends'
 OTHER_DA = 'OtherDepreciationAndAmortization'
 # D&A under names that some companies give to only a part of it (the cost of sales' share, the oil fields').
 PARTIAL_DA = ('UtilitiesOperatingExpenseDepreciationAndAmortization', 'CostOfGoodsAndServicesSoldDepreciationAndAmortization',
@@ -32,8 +35,9 @@ PARTIAL_DA = ('UtilitiesOperatingExpenseDepreciationAndAmortization', 'CostOfGoo
 FLOW_TAGS = {
     'grossProfit': ('GrossProfit',),
     'revenue': ('RevenueFromContractWithCustomerExcludingAssessedTax', 'Revenues', 'SalesRevenueNet', 'RevenueFromContractWithCustomerIncludingAssessedTax',
-                'RegulatedAndUnregulatedOperatingRevenue', 'RevenuesNetOfInterestExpense'),
-    'netIncome': ('NetIncomeLoss', 'ProfitLoss'),
+                'RegulatedAndUnregulatedOperatingRevenue', 'RegulatedOperatingRevenue', 'RevenuesNetOfInterestExpense', BANK_REVENUE),
+    # Booking and Viatris state only what is left for the common shares; see _filed for when it counts.
+    'netIncome': ('NetIncomeLoss', 'ProfitLoss', COMMON_AS_WHOLE),
     'ebit': ('OperatingIncomeLoss',),
     # Microsoft and others report D&A only as "depreciation, amortization and other" in the cash flow statement.
     'da': ('DepreciationDepletionAndAmortization', 'DepreciationAndAmortization', 'DepreciationAmortizationAndOther',
@@ -72,9 +76,12 @@ FLOW_TAGS = {
     'costOfSales': ('CostOfRevenue', 'CostOfGoodsAndServicesSold'),
     'salesTaxes': ('ExciseAndSalesTaxes', 'ExciseTaxesCollected'),
     # What is left for the common shares after preferred dividends and other classes' part: earnings per share use it.
-    'netCommon': ('NetIncomeLossAvailableToCommonStockholdersBasic',),
+    'netCommon': (COMMON,),
 }
 PARTS = ('depreciation', 'amortization')
+# The lines a company states over again, without a business it sold, in the years and months of later reports.
+RESTATED = ('revenue', 'grossProfit', 'costOfSales', 'ebit', 'pretax')
+BREAK = 0.03  # two figures for one period further apart than this are on two bases, and their changes over a year mislead
 # Lines several tags state with different reach (contracts only, one segment, intangibles only): the widest one counts.
 WIDEST = ('revenue', 'da')
 # Earnings per share as filed, basic and diluted, in dollars per share. Only their ratio is used: it says how much the
@@ -190,11 +197,173 @@ def _series(facts, tags, instant, unit='USD', original=False, dates=None):
     return merged
 
 
-def _fiscal_name(end):
+def _span(entry):
+    """(start, end) of a flow's entry in a report of FORMS or of a change of fiscal year, None for any other."""
+    if not isinstance(entry, dict) or entry.get('form') not in (*FORMS, '10-KT') or not isinstance(entry.get('val'), (int, float)):
+        return None
+    try:
+        start, end = entry.get('start'), entry.get('end')
+        return (start, end) if start and 80 <= _days(start, end) <= 380 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _well_dated(entries):
+    """The entries of one tag without those that a report gives the wrong dates.
+
+    A later report that repeats one figure for two periods (Comfort Systems' first quarter of 2025, also as all of 2025) is
+    wrong about the one where the other reports say something else. The full year filed as its last quarter goes too, and
+    it is the year when the report doesn't date it otherwise (L3Harris in 2025). A year comes from the annual reports."""
+    spans = [(k, e) for e in entries if (k := _span(e))]
+    values, reports, first = {}, {}, {}
+    for key, e in spans:
+        first[key] = min(first.get(key, '9'), e.get('filed') or '')
+        values.setdefault(key, set()).add(e['val'])
+        reports.setdefault((e.get('filed'), e['val']), set()).add(key)
+    apart = lambda a, b: abs(a - b) > 0.005 * max(abs(a), abs(b))
+    contested = {k for k, v in values.items() if len(v) > 1 and any(apart(x, y) for x in v for y in v)}
+    annual = {k for k, e in spans if _days(*k) >= 340 and not e['form'].startswith('10-Q')}
+    years = {k[1]: (k, e['val']) for k, e in spans if _days(*k) >= 340}
+    nine = {k: e['val'] for k, e in spans if 240 <= _days(*k) <= 300}
+    before = lambda end: next(((k, v) for k, v in nine.items() if 75 <= _days(k[1], end) <= 125), None)
+
+    def wrong(key, e):
+        if key in contested and e['val'] and (e.get('filed') or '') > first[key] and any(k not in contested for k in reports[e.get('filed'), e['val']]):
+            return True
+        if key in annual and e['form'].startswith('10-Q'):
+            return True
+        if _days(*key) <= 100 and (year := years.get(key[1])) and year[1] and not apart(e['val'], year[1]) and (rest := before(key[1])):
+            return rest[0][0] == year[0][0] and abs(year[1] - rest[1] - e['val']) > 0.05 * abs(e['val'])
+        return False
+    bad = [(k, e) for k, e in spans if wrong(k, e)]
+    gone, mistaken = {id(e) for _, e in bad}, {e.get('filed') for k, e in bad if _days(*k) <= 100}
+    out = []
+    for e in entries:
+        if id(e) in gone:
+            continue
+        key = _span(e) if mistaken and e.get('filed') in mistaken else None
+        if key and _days(*key) <= 100 and e['form'].startswith('10-K') and key[1] not in years and (rest := before(key[1])) and 1.15 <= e['val'] / (rest[1] or math.inf) <= 2:
+            e = {**e, 'start': rest[0][0]}
+        out.append(e)
+    return out
+
+
+def _new_calendar(entries):
+    """The entries plus the twelve months to the end of a 10-KT, the report of a change of fiscal year: the last full year
+    plus the months the report is on less the same months a year before, all three stated in it (Ferguson's 2025)."""
+    spans = {k: e for e in entries if (k := _span(e)) and e['form'] == '10-KT'}
+    out = [e for e in entries if not isinstance(e, dict) or e.get('form') != '10-KT']
+    full = {k[1] for e in out if (k := _span(e)) and _days(*k) >= 340}
+    for (start, end), e in spans.items():
+        if _days(start, end) >= 340 or end in full:
+            continue
+        last = next((k for k in spans if _days(*k) >= 340 and 0 < _days(k[1], start) <= 8), None)
+        ago = last and next((k for k in spans if abs(_days(last[0], k[0])) <= 8 and abs(_days(*k) - _days(start, end)) <= 8), None)
+        if ago:
+            out.append({**e, 'form': '10-K', 'moved': True, 'val': spans[last]['val'] + e['val'] - spans[ago]['val'],
+                        'start': (date.fromisoformat(ago[1]) + timedelta(days=1)).isoformat()})
+    return out
+
+
+def _one_basis(tags):
+    """({tag: entries}, {year ends whose last quarter can't be told}, {year ends put on a new basis}) of one line, for a year first reported without a
+    business that the reports of its months still held (Occidental's 2025).
+
+    That annual report restates the year before too, while the report of the nine months left theirs as they were. The
+    months are then the ones a later report restates in keeping with the year, and with none yet, the quarter is neither."""
+    spans = {}  # {period: {report: values}}
+    for entries in tags.values():
+        for e in entries:
+            if key := _span(e):
+                spans.setdefault(key, {}).setdefault(e.get('filed') or '', []).append(float(e['val']))
+    near = lambda key, days, end: next((k for k in spans if abs(_days(*k) - days) <= 8 and abs(_days(k[1], end) - 365) <= 15), None)
+
+    def shift(key, report):
+        """How far a report moves a period from what was first filed for it, None when it says nothing of it or is the first."""
+        filed = spans.get(key) or {}
+        if report not in filed or report == min(filed):
+            return None
+        return min((b / a - 1 for a in filed[min(filed)] for b in filed[report] if a), key=abs, default=None)
+    unknown, rebased = set(), set()
+    for year in [k for k in spans if _days(*k) >= 340]:
+        report, prior = min(spans[year]), near(year, _days(*year), year[1])
+        nine = next((k for k in spans if k[0] == year[0] and 240 <= _days(*k) <= 300), None)
+        # Only what its own annual report says, and the one before: a tag may have been taken up years later.
+        if not prior or not nine or min(spans[nine]) >= report or not report or not 0 < _days(year[1], report) <= 200:
+            continue
+        moved, ago = shift(prior, report), near(nine, _days(*nine), nine[1])
+        then = ago and shift(ago, min(spans[nine]))
+        if moved is None or abs(moved) <= 0.05 or then is None or abs(then) > 0.4 * abs(moved):
+            continue
+        fits = lambda x: x is not None and x * moved > 0 and abs(x - moved) <= max(0.05, 0.5 * abs(moved))
+        if any(e['val'] and f == year[1] and _days(s, f) <= 100 for entries in tags.values() for e in entries if (k := _span(e)) for s, f in (k,)):
+            continue  # the quarter is there by itself
+        if any(f > report and fits(shift(nine, f)) for f in spans[nine]):
+            months = {k for k in spans if k[0] == year[0] and k[1] <= nine[1]}
+            tags = {tag: _later(entries, months, report) for tag, entries in tags.items()}
+            rebased.add(year[1])
+        else:
+            unknown.add(year[1])
+    return tags, unknown, rebased
+
+
+def _later(entries, periods, report):
+    """The entries without what was filed before that report for these periods, where the same tag has something since."""
+    since = {k for e in entries if (k := _span(e)) in periods and (e.get('filed') or '') > report}
+    return [e for e in entries if _span(e) not in since or (e.get('filed') or '') > report]
+
+
+def _filed(facts):
+    """The us-gaap facts ready to read: periods dated right and on one basis, the year around a change of fiscal year, and
+    a bank's total revenue. facts isn't changed."""
+    out = dict(facts)
+    usd = lambda tag: ((facts.get(tag) or {}).get('units') or {}).get('USD') or []
+    for field, tags in FLOW_TAGS.items():
+        every = {tag: _new_calendar(_well_dated(entries)) for tag in tags if (entries := usd(tag))}
+        lines, unknown, rebased = _one_basis(every) if field in RESTATED else (every, (), ())
+        for tag, entries in lines.items():  # every: with the reports that _one_basis leaves out, for _pairs
+            out[tag] = {'units': {**facts[tag]['units'], 'USD': entries}, 'unknown': unknown, 'rebased': rebased, 'every': every[tag]}
+    net, other = ({(k, e.get('filed')): e for e in ((out.get(tag) or {}).get('units') or {}).get('USD') or [] if (k := _span(e))} for tag in BANK_PARTS)
+    total = [{**e, 'val': e['val'] + other[k]['val']} for k, e in net.items() if k in other]
+    if total:
+        out[BANK_REVENUE] = {'units': {'USD': total}}
+        # Beside it, a line below it at the last date they share is only the fees, in every period.
+        whole = _series(out, (BANK_REVENUE,), False)
+        for tag in FLOW_TAGS['revenue'][:-1]:
+            flow = _series(out, (tag,), False)
+            last = max(flow.keys() & whole.keys(), key=lambda k: (k[1], _days(*k)), default=None)
+            if last and flow[last] < 0.9 * whole[last]:
+                out[tag] = {'units': {}}
+            elif last:  # the total as the bank states it comes first
+                total = [e for e in total if _span(e) not in flow]
+        out[BANK_REVENUE] = {'units': {'USD': total}}
+    # The part of the common shares stands in for a net income that isn't tagged when there is nothing between the two.
+    stated, common = _series(out, FLOW_TAGS['netIncome'][:2], False), _series(out, (COMMON,), False)
+    last = max(stated.keys() & common.keys(), key=lambda k: (k[1], _days(*k)), default=None)
+    if common and (last is None or abs(stated[last] - common[last]) <= 0.001 * abs(stated[last])):
+        out[COMMON_AS_WHOLE] = out[COMMON]
+    return out
+
+
+def _fiscal_name(end, before=False):
     """The fiscal year's name: the year it ends in, or the year before for a 52/53-week year that runs into the first
-    days of January."""
+    days of January, and for a company that names its year ending in January or February so (before)."""
     day = date.fromisoformat(end)
-    return day.year - 1 if day.month == 1 and day.day <= 7 else day.year
+    return day.year - 1 if day.month == 1 and day.day <= 7 or before and day.month <= 2 else day.year
+
+
+def _named_before(facts):
+    """Whether the company names a year that ends in January or February for the year before (Home Depot's fiscal 2025
+    ended in February of 2026; Nvidia's fiscal 2026, in January of it), as nearly all its reports say. Some reports give
+    the wrong year, so a few of them prove nothing (TJX, CrowdStrike)."""
+    last = {}
+    for tag in (*FLOW_TAGS['operatingCash'], *FLOW_TAGS['netIncome']):
+        for e in ((facts.get(tag) or {}).get('units') or {}).get('USD') or []:
+            if e.get('form') in ('10-K', '10-Q') and e.get('fy') and (k := _span(e)) and (e['form'] == '10-Q' or _days(*k) >= 340):
+                last[e.get('filed')] = max(last.get(e.get('filed'), ('',)), (k[1], int(e['fy']), e['form']))
+    annual = [fy < int(end[:4]) for end, fy, form in last.values() if form == '10-K' and '01-08' <= end[5:] <= '02-29']
+    votes = annual + [fy <= int(end[:4]) for end, fy, form in last.values() if form == '10-Q' and '03-15' <= end[5:] <= '12-15']
+    return sum(annual) > len(annual) / 2 and sum(votes) >= 0.75 * len(votes)
 
 
 def dilution(basic, diluted):
@@ -319,6 +488,42 @@ OUTFLOWS = ('capex', 'improvements', 'wells', 'otherCapex', 'dividends', 'buybac
 ONLY_GROW = (*OUTFLOWS, 'da', 'rnd')  # through a year; share-based pay takes back what employees who leave forfeit
 
 
+def _parts_of_revenue(each, costs, earned, classified):
+    """[(place of the tag that isn't the total, place of the one that is)] in each, the revenue by tag, for the contracts
+    with customers and "Revenues" of a company that states them more than 1% apart.
+
+    The total is the one that is the costs plus the operating income: Williams's contracts come before what its segments
+    sell each other. Without those lines, "Revenues" is the total where it is time and again above and below
+    the contracts, since the gains and losses on derivatives move it (Occidental, Vistra); where it is always below, it is
+    one part of them (BlackRock's fees), and the larger counts, as before. classified: whether its balance sheet has
+    current liabilities; a fund manager's or a landlord's hasn't, and there either tag may be a part (Ares)."""
+    out, total, fits = [], FLOW_TAGS['revenue'].index('Revenues'), lambda k, v: abs(costs[k] + earned[k] - v) <= 0.005 * abs(v)
+    for contracts in (FLOW_TAGS['revenue'].index(f'RevenueFromContractWithCustomer{x}cludingAssessedTax') for x in ('Ex', 'In')):
+        differ = _differ(each[contracts], each[total])
+        votes = [sum(fits(k, each[i][k]) for k in differ if k in costs and k in earned) for i in (contracts, total)]
+        above = [each[total][k] > each[contracts][k] for k in sorted(_differ(each[contracts], each[total], 0.003), key=lambda k: k[1]) if _days(*k) <= 100]
+        swings = sum(a != b for a, b in zip(above, above[1:]))
+        if votes[1] > votes[0] or votes[0] == votes[1] and classified and swings >= 4:
+            out.append((contracts, total))
+        elif votes[0] > votes[1]:
+            out.append((total, contracts))
+    return out
+
+
+def _differ(one, other, room=0.01):
+    return [k for k in one.keys() & other.keys() if abs(one[k] - other[k]) > room * abs(other[k])]
+
+
+def _whole_revenue(each, parts):
+    """The revenue by tag without what those tags state from the day they part ways with the total until it ends."""
+    out = list(each)
+    for wrong, right in parts:
+        if differ := _differ(each[wrong], each[right]):
+            first, last = min(e for _, e in differ), max(e for _, e in each[right])
+            out[wrong] = {k: v for k, v in out[wrong].items() if k[1] < first or k[0] > last}
+    return out
+
+
 def _both_parts(depreciation, amortization):
     """Depreciation plus amortization by period. Depreciation alone stands for both only when the last full year's
     amortization was small beside it, or the company states none."""
@@ -400,6 +605,10 @@ def _flow(facts, field, years, beside=None):
             for k in net.keys() & taxed.keys():
                 if taxed[k] > 1.01 * net[k]:
                     del taxed[k]
+            if not original:
+                parts = _parts_of_revenue(each, *(_series(facts, (tag,), False) for tag in ('CostsAndExpenses', 'OperatingIncomeLoss')),
+                                          bool(_series(facts, STOCK_TAGS['currentLiabilities'], True)))
+            each = _whole_revenue(each, parts)
         if field in OUTFLOWS:  # a period filed below zero is the filer's sign; only a quarter worked out here may take back
             each = [{k: abs(v) for k, v in flow.items()} for flow in each]
         joined, together, group = [], {}, list(range(len(each) + 1))
@@ -417,6 +626,12 @@ def _flow(facts, field, years, beside=None):
         versions.append((*joined, together))
 
     found, spent, refused = [], {}, {}
+    unknown = {e for tag in FLOW_TAGS[field] for e in (facts.get(tag) or {}).get('unknown') or ()}
+
+    def told(quarters, flow):
+        """The quarters without the last ones that no basis gives (see _one_basis), unless the filing states one by itself."""
+        return {e: v for e, v in quarters.items() if e not in unknown or any(d == e and _days(s, d) <= 100 for s, d in flow)}
+
     for flow, first in zip(*versions):
         sums = _yearly_sums(flow, first, beside)
         if field in ONLY_GROW:  # twelve months below the year to date, in this tag or one before it, miss part of the line
@@ -426,7 +641,7 @@ def _flow(facts, field, years, beside=None):
             short = {e: math.nan for e, v in sums.items() if v < 0.99 * spent.get(e, v)}
             refused |= short
             sums = {e: v for e, v in sums.items() if e not in short}
-        found.append((_quarters(flow, years, first), _quarters(flow, years, first, skipped=True), {e: v for (s, e), v in flow.items() if e in ends and _days(s, e) >= 340}, sums))
+        found.append((told(_quarters(flow, years, first), flow), told(_quarters(flow, years, first, skipped=True), flow), {e: v for (s, e), v in flow.items() if e in ends and _days(s, e) >= 340}, sums))
 
     def best(candidates):
         """({end: value}, {end: group}). Of the lines in WIDEST, the largest at the latest date; the dates before it take
@@ -445,10 +660,13 @@ def _flow(facts, field, years, beside=None):
         return out, by
 
     full, scope = best([x[2] for x in found])
-    if widest:  # a tag that covered only part of the line in the last full year covers only part of it since
+    if widest:
+        # A tag that covered only part of the line in the last full year covers only part of it since, unless it has the
+        # whole of the year that the date is in (American Express's total revenue, first tagged in 2024).
         def whole(year, values):
-            last = lambda e: max((d for d in full if d <= e), default=None)
-            return {e: v for e, v in values.items() if not v < 0 and ((d := last(e)) is None or year.get(d) is not None and year[d] >= 0.8 * full[d])}
+            covers = lambda d: d is None or year.get(d) is not None and year[d] >= 0.8 * full[d]
+            last, own = lambda e: max((d for d in full if d <= e), default=None), lambda e: min((d for d in full if e <= d and _days(e, d) < 360), default='')
+            return {e: v for e, v in values.items() if not v < 0 and (covers(last(e)) or own(e) and covers(own(e)) and v <= year[own(e)] <= 100 * full.get(last(e), math.inf))}
         found = [(whole(year, new), whole(year, more), year, whole(year, new_twelve)) for new, more, year, new_twelve in found]
     (quarters, by_quarter), (more, by_more), (twelve, by_twelve) = (best([x[i] for x in found]) for i in (0, 1, 3))
     if field != 'salesTaxes':  # it only corrects a revenue, so it counts as filed alone
@@ -524,6 +742,85 @@ def _debt(series, end, year_end, owed, interest, bank=False, repaid=None):
     return (0.0 if free else None), leases
 
 
+def _pairs(facts, field, annual):
+    """{end: [(filed, figure, the same report's figure for a year before)]} of a line by year or by quarter, oldest report
+    first. A last quarter comes from the same two reports in both years, the year's and the nine months'."""
+    out = {}
+    for tag in FLOW_TAGS[field]:
+        reports = {}
+        fact = facts.get(tag) or {}
+        for e in fact.get('every') or (fact.get('units') or {}).get('USD') or []:
+            if (key := _span(e)) and not e.get('moved'):
+                reports.setdefault(e.get('filed') or '', {})[key] = float(e['val'])
+        full, months = [], {}
+        for filed, values in reports.items():
+            by_end = {}
+            for s, e in values:
+                by_end.setdefault(e[:4], []).append((s, e))
+            for (s, e), v in values.items():
+                days = _days(s, e)
+                quarter, year = days <= 100, days >= 340
+                if not (quarter and not annual or year or not annual and 240 <= days <= 300):
+                    continue
+                before = next((values[k] for y in (int(e[:4]) - 1, int(e[:4])) for k in by_end.get(str(y), ())
+                               if 355 <= _days(k[1], e) <= 375 and abs(_days(*k) - days) <= 8), None)
+                if before is None:
+                    continue
+                if quarter or year and annual:
+                    out.setdefault(e, []).append((filed, v, before))
+                elif year:
+                    full.append((s, e, filed, v, before))
+                else:
+                    months.setdefault(s, []).append((filed, v, before))
+        for s, e, filed, v, before in full:
+            out.setdefault(e, []).extend((max(filed, f), v - nine, before - nine_before) for f, nine, nine_before in months.get(s, ()))
+    return {e: sorted(found) for e, found in out.items()}
+
+
+def _year_ago(shown, pairs):
+    """{end: figure or None} where the figure shown for a year before is on another basis than the one shown for the date:
+    what the report behind the latter gives for that year before, or None when no report gives both, so they don't compare.
+
+    A report restates the year before its own and nothing older. That year's row then moves to the new basis, and the one
+    it is compared with doesn't (Honeywell's third quarter of 2025, restated in 2026 without its aerospace business)."""
+    apart = lambda a, b: abs(a - b) > BREAK * max(abs(a), abs(b))
+    out = {}
+    for end, v in shown.items():
+        ago = next((u for d, u in shown.items() if 355 <= _days(d, end) <= 375), None)
+        if v is None or ago is None or not pairs.get(end):
+            continue
+        own = [before for _, a, before in pairs[end] if abs(a - v) <= 0.002 * abs(v)]
+        if own and all(apart(before, ago) for before in own):
+            out[end] = own[-1]
+        elif not own and any(not apart(before, ago) for _, _, before in pairs[end]) and all(apart(a, v) for _, a, _ in pairs[end]):
+            out[end] = None  # the one shown for the year before was filed beside another figure for this date
+    return out
+
+
+def _restated(facts, values, ends, annual):
+    """({end: the year before to compare with}, {end: how many changes of basis lie between it and the first date a whole
+    number of years before}). Each has the revenue, the EBITDA and the net income: the figure shown when it compares."""
+    shown = {k: {e: values[k].get(e) for e in ends} for k in ('revenue', 'ebit', 'netIncome')}
+    pairs = {k: _pairs(facts, k, annual) for k in shown}
+    moved = {k: _year_ago(shown[k], pairs[k]) for k in shown}
+    if not annual:  # the last quarter of a year put on a new basis, whose year before has its months on the old one
+        for k in shown:
+            for end in {e for tag in FLOW_TAGS[k] for e in (facts.get(tag) or {}).get('rebased') or () if e in ends}:
+                moved[k].setdefault(end, None)
+    out, breaks = {}, {}
+    for end in ends:
+        ago = next((d for d in ends if 355 <= _days(d, end) <= 375), None)
+        breaks[end] = breaks.get(ago, 0) + (end in moved['revenue'])
+        if ago is None or not any(end in found for found in moved.values()):
+            continue
+        at = lambda k: moved[k][end] if end in moved[k] else shown[k][ago]
+        ebit, da = at('ebit'), values['da'].get(ago)
+        if end in moved['revenue'] and not pairs['ebit'].get(end):
+            ebit = None  # nothing says which basis it is on
+        out[end] = {'revenue': at('revenue'), 'ebitda': ebit + da if ebit is not None and da is not None else None, 'netIncome': at('netIncome')}
+    return out, breaks
+
+
 def _operating_leases(series, year_end, end):
     """What is owed on operating leases: many state the total only once a year, in a note, and its two parts every quarter.
     A part missing at the date is the last one stated since the year end."""
@@ -567,12 +864,14 @@ def _distinct(ends, lines, balances, quarters=False):
 def rows(symbol, period):
     """Rows oldest first: {'end', fields...}, in US dollars; [] when the SEC has no filings for the ticker.
 
-    A quarter's row also carries 'ttm', the twelve months ending there as the filings give them (see _twelve)."""
+    A quarter's row also carries 'ttm', the twelve months ending there as the filings give them (see _twelve). 'yearAgo' is
+    the year before on the basis of the row, where the row of that year has another; a None in it says that the two don't
+    compare. 'scope' says the same over any number of years: rows with different ones don't compare."""
     cik = company_financials._KNOWN_CIKS.get(symbol) or company_financials._ticker_index().get(symbol.replace('.', '-'))
     if not cik:
         return []
     taxonomies = _facts(cik)
-    facts = _with_extra(cik, taxonomies.get('us-gaap') or {})
+    facts = _filed(_with_extra(cik, taxonomies.get('us-gaap') or {}))
     restated = {}
     counts = _shares(taxonomies.get('dei') or {}, facts, restated)
     # Companies with more than one class of stock (Meta, Alphabet) file their counts by class, which companyfacts
@@ -593,11 +892,16 @@ def rows(symbol, period):
             if 300 <= _days(s, e) <= 380:
                 starts[e] = s
                 closings.append(e)
+    # The twelve months that bridge a change of fiscal year overlap the last one on the old calendar, and both count.
+    bridges = {e['end'] for k in ('operatingCash', 'netIncome', 'revenue') for tag in FLOW_TAGS[k]
+               for e in ((facts.get(tag) or {}).get('units') or {}).get('USD') or [] if isinstance(e, dict) and e.get('moved')}
+    bridges -= {e['end'] for k in ('operatingCash', 'netIncome', 'revenue') for tag in FLOW_TAGS[k]
+                for e in ((facts.get(tag) or {}).get('units') or {}).get('USD') or [] if _span(e) and _days(*_span(e)) >= 340 and not e.get('moved')}
     # Some also file any twelve months (Amazon's cash flows, Southwest Gas): of two that overlap, the one closing at
     # the company's usual time of the year is the fiscal year.
     usual = lambda e: sum(abs((_days(e, d) + 182) % 365.25 - 182) <= 10 for d in closings)
     closing = {e: usual(e) for e in starts}
-    starts = {e: s for e, s in starts.items() if not any(e != d and abs(_days(e, d)) < 300 and closing[d] > closing[e] for d in starts)}
+    starts = {e: s for e, s in starts.items() if e in bridges or not any(e != d and abs(_days(e, d)) < 300 and closing[d] > closing[e] for d in starts)}
     years = sorted((s, e) for e, s in starts.items())
     under_way = []
     if years and period != 'annual':
@@ -642,7 +946,7 @@ def rows(symbol, period):
         ratios = {}
         values = {k: full for k, (_, full, _, _) in read.items()}
         # Ten years for the table and the charts, and the one before, for the first one's change over a year.
-        ends = _distinct([e for _, e in years], values, series('Assets'))[-YEARS - 1:]
+        ends = [e for e in _distinct([e for _, e in years], values, series('Assets')) if e not in bridges][-YEARS - 1:]
         for s, e in years:
             for k in EPS_TAGS:
                 ratios[k, e] = eps[k].get((s, e))
@@ -650,7 +954,8 @@ def rows(symbol, period):
     else:
         values = {k: quarters for k, (quarters, _, _, _) in read.items()}
         # Each quarter's place in its fiscal year, named for the year the fiscal year ends in, as the SEC filings do.
-        named = [(fs, fe, _fiscal_name(fe)) for fs, fe in years]
+        before = _named_before(taxonomies.get('us-gaap') or {})
+        named = [(fs, fe, _fiscal_name(fe, before)) for fs, fe in years]
         if under_way:
             named.append((*under_way[0], named[-1][2] + 1))
         # Earnings per share don't add up across quarters, so only a quarter's own figure counts; a fourth quarter,
@@ -659,20 +964,25 @@ def rows(symbol, period):
         yearly = {e: dilution(eps['epsBasic'].get((s, e)), eps['epsDiluted'].get((s, e))) for s, e in years}
         # Seven years of quarters: the multiples' history and five-year growth need them; the table shows the last twelve.
         ends = _distinct(set().union(*values.values()), values, series('Assets'), quarters=True)[-QUARTERS:]
+    compared, breaks = _restated(facts, values, ends, period == 'annual')
     out = []
     for end in ends:
         at = lambda *tags: next((v for tag in tags if (v := series(tag).get(end)) is not None), None)
         year_end = max((e for _, e in years if e <= end), default=end)
         most = lambda kind: max((v for d, v in kind.items() if year_end <= d <= end), default=0)
-        row = {'end': date.fromisoformat(end), **_lines({k: v.get(end) for k, v in values.items()}), 'scope': read['revenue'][3].get(end)}
+        row = {'end': date.fromisoformat(end), **_lines({k: v.get(end) for k, v in values.items()}), 'scope': (read['revenue'][3].get(end), breaks[end])}
+        if end in compared:
+            row['yearAgo'] = compared[end]
         if period != 'annual':
             # A line left out here is one the filings don't add up for: the four quarters may. None is one nothing can.
             row['ttm'] = {k: None if math.isnan(v) else v for k, v in _lines({k: twelve.get(end) for k, (_, _, twelve, _) in read.items()}).items() if v is not None}
             if 'da' in row['ttm'] and row['ttm']['da'] is None and (ebit := row['ttm'].get('ebit')) and not math.isnan(whole_da.get(end, math.nan)):
                 row['ttm']['ebitda'] = ebit + whole_da[end]
-            fiscal = next(((name, max(1, min(4, round(_days(fs, end) / 91.3)))) for fs, fe, name in named if fs < end <= fe), None)
+            # Around a change of fiscal year two of them hold the date: it closes a quarter in one. Otherwise the first does.
+            place = lambda fs: _days(fs, end) / 91.3
+            fiscal = min(((name, max(1, min(4, round(place(fs)))), abs(place(fs) - round(place(fs)))) for fs, fe, name in named if fs < end <= fe), key=lambda x: x[2] if bridges else 0, default=None)
             if fiscal:
-                row['fiscalYear'], row['fiscalQuarter'] = fiscal
+                row['fiscalYear'], row['fiscalQuarter'] = fiscal[:2]
         if end in yearly and ('epsDiluted', end) not in ratios:
             row['dilution'] = yearly[end]
         else:

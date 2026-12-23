@@ -626,10 +626,15 @@ def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=Non
 
 
 def _year_ago(figures):
-    """The year before as this period's filing restates it, with its margins, which the change over a year is measured against."""
+    """The year before as this period's filing restates it, with its margins, which the change over a year is measured against.
+    A None says that no filing gives that year on this basis, so there is no change to show, in the margin either."""
     revenue = figures['revenue'] if (figures.get('revenue') or 0) > 0 else None
-    margins = {'ebitdaMargin': _ratio(figures.get('ebitda'), revenue, 100), 'netMargin': _ratio(figures.get('netIncome'), revenue, 100)}
-    return {**figures, **{k: v for k, v in margins.items() if v is not None}}
+    out = dict(figures)
+    for name, part in (('ebitdaMargin', 'ebitda'), ('netMargin', 'netIncome')):
+        value = _ratio(figures.get(part), revenue, 100)
+        if value is not None or any(k in figures and figures[k] is None for k in ('revenue', part)):
+            out[name] = value
+    return out
 
 
 def statement_table(symbol, period, shares, ratio=None):
