@@ -615,12 +615,21 @@ def _table_row(row, flows, cap, ttm_net=None, ttm_dividends=None, ttm_ebitda=Non
     year_dividends = ttm_dividends if quarterly else flows.get('dividends')
     out['ebitdaMargin'] = _ratio(flows.get('ebitda'), revenue if revenue and revenue > 0 else None, 100)
     out['netMargin'] = _ratio(net, revenue if revenue and revenue > 0 else None, 100)
+    if row.get('yearAgo'):
+        out['yearAgo'] = _year_ago(row['yearAgo'])
     out['roe'] = _ratio(year_net, row.get('equity') if row.get('equity') and row['equity'] > 0 else None, 100)
     out['payout'] = _ratio(flows.get('dividends'), net if net and net > 0 else None, 100)
     # The period's own, diluted.
     out['eps'] = _ratio(diluted_net(_common(net, flows.get('netCommon')), row.get('dilution')), row.get('shares') if row.get('shares') and row['shares'] > 0 else None)
     out['dy'] = _ratio(year_dividends, cap, 100) if cap else None
     return out
+
+
+def _year_ago(figures):
+    """The year before as this period's filing restates it, with its margins, which the change over a year is measured against."""
+    revenue = figures['revenue'] if (figures.get('revenue') or 0) > 0 else None
+    margins = {'ebitdaMargin': _ratio(figures.get('ebitda'), revenue, 100), 'netMargin': _ratio(figures.get('netIncome'), revenue, 100)}
+    return {**figures, **{k: v for k, v in margins.items() if v is not None}}
 
 
 def statement_table(symbol, period, shares, ratio=None):

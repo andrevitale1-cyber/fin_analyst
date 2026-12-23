@@ -2,7 +2,7 @@
 brapi's plan does not serve. Reading the yearly archives takes a while, so the work runs in the background and
 callers see None until it is done."""
 import csv
-from datetime import date
+from datetime import date, timedelta
 import json
 import logging
 import math
@@ -25,7 +25,7 @@ READY_SECONDS, MISS_SECONDS, UNKNOWN_SECONDS = 12 * 3600, 1800, 120
 STORED_SECONDS, STORED_DAYS = 3600, 7
 # When the reading rules last changed, also the mark each kept row carries: rows with another mark are read again (the
 # nightly refresh runs at once after the deploy), so a fix to how a line is read reaches every company that night.
-RULES_CHANGED_AT = '2026-12-22T18:40:00+00:00'
+RULES_CHANGED_AT = '2026-12-23T13:30:00+00:00'
 
 
 def _plain(text):
@@ -72,8 +72,8 @@ def _field(statement, code, desc):
             return 'epsDiluted'
         if level == 1 and desc.startswith('RESULTADO FINANCEIRO'):
             return 'financialResult'
-        if level == 1 and desc.startswith('IMPOSTO DE RENDA'):
-            return 'taxes'
+        if level == 1 and desc.startswith(('IMPOSTO DE RENDA', 'PROVISAO PARA IR', 'IR DIFERIDO')):
+            return 'taxes'  # the banks' chart of accounts splits it in two lines, current and deferred
         if level == 1 and 'OPERACOES DESCONTINUADAS' in desc and not desc.startswith('RESULTADO LIQUIDO DAS OPERACOES CONTINUADAS'):
             return 'discontinued'
         if level == 2 and code.startswith('3.06.') and desc.startswith('DESPESAS FINANCEIRAS'):
@@ -123,7 +123,7 @@ def _field(statement, code, desc):
         # count (see the sign check where the line is read).
         # A concession's investments go into its contract asset.
         if level == 2 and code.startswith('6.02.') and re.search(
-                r'IMOBILIZ|INTANG|ATIVOS? (DE )?CONTRAT|ATIVO CONTRATUAL|ATIVOS? (FINANCEIROS? )?DA CONCESSAO|INFRAESTRUTURA DA TRANSMISSAO', desc) \
+                r'IMOBILI?Z|INTANG|(AQUISIC|ADIC)[A-Z]+ (DE |AO )(ATIVOS? )?(FIXO|PERMANENTE|NAO CIRCULANTE)|ATIVOS? (DE )?CONTRAT|ATIVO CONTRATUAL|ATIVOS? (FINANCEIROS? )?DA CONCESSAO|INFRAESTRUTURA DA TRANSMISSAO', desc) \
                 and not re.search(r'VENDA|ALIENA|BAIXA|RECEB|RESGATE|DIVIDEND|JUROS|SUBVEN|CONTROLADA|INVESTIDA|AMORTIZ|MUTUO|EMPREST', desc):
             return 'capex'
         if level == 2 and code.startswith('6.03.') and re.search(
@@ -149,8 +149,21 @@ def _field(statement, code, desc):
 
 FLOWS = ('revenue', 'grossProfit', 'ebit', 'netTotal', 'netParent', 'da', 'financialResult', 'taxes', 'discontinued',
          'operatingCash', 'capex', 'dividends', 'interestExpense', 'buyback', 'sbc')
-SUMMED = ('debt', 'da', 'capex', 'dividends', 'buyback', 'treasury', 'sbc', 'goodwill', 'retained')
+SUMMED = ('debt', 'taxes', 'da', 'capex', 'dividends', 'buyback', 'treasury', 'sbc', 'goodwill', 'retained')
+# The income statement's lines, which the second and third quarters' filings also state for the quarter alone.
+STATED_FLOWS = ('revenue', 'grossProfit', 'ebit', 'netTotal', 'netParent', 'financialResult', 'taxes', 'discontinued')
 OPTIONAL = ('capex', 'dividends', 'discontinued', 'buyback', 'sbc')
+
+
+def _before(end):
+    """The month a year before a date: years that close in February end on the 28th or the 29th, so days don't tell."""
+    return f'{int(end[:4]) - 1}{end[4:7]}'
+
+
+def _add_missing(own, stated):
+    """own with the periods it lacks taken from stated, months compared."""
+    months = {end[:7] for end in own}
+    return {**{end: v for end, v in stated.items() if end[:7] not in months}, **own}
 
 
 def _rows(zipped, name):
@@ -196,6 +209,7 @@ def _scan(zipped, kind, year, pick, bags):
         # period then, and what the empty one wrote is taken back first.
         consolidated, written, from_individual = set(), {}, set()
         for scope in ('con', 'ind'):
+            summed = set()  # CVM's files repeat every line of some filings two or three times: each counts once
             if scope == 'ind':
                 for filing, writes in written.items():
                     if filing not in consolidated:
@@ -216,7 +230,7 @@ def _scan(zipped, kind, year, pick, bags):
                 ytd, stocks, shares, earlier = bags(key)
                 if end == ref:
                     flows_to, stocks_to = ytd, stocks
-                elif earlier is not None and end == f'{int(ref[:4]) - 1}{ref[4:]}':
+                elif earlier is not None and end[:7] == _before(ref):
                     flows_to, stocks_to = earlier
                 else:
                     continue  # comparatives from other periods come from those periods' own filings
@@ -239,7 +253,13 @@ def _scan(zipped, kind, year, pick, bags):
                 value = _number(row) if field not in ('eps', 'epsDiluted') else _eps(row)
                 if not field or value is None or (field in ('capex', 'treasury') and value > 0):
                     continue  # money coming in is a sale, not an investment or a purchase
+                if field in SUMMED:
+                    if (key, ref, end, account) in summed:
+                        continue
+                    summed.add((key, ref, end, account))
                 bucket = (flows_to if statement in ('DRE', 'DFC_MI') else stocks_to).setdefault(end, {})
+                if not eps_only:
+                    bucket.setdefault('_scope', {})[statement] = scope
                 if writes is not None:
                     writes.append((bucket, field))
                     if field == 'debt':
@@ -267,12 +287,19 @@ def _scan(zipped, kind, year, pick, bags):
     # The longest period to each date is the fiscal year to date, whatever month the company's year starts in; it is
     # turned into quarters later.
     for key in filings:
-        ytd, _, _, earlier = bags(key)
+        ytd, stocks, _, earlier = bags(key)
+        balances = {end[:7] for held in (stocks, earlier[1] if earlier else {}) for end in held}
         for flows in (ytd, *(earlier[:1] if earlier else ())):
             for start, end in sorted(k for k in flows if isinstance(k, tuple)):
-                values = flows.pop((start, end))
+                values, begun = flows.pop((start, end)), start
+                if kind == 'dfp' and _before(end) in balances and (_days(start, end) <= 31 or 330 <= _days(start, end) < 340):
+                    # A year typed as starting in its last month or at the end of its first one. The company closed a year
+                    # twelve months before, so this one is whole (the next filing states it so, with the same numbers).
+                    begun = (date.fromisoformat(f'{int(end[:4]) - 1}{end[4:]}' if end[5:] != '02-29' else f'{int(end[:4]) - 1}-02-28') + timedelta(days=1)).isoformat()
                 if end not in flows:
-                    flows[end] = {**values, '_start': start}
+                    flows[end] = {**values, '_start': begun}
+                elif 80 <= _days(start, end) <= 100:
+                    flows[end].setdefault('_quarter', values)  # the quarter on its own, beside the year to date
 
 
 def _eps(row):
@@ -353,6 +380,12 @@ def _quarterly(ytd):
         # A line must be in both filings (an optional one not reported was filled with zero above).
         out[end] = {f: (values[f] - previous.get(f, 0) if previous is not None else values[f])
                     for f in FLOWS if f in values and (previous is None or f in previous or f == 'discontinued')}
+        if values.get('_scope'):
+            out[end]['_scope'] = values['_scope']
+        if previous is not None and 'revenue' in out[end]:
+            out[end]['_toDate'] = out[end]['revenue']
+        if previous is not None and values.get('_quarter'):
+            _as_stated(out[end], values)
         if int(end[5:7]) % 3:  # Camil's year starts in March, and it names its quarters by that year
             out[end]['_fiscal'] = int(start(end)[:4]), max(1, min(4, round(span / 91.3)))
         if 'eps' in values:
@@ -360,6 +393,51 @@ def _quarterly(ytd):
             out[end]['_ytdDiluted'] = values.get('epsDiluted')
             out[end]['_ytdNet'] = values.get('netParent', values.get('netTotal'))
     return out
+
+
+def _as_stated(quarter, to_date):
+    """The second and third quarters' income statements as the filing's own quarter column gives them. The year to date
+    less an earlier filing's says something else when the company changes its basis on the way: Hapvida's revenue moved
+    from 0.9 to 7.9 billion a quarter in 3Q25, and the subtraction gave 21. What the two differ by is kept, because the
+    twelve months do add up from the years to date (see _twelve_months). Under 1% it is rounding and the subtraction stays;
+    it stays too when the column has a slip of its own: a line left at zero, a sign
+    turned around, or a result that isn't the sum of its lines."""
+    column = _settle({'': dict(to_date['_quarter'])})['']
+    if not any(column.get(f) for f in ('revenue', 'ebit', 'netTotal')):
+        return
+    if column.get('ebit') is not None and not _near(sum(column.get(f) or 0 for f in ('ebit', 'financialResult', 'taxes', 'discontinued')),
+                                                    column.get('netTotal'), 0.02):
+        return
+    if any(column.get(f) and _near(-column[f], quarter.get(f), 0.01) for f in STATED_FLOWS):
+        return
+    quarter['_column'] = True
+    for f in STATED_FLOWS:
+        value = column.get(f)
+        if value is None or quarter.get(f) is None or value == 0 and to_date.get(f) or _near(value, quarter[f], 0.01):
+            continue
+        quarter.setdefault('_moved', {})[f] = quarter[f] - value
+        quarter[f] = value
+
+
+def _twelve_months(rows, flows):
+    """The rows with the twelve months the years to date add up to, where a quarter between them stands as its own column."""
+    def moved(row, field):
+        flow = flows.get(row['end'].isoformat(), {})
+        line = 'ebit' if field == 'ebitda' else field if field != 'netIncome' else 'netParent' if 'netParent' in flow else 'netTotal'
+        return (flow.get('_moved') or {}).get(line, 0)
+    for i, row in enumerate(rows):
+        window = rows[max(i - 3, 0):i + 1]
+        if len(window) < 4 or (window[-1]['end'] - window[0]['end']).days > 300:
+            continue
+        found = {}
+        for field in ('revenue', 'grossProfit', 'ebit', 'ebitda', 'netIncome', 'financialResult', 'taxes', 'discontinued'):
+            by = sum(moved(r, field) for r in window)
+            values = [r.get(field) for r in window]
+            if by and all(v is not None for v in values):
+                found[field] = sum(values) + by
+        if found:
+            row['ttm'] = found
+    return rows
 
 
 def _issuer(cvm_code, cnpj):
@@ -376,13 +454,82 @@ def _quarter_archives(today):
     return [(kind, year) for year in range(today.year - 4, today.year + 1) for kind in ('dfp', 'itr')]
 
 
+def _near(a, b, by):
+    return a is not None and b is not None and abs(a - b) <= by * max(abs(a), abs(b))
+
+
+def _same_scope(own, stated, statement):
+    return own.get('_scope', {}).get(statement) == stated.get('_scope', {}).get(statement)
+
+
+def _complete(own, stated):
+    """Depreciation and capex of the periods whose own filing gives the cash flow in totals only, as companies new to the
+    exchange do, from the next year's filing, which opens it for comparison. Only while both tell the same period: same
+    consolidation, revenue within 2% and, for depreciation, EBIT within 10% or, for capex, operating cash within 5%."""
+    after = {end[:7]: v for end, v in stated.items()}
+    for end, values in own.items():
+        then = after.get(end[:7])
+        if not then or not (_same_scope(values, then, 'DRE') and _same_scope(values, then, 'DFC_MI') and values.get('revenue')
+                            and _near(values['revenue'], then.get('revenue'), 0.02)):
+            continue
+        if values.get('da') is None and then.get('da') and (values.get('ebit') == then.get('ebit') or _near(values.get('ebit'), then.get('ebit'), 0.1)):
+            values['da'] = then['da']
+        if values.get('capex') is None and then.get('capex') and _near(values.get('operatingCash'), then.get('operatingCash'), 0.05):
+            values['capex'] = then['capex']
+
+
+def _year_ago(rows, own, stated):
+    """The rows with 'yearAgo' where the filing states the period of a year before with other numbers than that period's
+    own filing: a business sold, a change in accounting. It is what the change over a year is measured against; the
+    period itself keeps the numbers it was filed with.
+
+    A column the company forgot to update, with the numbers of the year before that (Vivara in 2Q26), is left out, and so is
+    a statement of another consolidation."""
+    filed, before = {end[:7]: v for end, v in own.items()}, {end[:7]: v for end, v in stated.items()}
+    figures = lambda f: {k: f.get(k) for k in ('revenue', 'ebit', 'netTotal')}
+    same = lambda a, b: any(a.get(k) and a[k] == b.get(k) for k in figures(a))
+    # A column stands for the wrong year when it repeats what either filing gave for the year before it.
+    stale = {month for month, v in before.items() if not same(v, filed.get(month, {}))
+             and any(same(v, held.get(_before(month), {})) for held in (filed, before))}
+    shown = {row['end'].isoformat()[:7]: row for row in rows}
+    for row in rows:
+        month = row['end'].isoformat()[:7]
+        ago = _before(month)
+        now, then, base = filed.get(month), before.get(ago), shown.get(ago)
+        if not now or not then or not base or ago in stale or not _same_scope(now, then, 'DRE') \
+                or (then.get('revenue') or 0) <= 0 < (base.get('revenue') or 0):  # left blank, as the banks did in 2025
+            continue
+        # The cash flow only comes to date, so its quarter is as good as the filing before it, and only on the same basis.
+        after_stale = '_toDate' in then and _follows(ago, stale)
+        cash = _same_scope(now, then, 'DFC_MI') and not after_stale and ('_toDate' not in then or _near(then.get('revenue'), then['_toDate'], 0.02))
+        if after_stale and not then.get('_column'):
+            continue  # the year less a wrong nine months
+        ebit, da, spent, made = then.get('ebit'), then.get('da'), then.get('capex'), then.get('operatingCash')
+        found = {'revenue': then.get('revenue'), 'netIncome': then.get('netParent', then.get('netTotal')),
+                 'ebitda': ebit + da if cash and ebit is not None and da is not None else None,
+                 'freeCash': made + spent if cash and made is not None and spent is not None else None}
+        found = {k: v for k, v in found.items() if v is not None}
+        if any(not _near(v, base.get(k), 0.001) for k, v in found.items()):
+            row['yearAgo'] = found
+    return rows
+
+
+def _follows(month, stale):
+    """Whether the quarter before this month is one of those."""
+    year, number = int(month[:4]), int(month[5:7]) - 3
+    return f'{year if number > 0 else year - 1}-{(number - 1) % 12 + 1:02d}' in stale
+
+
 def _quarter_rows(ytd, stocks, shares, earlier_flows, earlier_stocks):
     """The last quarters, each from its own year's filings. One they don't give (a company not listed yet, a missing
     filing) comes from the next year's, which state it for comparison: whole, never one's total less the other's."""
-    flows = {**_quarterly(earlier_flows), **_quarterly(ytd)}
-    stocks = {**{end: v for end, v in earlier_stocks.items() if end in flows}, **stocks}
+    own, stated = _quarterly(ytd), _quarterly(earlier_flows)
+    _complete(own, stated)
+    flows = _add_missing(own, stated)
+    stocks = _add_missing(stocks, {end: v for end, v in earlier_stocks.items() if end in flows})
     # A balance older than the first quarter read says nothing on its own.
-    return _build(flows, {end: v for end, v in stocks.items() if end >= min(flows, default='')}, shares)[-QUARTERS:]
+    rows = _build(flows, {end: v for end, v in stocks.items() if end >= min(flows, default='')}, shares)
+    return _twelve_months(_year_ago(rows, own, stated), flows)[-QUARTERS:]
 
 
 def _collect(issuer, archives):
@@ -536,19 +683,19 @@ def years(cvm_code, cnpj, today=None):
 
 def _full_years(ytd, stocks, shares, earlier_flows, earlier_stocks, oldest):
     """Fiscal year rows from oldest on: a year's own filing wins over the comparative in the next year's."""
-    for end, values in earlier_flows.items():
-        ytd.setdefault(end, values)
-    for end, values in earlier_stocks.items():
-        stocks.setdefault(end, values)
     _settle(ytd)
+    _settle(earlier_flows)
+    _complete(ytd, earlier_flows)
+    own, ytd, stocks = ytd, _add_missing(ytd, earlier_flows), _add_missing(stocks, earlier_stocks)
     # The month the latest year ends in, December for nearly all; a year of another length (a new or moved one) stays out.
-    closes = max((*ytd, *stocks), default='-12-31')[4:]
-    kept = lambda d: {k: v for k, v in d.items() if k.endswith(closes) and int(k[:4]) > oldest - 1}
-    flows = {end: dict(v) for end, v in kept(ytd).items() if _days(v.get('_start') or end[:4] + '-01-01', end) >= 340}
+    closes = max((*ytd, *stocks), default='-12-31')[4:7]  # the month: February ends on the 28th or the 29th
+    kept = lambda d: {k: v for k, v in d.items() if k[4:7] == closes and int(k[:4]) > oldest - 1}
+    years_only = lambda d: {end: dict(v) for end, v in kept(d).items() if _days(v.get('_start') or end[:4] + '-01-01', end) >= 340}
+    flows = years_only(ytd)
     for v in flows.values():
         if 'eps' in v:
             v['_ytdEps'], v['_ytdNet'], v['_eps'], v['_ytdDiluted'] = v['eps'], v.get('netParent', v.get('netTotal')), v['eps'], v.get('epsDiluted')
-    return _build(flows, kept(stocks), shares)
+    return _year_ago(_build(flows, kept(stocks), shares), years_only(own), years_only(earlier_flows))
 
 
 def _status(exc):

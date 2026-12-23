@@ -515,7 +515,11 @@ def free_view(table, period):
     full = [r for r in rows if not r.get('ttm')]
     if len(full) <= keep:
         return table
-    shown = full[-keep:] + [r for r in rows if r.get('ttm')]
+    # A year before that the plan doesn't show stays out, restated or not.
+    seen = {r['end'][:7] for r in full[-keep:]}
+    before = lambda r: f"{int(r['end'][:4]) - 1}{r['end'][4:7]}"
+    shown = [r if 'yearAgo' not in r or before(r) in seen else {k: v for k, v in r.items() if k != 'yearAgo'} for r in full[-keep:]] \
+        + [r for r in rows if r.get('ttm')]
     return {**table, 'rows': shown, 'limited': {'shown': keep, 'total': len(full)}}
 
 
