@@ -550,41 +550,12 @@ def test_an_amortization_that_gives_back_is_taken_off(monkeypatch):
     assert [rows[m]['da'] for m in ('03', '06', '09', '12')] == [338, 241, 510, 455]
 
 
-def test_the_cash_flows_line_counts_over_the_notes_in_round_figures(monkeypatch):
-    # Qualcomm's 2025: 1,602 in the cash flow, and 1.3 billion of depreciation plus 321 of amortization in the notes.
-    sums = said(400, 401, 430, 371)
-    line = {k: v for k, v in sums.items() if k[0] == 1}
-    rows = quarters_of(monkeypatch, Revenues=(said(100, 100, 100, 100), {}), OperatingIncomeLoss=(said(9, 9, 9, 9), {}), DepreciationDepletionAndAmortization=(line, {}),
-                       Depreciation=({(1, 4): 1300}, {}), AmortizationOfIntangibleAssets=({(1, 4): 321}, {}))
-    assert [rows[m]['da'] for m in ('03', '06', '09', '12')] == [400, 401, 430, 371]
-
-
-def test_a_line_above_the_notes_in_another_year_is_not_the_same_line():
-    year = lambda n: (f'{n}-01-01', f'{n}-12-31')
-    parts, regulated = {year(2023): 1281, year(2024): 1302}, {year(2023): 1199, year(2024): 1664}
-    assert sec_statements._as_in_cash_flow(parts, [regulated]) == parts  # FirstEnergy
-    assert sec_statements._as_in_cash_flow(parts, [{year(2023): 1199, year(2024): 1290}]) == {year(2023): 1199, year(2024): 1290}
-
-
 def test_a_figure_set_by_hand_comes_last_and_an_empty_one_leaves_the_line_empty(monkeypatch):
     fixed = [{'line': 'ebit', 'start': '2025-10-01', 'end': '2025-12-31', 'val': 7}, {'line': 'da', 'start': '2025-07-01', 'end': '2025-09-30', 'val': None}]
     rows = quarters_of(monkeypatch, {'1': {'name': 'ABC', 'set': fixed}}, Revenues=(said(100, 100, 100, 100), {}), OperatingIncomeLoss=(said(9, 9, 9, 9), {}),
                        DepreciationAndAmortization=(said(3, 3, 3, 3), {}))
     assert (rows['12']['ebit'], rows['12']['ebitda']) == (7, 10) and rows['09']['da'] is rows['09']['ebitda'] is None and rows['06']['ebitda'] == 12
-
-
-def test_a_financial_result_that_the_year_is_not_the_sum_of_is_left_out():
-    # Packaging Corporation's June of 2023, whose taxes are filed with the sign turned: -147 for a quarter of -17.
-    ends, year = ('2023-03-31', '2023-06-30', '2023-09-30', '2023-12-31'), ('2023-01-01', '2023-12-31')
-
-    def left(*result, net=(190, 203, 183, 189)):
-        line = lambda quarters, full: (dict(zip(ends, quarters)), {ends[3]: full})
-        read = {'revenue': line((1977, 1952, 1936, 1938), 7802), 'netIncome': line(net, 765), 'financialResult': line(result, -61)}
-        sec_statements._adds_up(read, [year])
-        return list(read['financialResult'][0].values())
-    assert left(-17, -147, -14, -13) == []
-    assert left(-17, -17, -14, -13) == [-17, -17, -14, -13]
-    assert left(-17, -147, -14, -13, net=(190, 333, 183, 189)) == [-17, -147, -14, -13]  # the whole quarter is on another basis
+    assert rows['12']['ttm']['ebit'] == 34 and rows['09']['ttm']['ebit'] is None or 'ebit' not in rows['09']['ttm']  # the twelve months hold it too
 
 
 def test_a_pretax_tag_in_another_currency_alone_does_not_stop_the_page(monkeypatch):
@@ -648,7 +619,7 @@ def test_the_published_figures_file_is_sound():
                 assert len({(e['line'], e['start'], e['end']) for e in entries}) == len(entries)
                 for e in entries:
                     days = sec_statements._days(e['start'], e['end'])
-                    assert e['line'] in ('revenue', 'ebit', 'da', 'financialResult', 'taxes') and (80 <= days <= 100 or 340 <= days <= 380)
+                    assert e['line'] in ('revenue', 'ebit', 'da', 'financialResult', 'taxes', 'netIncome', 'discontinued') and (80 <= days <= 100 or 340 <= days <= 380)
                     assert e['why'] if e['val'] is None else isinstance(e['val'], int) and e['quote'] and e['url'].startswith('https://')
                 continue
             assert any(tag in tags for tags in sec_statements.FLOW_TAGS.values()), tag

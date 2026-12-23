@@ -654,32 +654,6 @@ def _both_parts(depreciation, amortization):
     return {k: v + amortization.get(k, 0) for k, v in depreciation.items() if k in amortization or alone}
 
 
-def _as_in_cash_flow(parts, lines):
-    """The parts of the notes put together (see _both_parts), with the cash flow's own line in the periods it states.
-
-    The notes put the depreciation in round figures (Qualcomm's $1.3 billion) or count a little more than the line does
-    (Bristol's). A line holds both parts in a fiscal year where it is a little below them, and in the year under way as in
-    the last one; its quarters are its totals to date less one another."""
-    out, little = dict(parts), lambda line, both: 0.9 * both <= line <= both
-    full = sorted((k for k in parts if _days(*k) >= 340), key=lambda k: k[1])
-    for flow in lines:
-        years = {k for k in full if k in flow and little(flow[k], parts[k])}
-        above = [k for k in full if k in flow and flow[k] > 1.05 * parts[k]]
-        years = {k for k in years if not any(abs(_days(k[1], a[1])) <= 750 for a in above)}
-        if not years:
-            continue  # one that is well above them a year or two away holds something else too (FirstEnergy's regulatory costs)
-        last = max((k for k in full if k in flow), key=lambda k: k[1])
-        begun = {s for s, _ in years} | ({s for s, _ in flow if 0 <= _days(last[1], s) <= 8} if last in years else set())
-        for s, e in parts:
-            start = next((b for b in begun if b <= s and _days(b, e) <= 380), None)
-            if start is None or (start, e) not in flow:
-                continue
-            before = 0 if s == start else next((v for (b, d), v in flow.items() if b == start and 0 <= _days(d, s) <= 5), None)
-            if before is not None and little(flow[start, e] - before, parts[s, e]):
-                out[s, e] = flow[start, e] - before
-    return out
-
-
 def _with_amortization(other, depreciation, amortization):
     """The "other" depreciation and amortization plus that of intangibles, for a company that states the two apart in its
     cash flow (AMD): its last full year says so, by being nearer to the depreciation alone than to both together."""
@@ -757,7 +731,6 @@ def _flow(facts, field, years, beside=None):
             if original:  # first filed as the whole line and relabelled since (AMD's 2024): the amortization isn't added to it twice
                 each[-1] = {k: latest[k] if k in latest and abs(v - parts[1][k] - latest[k]) <= 0.02 * latest[k] else v for k, v in each[-1].items()}
             latest = each[-1]
-            each[-2] = _as_in_cash_flow(each[-2], [flow for flow, tag in zip(each, FLOW_TAGS['da']) if tag not in PARTIAL_DA])
         if field == 'revenue':  # sales with the taxes on them stand in only where the filing doesn't state them without
             net, taxed = (each[FLOW_TAGS[field].index(f'RevenueFromContractWithCustomer{x}cludingAssessedTax')] for x in ('Ex', 'In'))
             for k in net.keys() & taxed.keys():
@@ -955,9 +928,10 @@ def _year_ago(shown, pairs):
     return out
 
 
-def _restated(facts, values, ends, annual):
+def _restated(facts, values, ends, annual, filed_da):
     """({end: the year before to compare with}, {end: how many changes of basis lie between it and the first date a whole
-    number of years before}). Each has the revenue, the EBITDA and the net income: the figure shown when it compares."""
+    number of years before}). Each has the revenue, the EBITDA and the net income: the figure shown when it compares.
+    filed_da: the D&A before the figures of "set", which are on the basis of the row they are in."""
     shown = {k: {e: values[k].get(e) for e in ends} for k in ('revenue', 'ebit', 'netIncome')}
     pairs = {k: _pairs(facts, k, annual) for k in shown}
     moved = {k: _year_ago(shown[k], pairs[k]) for k in shown}
@@ -972,7 +946,7 @@ def _restated(facts, values, ends, annual):
         if ago is None or not any(end in found for found in moved.values()):
             continue
         at = lambda k: moved[k][end] if end in moved[k] else shown[k][ago]
-        ebit, da = at('ebit'), values['da'].get(ago)
+        ebit, da = at('ebit'), (filed_da if end in moved['ebit'] else values['da']).get(ago)
         if end in moved['revenue'] and not pairs['ebit'].get(end):
             ebit = None  # nothing says which basis it is on
         out[end] = {'revenue': at('revenue'), 'ebitda': ebit + da if ebit is not None and da is not None else None, 'netIncome': at('netIncome')}
@@ -1073,8 +1047,7 @@ def rows(symbol, period):
                              if isinstance(e, dict) and e.get('end') and e.get('val')), default=''),
                   bool((_extra().get(str(cik)) or {}).get('plain')))
     _derived(read, bool(_series(facts, STOCK_TAGS['currentLiabilities'], True)), cik in INTEREST_IN_OTHER)
-    _set(read, cik)
-    _adds_up(read, years)
+    filed_da = dict(read['da'][period == 'annual'])
     _set(read, cik)
     # A small restatement of the D&A may be a large part of it and still nothing beside the EBITDA (eBay): then only the
     # EBITDA has a number.
@@ -1129,7 +1102,7 @@ def rows(symbol, period):
         yearly = {e: dilution(eps['epsBasic'].get((s, e)), eps['epsDiluted'].get((s, e))) for s, e in years}
         # Seven years of quarters: the multiples' history and five-year growth need them; the table shows the last twelve.
         ends = _distinct(set().union(*values.values()), values, series('Assets'), quarters=True)[-QUARTERS:]
-    compared, breaks = _restated(facts, values, ends, period == 'annual')
+    compared, breaks = _restated(facts, values, ends, period == 'annual', filed_da)
     out = []
     for end in ends:
         at = lambda *tags: next((v for tag in tags if (v := series(tag).get(end)) is not None), None)
@@ -1378,27 +1351,24 @@ def _derived(read, classified, interest_in_other):
 def _set(read, cik):
     """The figures of "set" in sec_extra.json, in place: what the company states for a line in a period where the filed facts
     lead to another figure, or to none, since its reports tag it on two bases or wrongly. They come last, over any rule, and
-    each says where it is from. Without a value ("val": null) the line stays empty, and "why" says what is wrong with it."""
+    each says where it is from. Without a value ("val": null) the line stays empty, and "why" says what is wrong with it.
+    The twelve months that hold one are those of the year ending there, or the sum of the four quarters."""
+    touched = {}
     for e in (_extra().get(str(cik)) or {}).get('set') or ():
         read[e['line']][0 if _days(e['start'], e['end']) <= 100 else 1][e['end']] = e['val']
-
-
-def _adds_up(read, years):
-    """No financial result, in place, for the quarters of a year that they are not the sum of, when the revenue's and the
-    net income's are: one of the four has a tax or a profit tagged wrongly or on another basis, and nothing says which."""
+        touched.setdefault(e['line'], []).append((e['start'], e['end']))
     known = lambda flow, e: flow.get(e) is not None and not math.isnan(flow[e])
-    for fs, fe in years:
-        mine = sorted(e for e in read['revenue'][0] if fs < e <= fe)
-        if len(mine) != 4 or mine[-1] != fe:
-            continue
-        lines = {k: read[k][:2] for k in ('revenue', 'netIncome', 'financialResult')}
-        if not all(known(full, fe) and all(known(quarters, e) for e in mine) for quarters, full in lines.values()):
-            continue
-        sales = abs(read['revenue'][1][fe])
-        off = lambda k, room: abs(sum(lines[k][0][e] for e in mine) - lines[k][1][fe]) > max(room * abs(lines[k][1][fe]), 0.003 * sales)
-        if off('financialResult', 0.1) and not off('revenue', 0.01) and not off('netIncome', 0.02):
-            for e in mine:
-                del lines['financialResult'][0][e]
+    for line, spans in touched.items():
+        quarters, full, twelve = read[line][:3]
+        ends = sorted(quarters)
+        for i, end in enumerate(ends):
+            four = ends[max(i - 3, 0):i + 1]
+            if not any(d in four or _days(s, d) > 100 and 0 <= _days(d, end) <= 380 for s, d in spans):
+                continue
+            if known(full, end):
+                twelve[end] = full[end]
+            elif len(four) == 4 and 265 <= _days(four[0], end) <= 285 and all(known(quarters, e) for e in four):
+                twelve[end] = sum(quarters[e] for e in four)
 
 
 def _yearly_sums(flow, original=None, beside=None):

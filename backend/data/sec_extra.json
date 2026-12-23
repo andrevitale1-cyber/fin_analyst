@@ -243,7 +243,8 @@
     "name": "CrowdStrike",
     "only": {"da": "DepreciationAndAmortization"},
     "set": [
-      {"line": "financialResult", "start": "2025-11-01", "end": "2026-01-31", "val": 44000000, "quote": "Income before taxes less income from operations, three months ended January 31, 2026: 44 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001535527.json"}
+      {"line": "financialResult", "start": "2025-11-01", "end": "2026-01-31", "val": 44000000, "quote": "Income before taxes less income from operations, three months ended January 31, 2026: 44 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001535527.json"},
+      {"line": "netIncome", "start": "2025-11-01", "end": "2026-01-31", "val": 38700000, "quote": "Net income attributable to CrowdStrike, fourth quarter of fiscal 2026: 38.7 (US$ millions)", "url": "https://ir.crowdstrike.com/news-releases/news-release-details/crowdstrike-reports-fourth-quarter-and-fiscal-year-2026"}
     ],
     "DepreciationAndAmortization": [
       {"start": "2018-02-01", "end": "2019-01-31", "val": 15398000, "form": "10-K", "quote": "Depreciation and amortization: 14,815; Amortization of intangible assets: 583 (year ended January 31, 2019, statements of cash flows, US$ thousands; the two lines added)", "url": "https://www.sec.gov/Archives/edgar/data/1535527/000153552720000004/crwd-20200319xex991.htm"},
@@ -1368,8 +1369,8 @@
       {"line": "da", "start": "2024-09-29", "end": "2024-12-28", "val": 348000000, "quote": "Depreciation and amortization, first quarter: 348 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000100493.json"},
       {"line": "da", "start": "2024-12-29", "end": "2025-03-29", "val": 352000000, "quote": "Depreciation and amortization, six months 700 less first quarter 348 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000100493.json"},
       {"line": "da", "start": "2025-03-30", "end": "2025-06-28", "val": 329000000, "quote": "Depreciation and amortization, nine months 1,029 less six months 700 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000100493.json"},
-      {"line": "da", "start": "2024-09-29", "end": "2025-09-27", "val": 1361000000, "quote": "Depreciation and amortization, fiscal 2025: 1,361 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/100493/000010049326000057/tsn2026q3exh-991.htm"},
-      {"line": "da", "start": "2025-06-29", "end": "2025-09-27", "val": 332000000, "quote": "Depreciation and amortization: 1,361 for fiscal 2025 less nine months 1,029 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/100493/000010049326000057/tsn2026q3exh-991.htm"},
+      {"line": "da", "start": "2024-09-29", "end": "2025-09-27", "val": 1361000000, "quote": "Depreciation and amortization, fiscal 2025: 1,361 (US$ millions)", "url": "https://s203.q4cdn.com/483587180/files/doc_downloads/2026/Nov/TSN-2026-Q4-Earnings-Release.pdf"},
+      {"line": "da", "start": "2025-06-29", "end": "2025-09-27", "val": 332000000, "quote": "Depreciation and amortization: 1,361 for fiscal 2025 less nine months 1,029 (US$ millions)", "url": "https://s203.q4cdn.com/483587180/files/doc_downloads/2026/Nov/TSN-2026-Q4-Earnings-Release.pdf"},
       {"line": "da", "start": "2025-09-28", "end": "2025-12-27", "val": 376000000, "quote": "Depreciation and amortization, first quarter: 376 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000100493.json"},
       {"line": "da", "start": "2025-12-28", "end": "2026-03-28", "val": 350000000, "quote": "Depreciation and amortization, six months 726 less first quarter 376 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000100493.json"},
       {"line": "da", "start": "2026-03-29", "end": "2026-06-27", "val": 329000000, "quote": "Depreciation and amortization, nine months 1,055 less six months 726 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000100493.json"},
@@ -1392,7 +1393,9 @@
       {"line": "da", "start": "2024-01-01", "end": "2024-12-31", "val": 1217300000, "quote": "Depreciation and amortization of continuing operations, annual report for 2025: 1,217.3 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001123360.json"},
       {"line": "da", "start": "2025-01-01", "end": "2025-03-31", "val": 292600000, "quote": "Continuing operations, three months ended March 31, 2025: 292.6 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001123360.json"},
       {"line": "da", "start": "2025-01-01", "end": "2025-12-31", "val": 1229200000, "quote": "Depreciation and amortization of continuing operations, annual report for 2025: 1,229.2 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001123360.json"},
-      {"line": "da", "start": "2025-10-01", "end": "2025-12-31", "val": 336300000, "quote": "Continuing operations: 1,229.2 for 2025 less nine months 892.9 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/1123360/000112336026000093/gpn-20260930.htm"}
+      {"line": "da", "start": "2025-10-01", "end": "2025-12-31", "val": 336300000, "quote": "Continuing operations: 1,229.2 for 2025 less nine months 892.9 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/1123360/000112336026000093/gpn-20260930.htm"},
+      {"line": "discontinued", "start": "2024-01-01", "end": "2024-03-31", "val": 0, "quote": "As first reported, nothing apart: the business sold is in every line shown for the quarter (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001123360.json"},
+      {"line": "discontinued", "start": "2024-10-01", "end": "2024-12-31", "val": 0, "quote": "As first reported, nothing apart: the business sold is in every line shown for the quarter (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001123360.json"}
     ]
   },
   "10456": {
@@ -1438,8 +1441,9 @@
     "set": [
       {"line": "ebit", "start": "2023-01-01", "end": "2023-03-31", "val": 337700000, "quote": "Without Critical Care: six months 601.2 less second quarter 263.5 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001099800.json"},
       {"line": "ebit", "start": "2023-10-01", "end": "2023-12-31", "val": 346800000, "quote": "Operating income, three months ended December 31, 2023, without Critical Care: 346.8 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/1099800/000109980025000003/ex-991q42024.htm"},
-      {"line": "financialResult", "start": "2023-01-01", "end": "2023-03-31", "val": null, "why": "Not stated without Critical Care for the quarter"},
-      {"line": "financialResult", "start": "2023-10-01", "end": "2023-12-31", "val": 20400000, "quote": "Income before taxes 367.2 less operating income 346.8 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/1099800/000109980025000003/ex-991q42024.htm"}
+      {"line": "financialResult", "start": "2023-01-01", "end": "2023-03-31", "val": 9800000, "quote": "Without Critical Care: income before taxes 347.5 (six months 622.6 less 275.1) less operating income 337.7 (US$ millions)", "url": "https://ir.edwards.com/news/news-details/2024/Edwards-Lifesciences-Reports-Second-Quarter-Results/"},
+      {"line": "financialResult", "start": "2023-10-01", "end": "2023-12-31", "val": 20400000, "quote": "Income before taxes 367.2 less operating income 346.8 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/1099800/000109980025000003/ex-991q42024.htm"},
+      {"line": "taxes", "start": "2023-10-01", "end": "2023-12-31", "val": 34100000, "quote": "Without Critical Care, provision for income taxes: 34.1 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/1099800/000109980025000003/ex-991q42024.htm"}
     ]
   },
   "1783180": {
@@ -1448,18 +1452,22 @@
       {"line": "da", "start": "2023-10-01", "end": "2023-12-31", "val": 123000000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 123.0 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001783180.json"},
       {"line": "financialResult", "start": "2023-01-01", "end": "2023-03-31", "val": null, "why": "The quarter mixes the filing with and the one without the businesses sold"},
       {"line": "financialResult", "start": "2023-04-01", "end": "2023-06-30", "val": null, "why": "The quarter mixes the filing with and the one without the businesses sold"},
-      {"line": "financialResult", "start": "2023-10-01", "end": "2023-12-31", "val": -35000000, "quote": "Income before taxes 504 less operating profit 539 (US$ millions)", "url": "https://ir.carrier.com/news/news-details/2025/Carrier-Reports-Strong-2024-Results-and-Announces-2025-Outlook-02-11-2025/default.aspx"}
+      {"line": "financialResult", "start": "2023-10-01", "end": "2023-12-31", "val": -35000000, "quote": "Income before taxes 504 less operating profit 539 (US$ millions)", "url": "https://ir.carrier.com/news/news-details/2025/Carrier-Reports-Strong-2024-Results-and-Announces-2025-Outlook-02-11-2025/default.aspx"},
+      {"line": "taxes", "start": "2023-10-01", "end": "2023-12-31", "val": 68000000, "quote": "Income tax expense on the restated basis: 68 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001783180.json"}
     ]
   },
   "106040": {
     "name": "WESTERN DIGITAL CORP",
     "set": [
-      {"line": "ebit", "start": "2023-07-01", "end": "2023-09-29", "val": null, "why": "Only stated with the Flash business, and the revenue shown is without"},
-      {"line": "ebit", "start": "2023-09-30", "end": "2023-12-29", "val": null, "why": "Only stated with the Flash business, and the revenue shown is without"},
+      {"line": "ebit", "start": "2023-07-01", "end": "2023-09-29", "val": -304000000, "quote": "Without Flash, operating loss: (304) (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/106040/000010604025000016/wdc8-kforir.htm"},
+      {"line": "ebit", "start": "2023-09-30", "end": "2023-12-29", "val": -102000000, "quote": "Without Flash, operating loss: (102) (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/106040/000010604025000016/wdc8-kforir.htm"},
       {"line": "ebit", "start": "2024-03-30", "end": "2024-06-28", "val": -91000000, "quote": "Without Flash: fiscal 2024 (403) less nine months (312) (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/106040/000010604025000030/a4ex991-pressreleaseq425.htm"},
-      {"line": "financialResult", "start": "2023-07-01", "end": "2023-09-29", "val": null, "why": "Only stated with the Flash business, and the revenue shown is without"},
-      {"line": "financialResult", "start": "2023-09-30", "end": "2023-12-29", "val": null, "why": "Only stated with the Flash business, and the revenue shown is without"},
-      {"line": "financialResult", "start": "2024-03-30", "end": "2024-06-28", "val": -102000000, "quote": "Without Flash, interest and other, net: (102) (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/106040/000010604025000030/a4ex991-pressreleaseq425.htm"}
+      {"line": "financialResult", "start": "2023-07-01", "end": "2023-09-29", "val": -93000000, "quote": "Without Flash, interest and other: (93) (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/106040/000010604025000016/wdc8-kforir.htm"},
+      {"line": "financialResult", "start": "2023-09-30", "end": "2023-12-29", "val": -35000000, "quote": "Without Flash, interest and other: (35) (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/106040/000010604025000016/wdc8-kforir.htm"},
+      {"line": "financialResult", "start": "2024-03-30", "end": "2024-06-28", "val": -102000000, "quote": "Without Flash, interest and other, net: (102) (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/106040/000010604025000030/a4ex991-pressreleaseq425.htm"},
+      {"line": "taxes", "start": "2023-07-01", "end": "2023-09-29", "val": -32000000, "quote": "Without Flash, income tax benefit: 32 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/106040/000010604025000016/wdc8-kforir.htm"},
+      {"line": "taxes", "start": "2023-09-30", "end": "2023-12-29", "val": 9000000, "quote": "Without Flash, income tax expense: 9 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/106040/000010604025000016/wdc8-kforir.htm"},
+      {"line": "taxes", "start": "2024-03-30", "end": "2024-06-28", "val": 53000000, "quote": "Without Flash, income tax expense: 53 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/106040/000010604025000016/wdc8-kforir.htm"}
     ]
   },
   "96943": {
@@ -1486,12 +1494,21 @@
   "200406": {
     "name": "JOHNSON & JOHNSON",
     "set": [
+      {"line": "ebit", "start": "2022-01-03", "end": "2022-04-03", "val": 5213000000, "quote": "Continuing operations, without Kenvue: earnings before taxes plus interest expense, 5,213 (US$ millions)", "url": "https://www.investor.jnj.com/investor-news/news-details/2023/Johnson--Johnson-Announces-Updated-Financials-and-2023-Guidance-Following-Completion-of-the-Kenvue-Separation/default.aspx"},
+      {"line": "ebit", "start": "2022-04-04", "end": "2022-07-03", "val": 5182000000, "quote": "Continuing operations, without Kenvue: earnings before taxes plus interest expense, 5,182 (US$ millions)", "url": "https://www.investor.jnj.com/investor-news/news-details/2023/Johnson--Johnson-Announces-Updated-Financials-and-2023-Guidance-Following-Completion-of-the-Kenvue-Separation/default.aspx"},
+      {"line": "ebit", "start": "2022-07-04", "end": "2022-10-02", "val": 5223000000, "quote": "Continuing operations, without Kenvue: earnings before taxes plus interest expense, 5,223 (US$ millions)", "url": "https://www.investor.jnj.com/investor-news/news-details/2023/Johnson--Johnson-Announces-Updated-Financials-and-2023-Guidance-Following-Completion-of-the-Kenvue-Separation/default.aspx"},
       {"line": "ebit", "start": "2022-01-03", "end": "2023-01-01", "val": 19635000000, "quote": "Earnings before taxes of continuing operations 19,359 + interest expense 276 (US$ millions)", "url": "https://www.investor.jnj.com/investor-news/news-details/2024/Johnson--Johnson-Reports-Q4-and-Full-Year-2023-Results/default.aspx"},
+      {"line": "ebit", "start": "2022-10-03", "end": "2023-01-01", "val": 4017000000, "quote": "Continuing operations, without Kenvue: earnings before taxes plus interest expense, 4,017 (US$ millions)", "url": "https://www.investor.jnj.com/investor-news/news-details/2023/Johnson--Johnson-Announces-Updated-Financials-and-2023-Guidance-Following-Completion-of-the-Kenvue-Separation/default.aspx"},
+      {"line": "ebit", "start": "2023-01-02", "end": "2023-04-02", "val": -1075000000, "quote": "Continuing operations, without Kenvue: earnings before taxes plus interest expense, -1,075 (US$ millions)", "url": "https://www.investor.jnj.com/investor-news/news-details/2023/Johnson--Johnson-Announces-Updated-Financials-and-2023-Guidance-Following-Completion-of-the-Kenvue-Separation/default.aspx"},
+      {"line": "ebit", "start": "2023-04-03", "end": "2023-07-02", "val": 6523000000, "quote": "Continuing operations, without Kenvue: earnings before taxes plus interest expense, 6,523 (US$ millions)", "url": "https://www.investor.jnj.com/investor-news/news-details/2023/Johnson--Johnson-Announces-Updated-Financials-and-2023-Guidance-Following-Completion-of-the-Kenvue-Separation/default.aspx"},
       {"line": "ebit", "start": "2023-07-03", "end": "2023-10-01", "val": 5409000000, "quote": "Earnings before taxes of continuing operations 5,217 + interest expense 192 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/200406/000020040623000102/jnj-20231001.htm"},
       {"line": "ebit", "start": "2023-01-02", "end": "2023-12-31", "val": 15834000000, "quote": "Earnings before taxes of continuing operations 15,062 + interest expense 772 (US$ millions)", "url": "https://www.investor.jnj.com/investor-news/news-details/2024/Johnson--Johnson-Reports-Q4-and-Full-Year-2023-Results/default.aspx"},
+      {"line": "ebit", "start": "2023-10-02", "end": "2023-12-31", "val": 4977000000, "quote": "Continuing operations: 15,834 for 2023 less nine months 10,857 (US$ millions)", "url": "https://www.investor.jnj.com/investor-news/news-details/2024/Johnson--Johnson-Reports-Q4-and-Full-Year-2023-Results/default.aspx"},
       {"line": "financialResult", "start": "2022-01-03", "end": "2023-01-01", "val": -276000000, "quote": "Interest expense: 276 (US$ millions)", "url": "https://www.investor.jnj.com/investor-news/news-details/2024/Johnson--Johnson-Reports-Q4-and-Full-Year-2023-Results/default.aspx"},
       {"line": "financialResult", "start": "2023-07-03", "end": "2023-10-01", "val": -192000000, "quote": "Interest expense: 192 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/200406/000020040623000102/jnj-20231001.htm"},
-      {"line": "financialResult", "start": "2023-01-02", "end": "2023-12-31", "val": -772000000, "quote": "Interest expense: 772 (US$ millions)", "url": "https://www.investor.jnj.com/investor-news/news-details/2024/Johnson--Johnson-Reports-Q4-and-Full-Year-2023-Results/default.aspx"}
+      {"line": "financialResult", "start": "2023-01-02", "end": "2023-12-31", "val": -772000000, "quote": "Interest expense: 772 (US$ millions)", "url": "https://www.investor.jnj.com/investor-news/news-details/2024/Johnson--Johnson-Reports-Q4-and-Full-Year-2023-Results/default.aspx"},
+      {"line": "taxes", "start": "2022-01-03", "end": "2022-04-03", "val": 632000000, "quote": "Continuing operations, without Kenvue: 632 (US$ millions)", "url": "https://www.investor.jnj.com/investor-news/news-details/2023/Johnson--Johnson-Announces-Updated-Financials-and-2023-Guidance-Following-Completion-of-the-Kenvue-Separation/default.aspx"},
+      {"line": "taxes", "start": "2022-04-04", "end": "2022-07-03", "val": 882000000, "quote": "Continuing operations, without Kenvue: 882 (US$ millions)", "url": "https://www.investor.jnj.com/investor-news/news-details/2023/Johnson--Johnson-Announces-Updated-Financials-and-2023-Guidance-Following-Completion-of-the-Kenvue-Separation/default.aspx"}
     ]
   },
   "75677": {
@@ -1499,20 +1516,23 @@
     "set": [
       {"line": "financialResult", "start": "2023-04-01", "end": "2023-06-30", "val": -16600000, "quote": "Income before taxes 267.8 less income from operations 284.4 (US$ millions)", "url": "https://ir.packagingcorp.com/news-releases/news-release-details/packaging-corporation-america-reports-second-quarter-2023"},
       {"line": "financialResult", "start": "2023-10-01", "end": "2023-12-31", "val": -13000000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: -13.0 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000075677.json"},
-      {"line": "taxes", "start": "2023-04-01", "end": "2023-06-30", "val": 65100000, "quote": "Provision for income taxes: (65.1) (US$ millions)", "url": "https://ir.packagingcorp.com/news-releases/news-release-details/packaging-corporation-america-reports-second-quarter-2023"}
+      {"line": "taxes", "start": "2023-04-01", "end": "2023-06-30", "val": 65100000, "quote": "Provision for income taxes: (65.1) (US$ millions)", "url": "https://ir.packagingcorp.com/news-releases/news-release-details/packaging-corporation-america-reports-second-quarter-2023"},
+      {"line": "taxes", "start": "2023-10-01", "end": "2023-12-31", "val": 59300000, "quote": "Provision for income taxes, fourth quarter of 2023: 59.3 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000075677.json"}
     ]
   },
   "350894": {
     "name": "SEI INVESTMENTS CO",
     "set": [
-      {"line": "da", "start": "2023-01-01", "end": "2023-12-31", "val": 74000000, "quote": "Depreciation 38.7 + amortization 35.3 (US$ millions)", "url": "https://www.seic.com/sites/default/files/2025-01/SEI-Q4-2024-Earnings-Release.pdf"},
+      {"line": "da", "start": "2023-07-01", "end": "2023-09-30", "val": 19000000, "quote": "Nine months 55.4 less six months 36.4 (US$ millions)", "url": "https://ir.seic.com/financial-reports/sec-filings/content/0000350894-23-000091/seic-20230930.htm"},
+      {"line": "da", "start": "2023-01-01", "end": "2023-12-31", "val": 74000000, "quote": "Amortization 38.7 + depreciation 35.3 (US$ millions)", "url": "https://www.seic.com/sites/default/files/2025-01/SEI-Q4-2024-Earnings-Release.pdf"},
       {"line": "da", "start": "2023-10-01", "end": "2023-12-31", "val": 18600000, "quote": "74.0 for 2023 less nine months (US$ millions)", "url": "https://www.seic.com/sites/default/files/2025-01/SEI-Q4-2024-Earnings-Release.pdf"},
       {"line": "da", "start": "2024-01-01", "end": "2024-03-31", "val": 18775000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 18.8 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000350894.json"},
       {"line": "da", "start": "2024-01-01", "end": "2024-12-31", "val": 75227000, "quote": "The cash flow of the year: 75.2 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000350894.json"},
       {"line": "da", "start": "2024-10-01", "end": "2024-12-31", "val": 18846000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 18.8 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000350894.json"},
       {"line": "da", "start": "2025-01-01", "end": "2025-03-31", "val": 18637000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 18.6 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000350894.json"},
       {"line": "da", "start": "2025-01-01", "end": "2025-12-31", "val": 77075000, "quote": "The cash flow of the year: 77.1 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000350894.json"},
-      {"line": "da", "start": "2025-10-01", "end": "2025-12-31", "val": 20927000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 20.9 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000350894.json"}
+      {"line": "da", "start": "2025-10-01", "end": "2025-12-31", "val": 20927000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 20.9 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000350894.json"},
+      {"line": "da", "start": "2026-01-01", "end": "2026-03-31", "val": 25600000, "quote": "Amortization 18.4 + depreciation 7.2 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000350894.json"}
     ]
   },
   "715957": {
@@ -1525,6 +1545,7 @@
   "1635088": {
     "name": "Roivant Sciences Ltd.",
     "set": [
+      {"line": "discontinued", "start": "2024-01-01", "end": "2024-03-31", "val": -87500000, "quote": "The year on the basis of the annual report for 2024, less its nine months: 227.6 - 315.1 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001635088.json"},
       {"line": "ebit", "start": "2023-04-01", "end": "2023-06-30", "val": -209700000, "quote": "Restated in the report for June of 2024: (209.7) (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001635088.json"},
       {"line": "ebit", "start": "2024-01-01", "end": "2024-03-31", "val": -206800000, "quote": "Fiscal 2023 on the basis of the annual report for 2024, less its nine months (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001635088.json"},
       {"line": "financialResult", "start": "2023-04-01", "end": "2023-06-30", "val": -33800000, "quote": "Restated in the report for June of 2024: (33.8) (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001635088.json"},
@@ -1543,19 +1564,15 @@
       {"line": "financialResult", "start": "2023-01-01", "end": "2023-03-31", "val": null, "why": "The taxes tagged for the year are on the basis before Nextracker was spun off"}
     ]
   },
-  "1512673": {
-    "name": "Block, Inc.",
-    "set": [
-      {"line": "financialResult", "start": "2023-10-01", "end": "2023-12-31", "val": null, "why": "The year is on a basis restated since, and its nine months are not"}
-    ]
-  },
   "1659166": {
     "name": "Fortive Corp",
     "set": [
+      {"line": "da", "start": "2024-06-29", "end": "2024-09-27", "val": 107800000, "quote": "Without Ralliant, three months ended September 27, 2024: 107.8 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001659166.json"},
+      {"line": "da", "start": "2024-09-28", "end": "2024-12-31", "val": 108100000, "quote": "Without Ralliant: 430.9 for 2024 less nine months 322.8 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001659166.json"},
       {"line": "financialResult", "start": "2024-01-01", "end": "2024-03-29", "val": null, "why": "The half and the year are stated with and without Ralliant"},
       {"line": "financialResult", "start": "2024-03-30", "end": "2024-06-28", "val": null, "why": "The half and the year are stated with and without Ralliant"},
-      {"line": "financialResult", "start": "2024-06-29", "end": "2024-09-27", "val": null, "why": "The half and the year are stated with and without Ralliant"},
-      {"line": "financialResult", "start": "2024-09-28", "end": "2024-12-31", "val": null, "why": "The half and the year are stated with and without Ralliant"}
+      {"line": "financialResult", "start": "2024-06-29", "end": "2024-09-27", "val": -62900000, "quote": "Without Ralliant: income before taxes 109.1 less operating income 172.0 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001659166.json"},
+      {"line": "financialResult", "start": "2024-09-28", "end": "2024-12-31", "val": -32000000, "quote": "Without Ralliant: income before taxes 180.2 (506.3 - 326.1) less operating income 212.2 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001659166.json"}
     ]
   },
   "1164863": {
@@ -1577,18 +1594,18 @@
       {"line": "da", "start": "2026-06-01", "end": "2026-08-31", "val": null, "why": "The nine months are filed as \"depreciation, amortization, and other\", and the year without the other"}
     ]
   },
-  "313927": {
-    "name": "CHURCH & DWIGHT CO INC /DE/",
-    "set": [
-      {"line": "da", "start": "2023-10-01", "end": "2023-12-31", "val": 51000000, "quote": "Depreciation 72.8 + amortization 124.3 less nine months 146.1 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000313927.json"}
-    ]
-  },
   "1692115": {
     "name": "Southwest Gas Holdings, Inc.",
     "set": [
+      {"line": "da", "start": "2023-01-01", "end": "2023-03-31", "val": 112500000, "quote": "Depreciation and amortization of the quarter as first reported, with Centuri as in the revenue shown: 112.5 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001692115.json"},
+      {"line": "da", "start": "2023-04-01", "end": "2023-06-30", "val": 111700000, "quote": "Depreciation and amortization of the quarter as first reported, with Centuri as in the revenue shown: 111.7 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001692115.json"},
+      {"line": "da", "start": "2023-07-01", "end": "2023-09-30", "val": 105500000, "quote": "Depreciation and amortization of the quarter as first reported, with Centuri as in the revenue shown: 105.5 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001692115.json"},
+      {"line": "da", "start": "2023-10-01", "end": "2023-12-31", "val": 111200000, "quote": "Depreciation and amortization of the quarter as first reported, with Centuri as in the revenue shown: 111.2 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001692115.json"},
       {"line": "da", "start": "2024-07-01", "end": "2024-09-30", "val": 107400000, "quote": "Depreciation and amortization as first reported, with Centuri: 107.4 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001692115.json"},
+      {"line": "discontinued", "start": "2024-07-01", "end": "2024-09-30", "val": 0, "quote": "As first reported, nothing apart: Centuri is in every line (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001692115.json"},
       {"line": "ebit", "start": "2024-07-01", "end": "2024-09-30", "val": 61500000, "quote": "Operating income as first reported, with Centuri as in the revenue shown: 61.5 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001692115.json"},
-      {"line": "financialResult", "start": "2024-07-01", "end": "2024-09-30", "val": -61000000, "quote": "As first reported, with Centuri: (61.0) (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001692115.json"}
+      {"line": "financialResult", "start": "2024-07-01", "end": "2024-09-30", "val": -61000000, "quote": "As first reported, with Centuri: (61.0) (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001692115.json"},
+      {"line": "taxes", "start": "2024-07-01", "end": "2024-09-30", "val": -2200000, "quote": "As first reported, with Centuri: benefit of 2.2 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001692115.json"}
     ]
   },
   "1632970": {
@@ -1597,6 +1614,138 @@
       {"line": "revenue", "start": "2023-04-01", "end": "2023-06-30", "val": 467600000, "quote": "Total revenues and grant income: 467.6 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/1632970/000163297023000078/gahr-20230630.htm"},
       {"line": "revenue", "start": "2023-07-01", "end": "2023-09-30", "val": 464200000, "quote": "Total revenues and grant income: 464.2 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/1632970/000163297023000101/gahr-20230930.htm"},
       {"line": "revenue", "start": "2023-10-01", "end": "2023-12-31", "val": 482600000, "quote": "Total revenues and grant income: 482.6 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/1632970/000163297023000101/gahr-20230930.htm"}
+    ]
+  },
+  "1599298": {
+    "name": "Summit Therapeutics Inc.",
+    "set": [
+      {"line": "ebit", "start": "2021-01-01", "end": "2021-12-31", "val": -86200000, "quote": "Operating loss: (86.2) (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001599298.json"},
+      {"line": "ebit", "start": "2022-01-01", "end": "2022-12-31", "val": -72100000, "quote": "Operating loss: (72.1) (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001599298.json"},
+      {"line": "ebit", "start": "2023-01-01", "end": "2023-12-31", "val": -609600000, "quote": "Operating loss: (609.6) (US$ millions)", "url": "https://s206.q4cdn.com/652410165/files/doc_news/2025/02/2025_PR_0224-_-Q4-and-YE-2024-Earnings-Press-Release-_-FINAL.pdf"},
+      {"line": "ebit", "start": "2023-10-01", "end": "2023-12-31", "val": -36200000, "quote": "Operating loss, three months ended December 31: (36.2) (US$ millions)", "url": "https://s206.q4cdn.com/652410165/files/doc_news/2025/02/2025_PR_0224-_-Q4-and-YE-2024-Earnings-Press-Release-_-FINAL.pdf"},
+      {"line": "ebit", "start": "2024-01-01", "end": "2024-03-31", "val": -42400000, "quote": "Operating loss of the quarter: (42.4) (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001599298.json"},
+      {"line": "ebit", "start": "2024-04-01", "end": "2024-06-30", "val": -59600000, "quote": "Operating loss of the quarter: (59.6) (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001599298.json"},
+      {"line": "ebit", "start": "2024-07-01", "end": "2024-09-30", "val": -58400000, "quote": "Operating loss of the quarter: (58.4) (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001599298.json"},
+      {"line": "ebit", "start": "2024-01-01", "end": "2024-12-31", "val": -226000000, "quote": "Operating loss: (226.0) (US$ millions)", "url": "https://s206.q4cdn.com/652410165/files/doc_news/2025/02/2025_PR_0224-_-Q4-and-YE-2024-Earnings-Press-Release-_-FINAL.pdf"},
+      {"line": "ebit", "start": "2024-10-01", "end": "2024-12-31", "val": -65600000, "quote": "Operating loss, three months ended December 31: (65.6) (US$ millions)", "url": "https://s206.q4cdn.com/652410165/files/doc_news/2025/02/2025_PR_0224-_-Q4-and-YE-2024-Earnings-Press-Release-_-FINAL.pdf"},
+      {"line": "financialResult", "start": "2021-01-01", "end": "2021-12-31", "val": null, "why": "The income before taxes is not in the filed facts, and the company stopped stating an operating loss in 2025"},
+      {"line": "financialResult", "start": "2022-01-01", "end": "2022-12-31", "val": null, "why": "The income before taxes is not in the filed facts, and the company stopped stating an operating loss in 2025"},
+      {"line": "financialResult", "start": "2023-01-01", "end": "2023-12-31", "val": null, "why": "The income before taxes is not in the filed facts, and the company stopped stating an operating loss in 2025"},
+      {"line": "financialResult", "start": "2024-01-01", "end": "2024-12-31", "val": 4700000, "quote": "Loss before taxes (221.3) less operating loss (226.0) (US$ millions)", "url": "https://s206.q4cdn.com/652410165/files/doc_news/2025/02/2025_PR_0224-_-Q4-and-YE-2024-Earnings-Press-Release-_-FINAL.pdf"}
+    ]
+  },
+  "37996": {
+    "name": "FORD MOTOR CO",
+    "set": [
+      {"line": "netIncome", "start": "2022-10-01", "end": "2022-12-31", "val": 1289000000, "quote": "Net income attributable to Ford, fourth quarter of 2022: 1,289 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/38009/000003800924000014/exhibit99tofordfebruary6.htm"},
+      {"line": "netIncome", "start": "2023-10-01", "end": "2023-12-31", "val": -526000000, "quote": "Net loss attributable to Ford, fourth quarter of 2023: (526) (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/38009/000003800924000014/exhibit99tofordfebruary6.htm"}
+    ]
+  },
+  "1069183": {
+    "name": "AXON ENTERPRISE, INC.",
+    "set": [
+      {"line": "da", "start": "2023-10-01", "end": "2023-12-31", "val": 10100000, "quote": "Depreciation and amortization: 32.6 for 2023 less nine months 22.6 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001069183.json"},
+      {"line": "da", "start": "2024-01-01", "end": "2024-12-31", "val": 48400000, "quote": "Depreciation and amortization, cash flow for 2024: 48.4 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/1069183/000106918325000015/axon-20250225xex991.htm"},
+      {"line": "da", "start": "2025-01-01", "end": "2025-12-31", "val": 83200000, "quote": "Depreciation and amortization, cash flow for 2025: 83.2 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001069183.json"}
+    ]
+  },
+  "1757898": {
+    "name": "STERIS plc",
+    "set": [
+      {"line": "ebit", "start": "2023-01-01", "end": "2023-03-31", "val": 233700000, "quote": "Income from operations, continuing operations, three months ended March 31, 2023: 233.7 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/1757898/000175789824000005/ste03312024ex991do.htm"},
+      {"line": "ebit", "start": "2024-01-01", "end": "2024-03-31", "val": 220300000, "quote": "Income from operations, continuing operations, three months ended March 31, 2024: 220.3 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/1757898/000175789824000005/ste03312024ex991do.htm"}
+    ]
+  },
+  "1019849": {
+    "name": "PENSKE AUTOMOTIVE GROUP, INC.",
+    "set": [
+      {"line": "da", "start": "2024-10-01", "end": "2024-12-31", "val": 41800000, "quote": "Depreciation, fourth quarter of 2024 as restated: 41.8 (US$ millions)", "url": "https://s203.q4cdn.com/686706497/files/doc_financials/2025/q4/PAG_4Q25-Earnings-Release_Press-Release_FINAL.pdf"},
+      {"line": "da", "start": "2025-10-01", "end": "2025-12-31", "val": 44800000, "quote": "Depreciation, fourth quarter of 2025: 44.8 (US$ millions)", "url": "https://s203.q4cdn.com/686706497/files/doc_financials/2025/q4/PAG_4Q25-Earnings-Release_Press-Release_FINAL.pdf"},
+      {"line": "ebit", "start": "2024-10-01", "end": "2024-12-31", "val": 347300000, "quote": "Operating income, fourth quarter of 2024 as restated: 347.3 (US$ millions)", "url": "https://s203.q4cdn.com/686706497/files/doc_financials/2025/q4/PAG_4Q25-Earnings-Release_Press-Release_FINAL.pdf"},
+      {"line": "financialResult", "start": "2024-10-01", "end": "2024-12-31", "val": -19200000, "quote": "Income before taxes 328.1 less operating income 347.3 (US$ millions)", "url": "https://s203.q4cdn.com/686706497/files/doc_financials/2025/q4/PAG_4Q25-Earnings-Release_Press-Release_FINAL.pdf"},
+      {"line": "financialResult", "start": "2025-10-01", "end": "2025-12-31", "val": -19500000, "quote": "Income before taxes 255.5 less operating income 275.0 (US$ millions)", "url": "https://s203.q4cdn.com/686706497/files/doc_financials/2025/q4/PAG_4Q25-Earnings-Release_Press-Release_FINAL.pdf"}
+    ]
+  },
+  "313927": {
+    "name": "CHURCH & DWIGHT CO INC /DE/",
+    "set": [
+      {"line": "da", "start": "2023-10-01", "end": "2023-12-31", "val": 58300000, "quote": "225.2 for 2023 less nine months 166.9 (52.8 + 114.1) (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/313927/000095017023058681/chd-20230930.htm"},
+      {"line": "da", "start": "2026-01-01", "end": "2026-03-31", "val": 62900000, "quote": "Depreciation plus amortization, cash flow, the year to date less the quarters before: 62.9 (US$ millions)", "url": "https://s203.q4cdn.com/233583214/files/doc_earnings/2026/q1/earnings-result/PressRelease.pdf"},
+      {"line": "da", "start": "2026-04-01", "end": "2026-06-30", "val": 64300000, "quote": "Depreciation plus amortization, cash flow, the year to date less the quarters before: 64.3 (US$ millions)", "url": "https://s203.q4cdn.com/233583214/files/doc_earnings/2026/q2/earnings-result/Press-Release-Q2-2026.pdf"},
+      {"line": "da", "start": "2026-07-01", "end": "2026-09-30", "val": 65600000, "quote": "Depreciation plus amortization, cash flow, the year to date less the quarters before: 65.6 (US$ millions)", "url": "https://s203.q4cdn.com/233583214/files/doc_news/Church--Dwight-Delivers-Strong-Third-Quarter-Results-2026.pdf"}
+    ]
+  },
+  "750004": {
+    "name": "Light & Wonder, Inc.",
+    "set": [
+      {"line": "financialResult", "start": "2023-10-01", "end": "2023-12-31", "val": -90000000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: -90.0 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000750004.json"},
+      {"line": "taxes", "start": "2023-10-01", "end": "2023-12-31", "val": -2000000, "quote": "Income tax benefit, fourth quarter of 2023: 2 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000750004.json"}
+    ]
+  },
+  "1856437": {
+    "name": "Victoria's Secret & Co.",
+    "set": [
+      {"line": "financialResult", "start": "2025-11-02", "end": "2026-01-31", "val": -14000000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: -14.0 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001856437.json"},
+      {"line": "taxes", "start": "2025-11-02", "end": "2026-01-31", "val": 15000000, "quote": "Provision for income taxes, fourth quarter of fiscal 2025: 15 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001856437.json"}
+    ]
+  },
+  "1604821": {
+    "name": "Natera, Inc.",
+    "set": [
+      {"line": "da", "start": "2025-01-01", "end": "2025-03-31", "val": 9237000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 9.2 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001604821.json"},
+      {"line": "da", "start": "2025-04-01", "end": "2025-06-30", "val": 9859000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 9.9 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001604821.json"},
+      {"line": "da", "start": "2025-07-01", "end": "2025-09-30", "val": 10292000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 10.3 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001604821.json"},
+      {"line": "da", "start": "2025-10-01", "end": "2025-12-31", "val": 12376000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 12.4 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001604821.json"},
+      {"line": "da", "start": "2026-01-01", "end": "2026-03-31", "val": 14500000, "quote": "Depreciation and amortization, cash flow, first quarter: 14.5 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001604821.json"},
+      {"line": "da", "start": "2026-04-01", "end": "2026-06-30", "val": 15500000, "quote": "Depreciation and amortization, cash flow, six months 30.0 less 14.5 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001604821.json"},
+      {"line": "da", "start": "2026-07-01", "end": "2026-09-30", "val": 16300000, "quote": "Depreciation and amortization, cash flow, nine months 46.3 less 30.0 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001604821.json"}
+    ]
+  },
+  "1601046": {
+    "name": "Keysight Technologies, Inc.",
+    "set": [
+      {"line": "da", "start": "2024-11-01", "end": "2025-01-31", "val": 66000000, "quote": "Depreciation plus amortization of the quarter: 66 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001601046.json"},
+      {"line": "da", "start": "2025-02-01", "end": "2025-04-30", "val": 68000000, "quote": "Depreciation plus amortization of the quarter: 68 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001601046.json"},
+      {"line": "da", "start": "2025-05-01", "end": "2025-07-31", "val": 67000000, "quote": "Depreciation plus amortization of the quarter: 67 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001601046.json"},
+      {"line": "da", "start": "2024-11-01", "end": "2025-10-31", "val": 276000000, "quote": "Depreciation 131 + amortization of acquisition-related intangibles 145 (US$ millions)", "url": "https://investor.keysight.com/investor-news-and-events/financial-press-releases/press-release-details/2025/Keysight-Technologies-Reports-Fourth-Quarter-and-Fiscal-Year-2025-Results/default.aspx"},
+      {"line": "da", "start": "2025-08-01", "end": "2025-10-31", "val": 75000000, "quote": "Depreciation plus amortization of the quarter: 75 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001601046.json"}
+    ]
+  },
+  "887343": {
+    "name": "COLUMBIA BANKING SYSTEM, INC.",
+    "set": [
+      {"line": "da", "start": "2025-01-01", "end": "2025-03-31", "val": 35000000, "quote": "Depreciation, amortization and accretion plus amortization of intangibles, cash flow of the quarter: 35.0 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000887343.json"},
+      {"line": "da", "start": "2025-04-01", "end": "2025-06-30", "val": 32900000, "quote": "Depreciation, amortization and accretion plus amortization of intangibles, cash flow of the quarter: 32.9 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000887343.json"},
+      {"line": "da", "start": "2025-07-01", "end": "2025-09-30", "val": 34100000, "quote": "Depreciation, amortization and accretion plus amortization of intangibles, cash flow of the quarter: 34.1 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000887343.json"},
+      {"line": "da", "start": "2025-10-01", "end": "2025-12-31", "val": 39000000, "quote": "Depreciation, amortization and accretion plus amortization of intangibles, cash flow of the quarter: 39.0 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000887343.json"}
+    ]
+  },
+  "823768": {
+    "name": "WASTE MANAGEMENT INC",
+    "set": [
+      {"line": "da", "start": "2025-01-01", "end": "2025-03-31", "val": 656000000, "quote": "Depreciation, depletion and amortization as first reported: 656, the definition of the other quarters of 2025 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000823768.json"}
+    ]
+  },
+  "1520262": {
+    "name": "Alkermes plc.",
+    "set": [
+      {"line": "ebit", "start": "2023-10-01", "end": "2023-12-31", "val": 54600000, "quote": "Operating income from continuing operations, fourth quarter of 2023: 54.6 (US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/1520262/000095017024015597/alks-ex99_1.htm"}
+    ]
+  },
+  "36966": {
+    "name": "FIRST HORIZON CORP",
+    "set": [
+      {"line": "da", "start": "2024-01-01", "end": "2024-03-31", "val": 26000000, "quote": "Three months ended March 31, 2024: 26 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000036966.json"}
+    ]
+  },
+  "1140859": {
+    "name": "Cencora, Inc.",
+    "set": [
+      {"line": "da", "start": "2022-10-01", "end": "2023-09-30", "val": 963900000, "quote": "Depreciation and amortization, cash flow of the fiscal year: 963.9 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001140859.json"},
+      {"line": "da", "start": "2023-10-01", "end": "2024-09-30", "val": 1092000000, "quote": "Depreciation and amortization, cash flow of the fiscal year: 1,092.0 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001140859.json"},
+      {"line": "da", "start": "2024-07-01", "end": "2024-09-30", "val": 277000000, "quote": "Depreciation and amortization, income statement of the quarter: 277.0 (US$ millions)", "url": "https://investor.cencora.com/news/news-details/2024/Cencora-Reports-Fiscal-2024-Fourth-Quarter-and-Year-End-Results/default.aspx"},
+      {"line": "da", "start": "2024-10-01", "end": "2025-09-30", "val": 1051100000, "quote": "Depreciation and amortization, cash flow of the fiscal year: 1,051.1 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001140859.json"},
+      {"line": "da", "start": "2025-10-01", "end": "2026-09-30", "val": 1045400000, "quote": "Depreciation and amortization, cash flow of the fiscal year: 1,045.4 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001140859.json"}
     ]
   },
   "1820953": {
@@ -1625,15 +1774,6 @@
       {"line": "da", "start": "2025-04-01", "end": "2025-06-30", "val": 147748000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 147.7 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001360604.json"},
       {"line": "da", "start": "2025-07-01", "end": "2025-09-30", "val": 137841000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 137.8 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001360604.json"},
       {"line": "da", "start": "2025-10-01", "end": "2025-12-31", "val": 127408000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 127.4 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001360604.json"}
-    ]
-  },
-  "1604821": {
-    "name": "Natera, Inc.",
-    "set": [
-      {"line": "da", "start": "2025-01-01", "end": "2025-03-31", "val": 9237000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 9.2 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001604821.json"},
-      {"line": "da", "start": "2025-04-01", "end": "2025-06-30", "val": 9859000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 9.9 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001604821.json"},
-      {"line": "da", "start": "2025-07-01", "end": "2025-09-30", "val": 10292000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 10.3 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001604821.json"},
-      {"line": "da", "start": "2025-10-01", "end": "2025-12-31", "val": 12376000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 12.4 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001604821.json"}
     ]
   },
   "1324948": {
@@ -1677,16 +1817,85 @@
       {"line": "da", "start": "2024-10-01", "end": "2024-12-31", "val": 3661000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: 3.7 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001562088.json"}
     ]
   },
-  "750004": {
-    "name": "Light & Wonder, Inc.",
-    "set": [
-      {"line": "financialResult", "start": "2023-10-01", "end": "2023-12-31", "val": -90000000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: -90.0 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000750004.json"}
-    ]
+  "320193": {
+    "name": "Apple Inc.",
+    "only": {"da": "DepreciationDepletionAndAmortization"}
   },
-  "1856437": {
-    "name": "Victoria's Secret & Co.",
-    "set": [
-      {"line": "financialResult", "start": "2025-11-02", "end": "2026-01-31", "val": -14000000, "quote": "The fiscal year to date less the quarters before, from the reports of the period: -14.0 (US$ millions)", "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001856437.json"}
-    ]
+  "1045810": {
+    "name": "NVIDIA CORP",
+    "only": {"da": "DepreciationDepletionAndAmortization"}
+  },
+  "319201": {
+    "name": "KLA CORP",
+    "only": {"da": "DepreciationDepletionAndAmortization"}
+  },
+  "804328": {
+    "name": "QUALCOMM INC/DE",
+    "only": {"da": "DepreciationDepletionAndAmortization"}
+  },
+  "14272": {
+    "name": "BRISTOL MYERS SQUIBB CO",
+    "only": {"da": "DepreciationDepletionAndAmortization"}
+  },
+  "1039684": {
+    "name": "ONEOK INC /NEW/",
+    "only": {"da": "DepreciationDepletionAndAmortization"}
+  },
+  "60667": {
+    "name": "LOWES COMPANIES INC",
+    "only": {"da": "DepreciationDepletionAndAmortization"}
+  },
+  "1283699": {
+    "name": "T-Mobile US, Inc.",
+    "only": {"da": "DepreciationDepletionAndAmortization"}
+  },
+  "64803": {
+    "name": "CVS HEALTH Corp",
+    "only": {"da": "DepreciationDepletionAndAmortization"}
+  },
+  "721371": {
+    "name": "CARDINAL HEALTH INC",
+    "only": {"da": "DepreciationDepletionAndAmortization"}
+  },
+  "18230": {
+    "name": "CATERPILLAR INC",
+    "only": {"da": "DepreciationDepletionAndAmortization"}
+  },
+  "1020569": {
+    "name": "IRON MOUNTAIN INC",
+    "only": {"da": "DepreciationDepletionAndAmortization"}
+  },
+  "1718512": {
+    "name": "Gates Industrial Corp Ltd.",
+    "only": {"da": "DepreciationDepletionAndAmortization"}
+  },
+  "912615": {
+    "name": "URBAN OUTFITTERS INC",
+    "only": {"da": "DepreciationAndAmortization"}
+  },
+  "1372612": {
+    "name": "BOX INC",
+    "only": {"da": "DepreciationAndAmortization"}
+  },
+  "1781335": {
+    "name": "Otis Worldwide Corp",
+    "only": {"da": "DepreciationAmortizationAndAccretionNet"}
+  },
+  "1366868": {
+    "name": "Globalstar, Inc.",
+    "only": {"da": "DepreciationAmortizationAndAccretionNet"}
+  },
+  "899051": {
+    "name": "ALLSTATE CORP",
+    "only": {"da": "DepreciationAmortizationAndAccretionNet"}
+  },
+  "1267238": {
+    "name": "ASSURANT, INC.",
+    "only": {"da": "DepreciationAmortizationAndAccretionNet"}
+  },
+  "38777": {
+    "name": "FRANKLIN TEMPLETON INC",
+    "only": {"da": "DepreciationDepletionAndAmortization"},
+    "with": {"DepreciationDepletionAndAmortization": "AmortizationOfIntangibleAssets"}
   }
 }
