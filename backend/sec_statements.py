@@ -26,6 +26,7 @@ YEARS = 10
 # The 40-F is a Canadian company's annual report (Shopify's until 2021).
 FORMS = ('10-K', '10-Q', '20-F', '40-F', '10-K/A', '10-Q/A')
 # A bank's total revenue, for the many that don't tag one: net interest income plus noninterest income, of one filing.
+BETWEEN = 'IncomeBeforeTaxesLessOperatingIncome'
 BANK_REVENUE, BANK_PARTS = 'NetInterestAndNoninterestIncome', ('InterestIncomeExpenseNet', 'NoninterestIncome')
 COMMON, COMMON_AS_WHOLE = 'NetIncomeLossAvailableToCommonStockholdersBasic', 'NetIncomeWithoutPreferredDividends'
 OTHER_DA = 'OtherDepreciationAndAmortization'
@@ -52,6 +53,7 @@ FLOW_TAGS = {
     'equityMethod': ('IncomeLossFromEquityMethodInvestments',),
     'domestic': ('IncomeLossFromContinuingOperationsBeforeIncomeTaxesDomestic',),
     'foreign': ('IncomeLossFromContinuingOperationsBeforeIncomeTaxesForeign',),
+    'between': (BETWEEN,),  # the income before taxes less the operating income of the same report, made in _filed
     'netInterest': ('InterestIncomeExpenseNonoperatingNet', 'InterestIncomeExpenseNet'),
     'taxes': ('IncomeTaxExpenseBenefit',),
     'discontinued': ('IncomeLossFromDiscontinuedOperationsNetOfTax',),
@@ -272,7 +274,8 @@ def _new_calendar(entries):
 
 
 def _one_basis(tags):
-    """({tag: entries}, {year ends whose last quarter can't be told}, {year ends put on a new basis}) of one line, for a year first reported without a
+    """({tag: entries}, {year ends whose last quarter can't be told}, {year end put on a new basis: (start,
+    end of the nine months, day of the annual report)}) of one line, for a year first reported without a
     business that the reports of its months still held (Occidental's 2025).
 
     That annual report restates the year before too, while the report of the nine months left theirs as they were. The
@@ -290,7 +293,7 @@ def _one_basis(tags):
         if report not in filed or report == min(filed):
             return None
         return min((b / a - 1 for a in filed[min(filed)] for b in filed[report] if a), key=abs, default=None)
-    unknown, rebased = set(), set()
+    unknown, rebased = set(), {}
     for year in [k for k in spans if _days(*k) >= 340]:
         report, prior = min(spans[year]), near(year, _days(*year), year[1])
         nine = next((k for k in spans if k[0] == year[0] and 240 <= _days(*k) <= 300), None)
@@ -307,10 +310,53 @@ def _one_basis(tags):
         if any(f > report and fits(shift(nine, f)) for f in spans[nine]):
             months = {k for k in spans if k[0] == year[0] and k[1] <= nine[1]}
             tags = {tag: _later(entries, months, report) for tag, entries in tags.items()}
-            rebased.add(year[1])
+            rebased[year[1]] = year[0], nine[1], report
         else:
             unknown.add(year[1])
     return tags, unknown, rebased
+
+
+def _follow(tags, unknown, rebased, sales):
+    """The same for a line beside a revenue that was put on a new basis, where its own figures don't tell (a business sold at
+    a loss, or with no profit): its months are the ones restated since, or the last quarter can't be told."""
+    unknown, rebased = set(unknown), dict(rebased)
+    for end, (start, nine, report) in sales.items():
+        if end in rebased or end in unknown:
+            continue
+        months = {k for entries in tags.values() for e in entries if (k := _span(e)) and k[0] == start and k[1] <= nine}
+        closing = [e for entries in tags.values() for e in entries if (k := _span(e)) and k in months and k[1] == nine and _days(*k) >= 240]
+        if any((e.get('filed') or '') > report for e in closing):
+            tags = {tag: _later(entries, months, report) for tag, entries in tags.items()}
+            rebased[end] = start, nine, report
+        elif closing:
+            unknown.add(end)
+    return tags, unknown, rebased
+
+
+def _in_scale(entries):
+    """The entries without the ones a report gives a thousand times larger or smaller than most others give that period
+    (Coherent's 2023 depreciation, 681.7 million in three reports and billion in the last)."""
+    spans = {}
+    for e in entries:
+        if key := _span(e):
+            spans.setdefault(key, []).append(abs(float(e['val'])))
+    off = lambda v, others: 2 * sum(0.99 <= v / o / x <= 1.01 for o in others if o for x in (1e3, 1e-3)) > len(others)
+    return [e for e in entries if not ((key := _span(e)) and len(spans[key]) > 2 and off(abs(float(e['val'])), spans[key]))]
+
+
+def _between(out):
+    """The entries of BETWEEN: the financial result, whichever report it comes from, is between two lines of that report."""
+    lines = lambda tag: {(k, e.get('filed') or ''): e for e in ((out.get(tag) or {}).get('units') or {}).get('USD') or [] if (k := _span(e))}
+    pretax, ebit = {}, lines(FLOW_TAGS['ebit'][0])
+    for found in sorted((lines(tag) for tag in FLOW_TAGS['pretax']), key=len):
+        pretax.update(found)
+    last = lambda found: {k: e for (k, _), e in sorted(found.items(), key=lambda x: x[0][1])}
+    pairs = {(k, f): (e, ebit[k, f]) for (k, f), e in pretax.items() if (k, f) in ebit}
+    latest = last(pretax), last(ebit)
+    for (k, f), e in (*pretax.items(), *ebit.items()):  # a published figure from sec_extra.json has no report
+        if not f and k in latest[0] and k in latest[1]:
+            pairs[k, f] = latest[0][k], latest[1][k]
+    return [{**max(pair, key=lambda e: e.get('filed') or ''), 'val': pair[0]['val'] - pair[1]['val']} for pair in pairs.values()]
 
 
 def _later(entries, periods, report):
@@ -324,11 +370,22 @@ def _filed(facts):
     a bank's total revenue. facts isn't changed."""
     out = dict(facts)
     usd = lambda tag: ((facts.get(tag) or {}).get('units') or {}).get('USD') or []
-    for field, tags in FLOW_TAGS.items():
-        every = {tag: _new_calendar(_well_dated(entries)) for tag in tags if (entries := usd(tag))}
-        lines, unknown, rebased = _one_basis(every) if field in RESTATED else (every, (), ())
+    sales = {}
+    for field, tags in FLOW_TAGS.items():  # the revenue comes first
+        every = {tag: _new_calendar(_well_dated(_in_scale(entries))) for tag in tags if (entries := usd(tag))}
+        if field == 'pretax' and len(every) == 2:  # one before and one after the part in other companies' profit: the usual one
+            few, usual = sorted(every, key=lambda tag: len(every[tag]))
+            held = {(_span(e), e.get('filed')) for e in every[usual]}
+            every[few] = [e for e in every[few] if (_span(e), e.get('filed')) not in held]
+        lines, unknown, rebased = _one_basis(every) if field in RESTATED else (every, (), {})
+        if field == 'revenue':
+            sales = rebased
+        elif sales and field in (*RESTATED, 'da', *PARTS):
+            lines, unknown, rebased = _follow(lines, unknown, rebased, sales)
         for tag, entries in lines.items():  # every: with the reports that _one_basis leaves out, for _pairs
             out[tag] = {'units': {**facts[tag]['units'], 'USD': entries}, 'unknown': unknown, 'rebased': rebased, 'every': every[tag]}
+    if between := _between(out):
+        out[BETWEEN] = {'units': {'USD': between}, 'unknown': {*out[FLOW_TAGS['ebit'][0]]['unknown'], *(e for tag in FLOW_TAGS['pretax'] if tag in out for e in out[tag]['unknown'])}}
     net, other = ({(k, e.get('filed')): e for e in ((out.get(tag) or {}).get('units') or {}).get('USD') or [] if (k := _span(e))} for tag in BANK_PARTS)
     total = [{**e, 'val': e['val'] + other[k]['val']} for k, e in net.items() if k in other]
     if total:
@@ -348,6 +405,13 @@ def _filed(facts):
     last = max(stated.keys() & common.keys(), key=lambda k: (k[1], _days(*k)), default=None)
     if common and (last is None or abs(stated[last] - common[last]) <= 0.001 * abs(stated[last])):
         out[COMMON_AS_WHOLE] = out[COMMON]
+    # Where a report tags only the common shares' part, it is the net income before the whole one is, with the part of
+    # other owners in it (Freeport's 2025: 2,204 million, and 4,152 with theirs).
+    parent = _series(out, FLOW_TAGS['netIncome'][:1], False)
+    shared = parent.keys() & common.keys()
+    if len(shared) >= 4 and all(abs(parent[k] - common[k]) <= 0.001 * abs(parent[k]) for k in shared):
+        net = out[FLOW_TAGS['netIncome'][0]]
+        net['units'] = {**net['units'], 'USD': [*net['units']['USD'], *(e for e in out[COMMON]['units']['USD'] if _span(e) and _span(e) not in parent)]}
     return out
 
 
@@ -457,12 +521,14 @@ def _with_extra(cik, facts):
     """The us-gaap facts with the figures of sec_extra.json in the periods the SEC's file lacks; facts isn't changed."""
     more = dict(_extra().get(str(cik)) or {})
     more.pop('name', None)
+    more.pop('plain', None)
     alone = more.pop('only', None) or {}
     dropped = {t for line, tag in alone.items() for t in (*FLOW_TAGS[line], *(t for k in PARTS if line == 'da' for t in FLOW_TAGS[k])) if t != tag}
     out = {tag: fact for tag, fact in facts.items() if tag not in dropped}
     for tag, entries in more.items():
         units = (facts.get(tag) or {}).get('units') or {}
-        filed = units.get('USD') or []
+        instead = {(e['start'], e['end']) for e in entries if e.get('instead')}  # the SEC's file has it wrong, and the entry says why
+        filed = [e for e in units.get('USD') or [] if not instead or not isinstance(e, dict) or (e.get('start'), e.get('end')) not in instead]
         known = {(e.get('start'), e.get('end')) for e in filed if isinstance(e, dict) and e.get('form') in FORMS}
         out[tag] = {'units': {**units, 'USD': [*filed, *(e for e in entries if (e['start'], e['end']) not in known)]}}
     return out
@@ -916,8 +982,10 @@ def rows(symbol, period):
         last = date.fromisoformat(years[-1][1])
         under_way = [((last + timedelta(days=1)).isoformat(), (last + timedelta(days=371)).isoformat())]
     read = {k: _flow(facts, k, years + under_way) for k in FLOW_TAGS if k not in PARTS}
+    _add_up(read, facts, years)
     _before_taxes(read, max((e['end'] for tag in facts if tag.startswith(MINORITY) for e in ((facts[tag].get('units') or {}).get('USD') or [])
-                             if isinstance(e, dict) and e.get('end') and e.get('val')), default=''))
+                             if isinstance(e, dict) and e.get('end') and e.get('val')), default=''),
+                  bool((_extra().get(str(cik)) or {}).get('plain')))
     _derived(read, bool(_series(facts, STOCK_TAGS['currentLiabilities'], True)), cik in INTEREST_IN_OTHER)
     # A small restatement of the D&A may be a large part of it and still nothing beside the EBITDA (eBay): then only the
     # EBITDA has a number.
@@ -1024,7 +1092,49 @@ def rows(symbol, period):
     return out
 
 
-def _before_taxes(read, minority):
+def _add_up(read, facts, years):
+    """The quarters of a year on the basis of its latest total, in place, where the revenue's add up and a line's don't.
+
+    A report restates its own quarter and months of a year before, not that year's first or last quarter (Kimberly-Clark's
+    2024 without its tissue business): these are then the restated half less the second quarter, and the year less the
+    restated nine months. They count when the nine months are the three quarters. A last quarter worked out here that
+    still leaves the sum off the year is on neither basis, and has no figure."""
+    revenue, sales, _, _ = read['revenue']
+    ends = {}
+    for fs, fe in years:
+        mine = sorted(e for e in revenue if fs < e <= fe)
+        if len(mine) == 4 and mine[-1] == fe and sales.get(fe) and all(revenue[e] is not None and not math.isnan(revenue[e]) for e in mine) \
+                and abs(sum(revenue[e] for e in mine) - sales[fe]) <= 0.005 * abs(sales[fe]):
+            ends[fs, fe] = mine
+    for field in ('ebit', 'pretax', 'between', 'da', 'interestExpense', 'netInterest', 'taxes'):
+        quarters, full = read[field][:2]
+        size = lambda fe: abs(full[fe]) if field != 'between' else max(abs(full[fe]), abs(read['ebit'][1].get(fe) or 0))
+        flows = [_series(facts, (tag,), False) for tag in FLOW_TAGS[field]]
+        for (fs, fe), (first, second, third, last) in ends.items():
+            if full.get(fe) is None or math.isnan(full[fe]):
+                continue
+            off = lambda values: abs(sum(values) - full[fe]) > 0.02 * size(fe)
+            shown = [quarters.get(e) for e in (first, second, third, last)]
+            if any(v is None or math.isnan(v) for v in shown) or not off(shown):
+                continue
+            for flow in flows:
+                own = lambda e: next((v for (s, d), v in flow.items() if d == e and _days(s, d) <= 100 and s > fs or d == e == first and s == fs), None)
+                year, nine, half = flow.get((fs, fe)), flow.get((fs, third)), flow.get((fs, second))
+                if None in (year, nine, own(second), own(third)) or abs(year - full[fe]) > 0.001 * size(fe):
+                    continue
+                opening = next((v for v in (own(first), half - own(second) if half is not None else None) if v is not None and abs(v + own(second) + own(third) - nine) <= 0.003 * size(fe)), None)
+                if opening is not None:
+                    quarters.update({first: opening, second: own(second), third: own(third), last: year - nine})
+                    break
+            else:
+                if field == 'da' and abs(sum(shown) - full[fe]) > 0.2 * size(fe):  # the cash flows of its months hold the business sold
+                    for e in (first, second, third, last):
+                        del quarters[e]
+                elif not any(e == last and _days(s, e) <= 100 for flow in flows for s, e in flow):
+                    del quarters[last]
+
+
+def _before_taxes(read, minority, plain=False):
     """The income before taxes where no filing tags it: the net income plus the taxes, in place; it leaves the lines it uses.
 
     What companies put between the two differs (their part in other companies' profit, a business sold), so the way that
@@ -1032,7 +1142,7 @@ def _before_taxes(read, minority):
     company with none to check against needs neither line nor, with other owners in its subsidiaries, a net income of its own
     alone. And the filed "other income", alone or less the interest, has to agree, or something else stands between them
     (Amazon's part in Rivian, TTM's sold business). minority: the last date it had such
-    owners."""
+    owners. plain: sec_extra.json says that its statement has nothing between the two (Eversource)."""
     profit, apart, home, abroad = (read.pop(k) for k in ('profit', 'equityMethod', 'domestic', 'foreign'))
     pretax, own, taxes, sold = (read[k] for k in ('pretax', 'netIncome', 'taxes', 'discontinued'))
     known = lambda values, e: values.get(e) is not None and not math.isnan(values[e])
@@ -1049,15 +1159,24 @@ def _before_taxes(read, minority):
             pretax[1].setdefault(e, home[1][e] + abroad[1][e])
     checks = [(i, e) for i in (0, 1) for e in pretax[i] if known(pretax[i], e) and known(taxes[i], e) and whole(i, e) is not None]
     right = lambda way: all(abs(whole(i, e) + taxes[i][e] - way(i, e) - pretax[i][e]) <= 0.005 * max(abs(pretax[i][e]), abs(or_none(read['ebit'][i], e))) for i, e in checks)
-    if checks:
+    other, spent, net, ebit = (read[k] for k in ('financialResult', 'interestExpense', 'netInterest', 'ebit'))
+    if plain:
+        way = ways[1]
+    elif checks:
         way = next((w for w in ways if right(w)), None)
+    elif any(apart[i] or any(sold[i].values()) for i in range(3)):
+        # Eversource: the operating income, the "other income" and the interest say which.
+        dates = [(i, e) for i in (0, 1) for e in taxes[i] if known(taxes[i], e) and whole(i, e) is not None and known(ebit[i], e) and known(other[i], e) and known(spent[i], e)]
+        fits = lambda way: all(abs(whole(i, e) + taxes[i][e] - way(i, e) - ebit[i][e] - other[i][e] + abs(spent[i][e])) <= 0.01 * abs(ebit[i][e]) for i, e in dates)
+        way = next((w for w in ways if len(dates) >= 4 and fits(w)), None)
     else:
-        way = None if any(apart[i] or any(sold[i].values()) for i in range(3)) else ways[1]
+        way = ways[1]
     if not way:
         return
-    other, spent, net, ebit = (read[k] for k in ('financialResult', 'interestExpense', 'netInterest', 'ebit'))
 
     def agrees(i, e, value):
+        if plain:
+            return True
         if not known(ebit[i], e):
             return bool(checks)
         if not known(other[i], e):
@@ -1083,16 +1202,19 @@ def _derived(read, classified, interest_in_other):
     A company that has stated no operating income for a year (Nike, J&J, Merck) gets its earnings before interest and taxes: the
     income before taxes plus the interest. classified: whether its balance sheet has current liabilities; one without is
     a lender's or a lessor's (Deere, banks), for whom interest is a cost of the business."""
-    pretax, net, spent, other, ebit = (read[k] for k in ('pretax', 'netInterest', 'interestExpense', 'financialResult', 'ebit'))
-    del read['pretax'], read['netInterest']
+    pretax, net, spent, other, ebit, between = (read[k] for k in ('pretax', 'netInterest', 'interestExpense', 'financialResult', 'ebit', 'between'))
+    del read['pretax'], read['netInterest'], read['between']
     known = lambda values, e: values.get(e) is not None and not math.isnan(values[e])
     close = lambda a, b, size: abs(a - b) <= 0.01 * max(abs(a), abs(b), abs(size))
     last = max((e for i in (0, 1) for e in pretax[i] if known(pretax[i], e)), default=None)
-    since = (date.fromisoformat(last) - timedelta(days=370)).isoformat() if last else ''
-    latest = lambda flow: max((e for i in (0, 1) for e in flow[i] if known(flow[i], e)), default='')
-    gross = latest(spent) >= latest(net)
+    since = (date.fromisoformat(last) - timedelta(days=360)).isoformat() if last else ''
+    covers = lambda flow: sum(known(flow[i], e) and known(pretax[i], e) for i in (0, 1) for e in flow[i])
+    gross = covers(spent) >= covers(net)
+    both = [abs(spent[i][e] + net[i][e]) <= 0.01 * abs(net[i][e]) for i in (0, 1) for e in net[i] if known(net[i], e) and known(spent[i], e)]
+    alike = bool(both) and all(both)  # then one stands in for the other where it is missing
     if last and classified and not any(known(ebit[i], e) for i in (0, 1) for e in ebit[i] if e > since):
         for i in range(3):
+            between[i].clear()
             ebit[i].clear()  # one meaning for the whole series, for who stopped stating it too (TJX, Eaton)
             for e in pretax[i]:
                 if not known(pretax[i], e):
@@ -1100,16 +1222,18 @@ def _derived(read, classified, interest_in_other):
                 if interest_in_other:
                     interest = -other[i][e] if known(other[i], e) else None
                 elif gross:  # one meaning for the whole series: the expense, or the net for who states only that
-                    interest = spent[i][e] if known(spent[i], e) else None
+                    interest = spent[i][e] if known(spent[i], e) else -net[i][e] if alike and known(net[i], e) else None
                 else:
-                    interest = -net[i][e] if known(net[i], e) else None
+                    interest = -net[i][e] if known(net[i], e) else spent[i][e] if alike and known(spent[i], e) else None
                 if interest is not None:
                     ebit[i][e] = pretax[i][e] + interest
     whole = [close(pretax[i][e] - ebit[i][e], other[i][e], ebit[i][e]) for i in (1, 0) for e in sorted(other[i], reverse=True)
              if known(other[i], e) and known(pretax[i], e) and known(ebit[i], e)]
     for i in range(3):
-        for e in {*other[i], *pretax[i]}:
-            if known(pretax[i], e) and known(ebit[i], e):
+        for e in {*other[i], *pretax[i], *between[i]}:
+            if known(between[i], e) and known(ebit[i], e):
+                other[i][e] = between[i][e]
+            elif known(pretax[i], e) and known(ebit[i], e):
                 other[i][e] = pretax[i][e] - ebit[i][e]
             elif whole and sum(whole) < 0.9 * len(whole):
                 other[i].pop(e, None)

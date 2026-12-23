@@ -10,7 +10,7 @@ type Period = "annual" | "quarterly";
 type Unit = "money" | "pct" | "count" | "volume";
 type Limited = { shown: number; total: number } | null | undefined;
 type ResultId = "revenue" | "ebitda" | "netIncome" | "freeCash" | "ebitdaMargin" | "netMargin" | "roe" | "equity";
-type Row = { end: string; ttm?: boolean; gap?: boolean; fiscalYear?: number; fiscalQuarter?: number; yearAgo?: Partial<Record<ResultId, number | null>> } & Partial<Record<ResultId, number | null>>;
+type Row = { end: string; ttm?: boolean; gap?: boolean; fiscalYear?: number; fiscalQuarter?: number; yearAgo?: Partial<Record<ResultId, number | null>>; newBasis?: string[] } & Partial<Record<ResultId, number | null>>;
 type Statements = { key: string; rows: Row[]; currency: string; pending: boolean; financial?: boolean; failed?: boolean; limited?: Limited };
 export type Kpi = { id: string; pt: string; en: string; unit: Unit; currency: string | null; unitLabel: string | null; goodUp: boolean | null; rounded: boolean | null; notePt: string | null; noteEn: string | null; points: { year: number; quarter: number; value: number | null; yoy?: number }[] };
 type Kpis = { symbol: string; kpis: Kpi[]; limited?: Limited; releaseUrl?: string | null };
@@ -174,9 +174,9 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
   const labels = rows.map(label);
   // Compared with every row the server sent, so the first columns have their changes too.
   const since = (back: "yoy" | "qoq", id: ResultId, unit: Unit): Change[] => rows.map(r => {
-    const row = earlier(data?.rows ?? [], r, back), before = back === "yoy" ? yearBefore(r, row, id) : newBasis(data?.rows ?? [], r, id) ? null : row?.[id];
+    const row = earlier(data?.rows ?? [], r, back), before = back === "yoy" ? yearBefore(r, row, id) : newBasis(data?.rows ?? [], r, id, unit === "pct") ? null : row?.[id];
     return { value: change(r[id], before, unit === "pct"), gap: gap(r[id], before), broken: known(r[id]) && known(row?.[id]) && !known(before), restated: row && restated(r[id], before, row[id], unit === "pct") ? label(row) : undefined }; });
-  const start = (id: ResultId) => firstShown(full.map(r => r[id]), full.map(r => known(r[id]) && known(yearBefore(r, earlier(data?.rows ?? [], r, "yoy"), id))));
+  const start = (id: ResultId) => firstShown(full.map(r => r[id]), full.map(r => known(r[id]) && known(earlier(data?.rows ?? [], r, "yoy")?.[id])));
   const weeks = period === "quarterly" ? unevenQuarters(rows.filter(r => !r.gap)) : null;
   // A bank's cash flow is its clients' money coming and going, not a result, so it stays out there.
   const bank = data?.financial ?? !rows.some(r => known(r.ebitda));

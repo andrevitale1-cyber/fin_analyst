@@ -442,11 +442,11 @@ def test_a_company_without_operating_income_gets_its_earnings_before_interest_an
     # Lilly's "other income" holds the interest: 26,302 in its own release for 2025.
     row = filer(monkeypatch, cik=59478, InterestExpenseNonoperating=895, NonoperatingIncomeExpense=-571, **{PRETAX: 25731})[0]
     assert (row['ebit'], row['financialResult']) == (26302, -571)
-    # One that stopped stating it (TJX, Eaton) gets one meaning for every year, so they compare; a year late is not a stop.
+    # One that stopped stating it (TJX, Eaton) gets one meaning for every year, so they compare.
     three = (('2023-01-01', '2023-12-31'), ('2024-01-01', '2024-12-31'), YEAR)
     lines = {'InterestExpense': [30, 30, 30], PRETAX: [140, 150, 130]}
     assert [r['ebit'] for r in filer(monkeypatch, periods=three, OperatingIncomeLoss=[190, None, None], **lines)] == [170, 180, 160]
-    assert [r['ebit'] for r in filer(monkeypatch, periods=three, OperatingIncomeLoss=[190, 195, None], **lines)] == [190, 195, None]
+    assert [r['ebit'] for r in filer(monkeypatch, periods=three, OperatingIncomeLoss=[190, 195, None], **lines)] == [170, 180, 160]
 
 
 def test_the_income_before_taxes_is_the_net_income_plus_the_taxes_where_no_filing_tags_it(monkeypatch):
@@ -496,7 +496,7 @@ def test_the_published_figures_file_is_sound():
         assert cik.isdigit() and company['name']
         assert set(company.get('only') or {}) <= set(sec_statements.FLOW_TAGS)
         for tag, entries in company.items():
-            if tag in ('name', 'only'):
+            if tag in ('name', 'only', 'plain'):
                 continue
             assert any(tag in tags for tags in sec_statements.FLOW_TAGS.values()), tag
             assert len({(e['start'], e['end']) for e in entries}) == len(entries)

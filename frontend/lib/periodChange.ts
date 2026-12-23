@@ -21,7 +21,7 @@ export function earlier<T extends Row>(rows: T[], row: T, back: "yoy" | "qoq"): 
   return row.ttm ? undefined : rows.find(r => { const gap = (Date.parse(row.end) - Date.parse(r.end)) / 864e5; return !r.ttm && gap >= min && gap <= max; });
 }
 
-type Compared<K extends string> = Partial<Record<K, Value>> & { yearAgo?: Partial<Record<K, Value>> };
+type Compared<K extends string> = Partial<Record<K, Value>> & { yearAgo?: Partial<Record<K, Value>>; newBasis?: string[] };
 
 /** The number of a year before to compare with: the one this period's own filing states, when the company restated that
  * year (it sold a business, or changed how it accounts), or the one that year was filed with. None when the filing
@@ -32,11 +32,13 @@ export function yearBefore<K extends string>(row: Compared<K>, before: Partial<R
 }
 
 /** Whether a quarter is on another basis than the one before it: its filing restates the year before, or says that it
- * doesn't compare, by more than 3%, and the filing of the quarter before didn't. */
-export function newBasis<K extends string>(rows: (Row & Compared<K>)[], row: Row & Compared<K>, id: K): boolean {
+ * doesn't compare, by more than 3% (a point, for a percentage), and the filing of the quarter before didn't. The server
+ * says so itself (newBasis) where the plan doesn't show the year before. */
+export function newBasis<K extends string>(rows: (Row & Compared<K>)[], row: Row & Compared<K>, id: K, points = false): boolean {
   const moved = (r: Row & Compared<K>) => {
+    if (r.newBasis) return r.newBasis.includes(id);
     const own = r.yearAgo?.[id], filed = earlier(rows, r, "yoy")?.[id];
-    return own === null || known(own) && known(filed) && Math.abs(own - filed) > 0.03 * Math.max(Math.abs(own), Math.abs(filed));
+    return own === null || known(own) && known(filed) && Math.abs(own - filed) > (points ? 1 : 0.03 * Math.max(Math.abs(own), Math.abs(filed)));
   };
   const before = earlier(rows, row, "qoq");
   return !!before && moved(row) && !moved(before);

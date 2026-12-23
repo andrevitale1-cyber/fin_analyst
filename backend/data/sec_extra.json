@@ -1151,5 +1151,21 @@
   "1681459": {
     "name": "TechnipFMC",
     "only": {"ebit": "IncomeLossBeforeInterestAndTaxes"}
+  },
+  "1163165": {
+    "name": "ConocoPhillips",
+    "only": {"interestExpense": "InterestAndDebtExpense"}
+  },
+  "1534701": {
+    "name": "Phillips 66",
+    "only": {"interestExpense": "InterestAndDebtExpense"}
+  },
+  "1281761": {
+    "name": "Regions Financial",
+    "only": {"ebit": "IncomeLossBeforeInterestAndTaxes"}
+  },
+  "72741": {
+    "name": "Eversource",
+    "plain": true
   }
 }

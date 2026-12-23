@@ -37,6 +37,10 @@ const sold = [['2024-12-31', 6212.8], ['2025-03-31', 4595.9], ['2025-09-30', 634
 assert.deepEqual(sold.map(r => newBasis(sold, r, 'revenue')), [false, false, false, true, false]);
 assert.equal(newBasis(sold.map(r => r.yearAgo ? { ...r, yearAgo: { revenue: 4590 } } : r), sold[1], 'revenue'), false);
 
+assert.equal(newBasis([sold[2], { end: '2025-12-31', revenue: 5245.6, newBasis: ['revenue'] }], { end: '2025-12-31', revenue: 5245.6, newBasis: ['revenue'] }, 'revenue'), true);  // the free plan
+const margins = [['2024-12-31', 10], ['2025-09-30', 10], ['2025-12-31', 11, 10.4]].map(([end, m, ago]) => ({ end, m, ...(ago ? { yearAgo: { m: ago } } : {}) }));
+assert.deepEqual([newBasis(margins, margins[2], 'm', true), newBasis(margins, margins[2], 'm')], [false, true]);
+
 const ttm = { end: '2026-04-19', ttm: true };
 assert.equal(earlier([...rows, ttm], ttm, 'yoy'), undefined);
 assert.deepEqual(unevenQuarters(rows), [12, 16]);
