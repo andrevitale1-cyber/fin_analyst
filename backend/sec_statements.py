@@ -1336,6 +1336,8 @@ def _derived(read, classified, interest_in_other):
                     interest = -net[i][e] if known(net[i], e) else spent[i][e] if alike and known(spent[i], e) else None
                 if interest is not None:
                     ebit[i][e] = pretax[i][e] + interest
+        # Twelve months whose revenue is on two bases have no such earnings either (Honeywell's, around its spin-off).
+        ebit[2].update({e: math.nan for e, v in read['revenue'][2].items() if math.isnan(v) and e in ebit[2]})
     whole = [close(pretax[i][e] - ebit[i][e], other[i][e], ebit[i][e]) for i in (1, 0) for e in sorted(other[i], reverse=True)
              if known(other[i], e) and known(pretax[i], e) and known(ebit[i], e)]
     for i in range(3):
@@ -1369,6 +1371,8 @@ def _set(read, cik):
                 twelve[end] = full[end]
             elif len(four) == 4 and 265 <= _days(four[0], end) <= 285 and all(known(quarters, e) for e in four):
                 twelve[end] = sum(quarters[e] for e in four)
+            elif any(e in quarters and quarters[e] is None for e in four):
+                twelve[end] = math.nan  # it has a quarter that is left empty on purpose
 
 
 def _yearly_sums(flow, original=None, beside=None):
