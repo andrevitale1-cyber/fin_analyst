@@ -4,7 +4,7 @@ import { useState } from "react";
 import { AlertTriangle, ArrowRight, Briefcase, DollarSign, Heart, LineChart, Mic, Percent, TrendingUp } from "lucide-react";
 import { Link } from "@/i18n/routing";
 import { requestRedditGetStarted } from "@/lib/redditPixel";
-import { KpiCard, type Kpi } from "./AssetCharts";
+import { KPI_COLORS, KpiCard, type Kpi } from "./AssetCharts";
 import HistoryChart from "./HistoryChart";
 import data from "./asset-showcase.json";
 import styles from "./AssetShowcase.module.css";
@@ -126,7 +126,7 @@ export default function AssetShowcase({ locale }: { locale: string }) {
         <article className={`${styles.card} ${styles.kpis}`}>
           <div className={styles.copy}><h3>{en ? "The KPIs of each business, by quarter" : "Os KPIs de cada negócio, por trimestre"}</h3><p>{en ? `Stores, beds, occupancy: the numbers ${data.kpiCompanies} companies publish in their official releases, in charts.` : `Lojas, leitos, ocupação: os números que ${data.kpiCompanies} empresas publicam nos releases oficiais, em gráficos.`}</p></div>
           <div className={`${styles.kpiRow} no-scrollbar`} tabIndex={0} role="region" aria-label={en ? "KPI examples" : "Exemplos de KPIs"}>
-            {data.kpis.map(({ symbol, company, kpi }) => <div key={symbol} className={styles.kpi}><p><strong>{company}</strong> {symbol}</p><ul><KpiCard kpi={kpi as Kpi} en={en} /></ul></div>)}
+            {data.kpis.map(({ symbol, company, kpi }, i) => <div key={symbol} className={styles.kpi}><p><strong>{company}</strong> {symbol}</p><ul><KpiCard kpi={kpi as Kpi} color={KPI_COLORS[i]} en={en} /></ul></div>)}
           </div>
         </article>
       </div>
