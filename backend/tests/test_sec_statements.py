@@ -592,6 +592,21 @@ def test_an_amortization_stated_in_two_lines_is_added_up(monkeypatch):
     assert [r['da'] for r in rows] == [302, 191]
 
 
+def test_months_filed_below_zero_are_added_and_not_taken_off(monkeypatch):
+    # Tyson files the amortization of its months with the sign turned; the year has the right one, and a note on a part of it.
+    turned = {k: -v for k, v in said(64, 65, 64, 75).items() if k != (1, 4)}
+    rows = quarters_of(monkeypatch, Revenues=(said(100, 100, 100, 100), {}), OperatingIncomeLoss=(said(9, 9, 9, 9), {}), Depreciation=(said(281, 285, 262, 265), {}),
+                       AdjustmentForAmortization=({**turned, (1, 4): 268}, {}), AmortizationOfIntangibleAssets=({(1, 4): 239}, {}))
+    assert [rows[m]['da'] for m in ('03', '06', '09', '12')] == [345, 350, 326, 340]
+
+
+def test_two_totals_to_date_on_two_bases_give_no_quarter(monkeypatch):
+    # Baxter's 2023: the report of a year later takes a business out of the nine months, and none does out of the half.
+    to_date = {(1, 1): 319, (1, 2): 628, (1, 3): 939, (1, 4): 1263}
+    rows = quarters_of(monkeypatch, Revenues=(said(100, 100, 100, 100), {}), OperatingIncomeLoss=(said(9, 9, 9, 9), {}), DepreciationDepletionAndAmortization=(to_date, {(1, 3): 720}))
+    assert rows['09']['da'] == 311 and rows['12']['da'] == 324
+
+
 def test_the_published_figures_file_is_sound():
     seen = 0
     for cik, company in sec_statements._extra().items():

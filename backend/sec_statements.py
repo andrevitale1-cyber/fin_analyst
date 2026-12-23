@@ -240,9 +240,9 @@ def _well_dated(entries):
     twice = lambda key, e: any(k not in contested and (e['val'] % 1e6 or k[0] <= key[1] and key[0] <= k[1]) for k in reports[e.get('filed'), e['val']])
 
     def to_date(key, e):
-        """Whether a quarter's figure is the one of the year to that day, with something in the months before (SAIC's July of 2024)."""
+        """Whether a quarter's figure is the one of the year to that day, with its share in the months before (SAIC's July of 2024)."""
         longer = [k for k in reports[e.get('filed'), e['val']] if k[1] == key[1] and 150 <= _days(*k) <= 300]
-        return any(abs(v) > 0.05 * abs(e['val']) for s, _ in longer for (k, _), v in held.items() if k[0] == s and 0 <= _days(k[1], key[0]) <= 5)
+        return abs(e['val']) >= 1e7 and any(0.35 <= v / e['val'] <= 0.75 for s, _ in longer for (k, _), v in held.items() if k[0] == s and 0 <= _days(k[1], key[0]) <= 5)
 
     def wrong(key, e):
         if key in contested and e['val'] and (e.get('filed') or '') > first[key] and twice(key, e):
@@ -417,7 +417,11 @@ def _filed(facts):
         for tag, entries in lines.items():  # every: with the reports that _one_basis leaves out, for _pairs
             out[tag] = {'units': {**facts[tag]['units'], 'USD': entries}, 'unknown': unknown, 'rebased': rebased, 'every': every[tag]}
     if between := _between(out):
-        out[BETWEEN] = {'units': {'USD': between}, 'unknown': {*(out[FLOW_TAGS['ebit'][0]].get('unknown') or ()), *(e for tag in FLOW_TAGS['pretax'] for e in (out.get(tag) or {}).get('unknown') or ())}}
+        # Two bases that leave what is between the two lines as it was don't matter to it (CrowdStrike's fiscal 2026).
+        now, was = (_series({BETWEEN: {'units': {'USD': between}}}, (BETWEEN,), False, original=original) for original in (False, True))
+        same = {end for s, end in now if _days(s, end) >= 340 and (nine := next((k for k in now if k[0] == s and 240 <= _days(*k) <= 300), None))
+                and abs(now[nine] - was[nine]) <= 0.02 * abs(was[nine]) and now[s, end] == was[s, end]}
+        out[BETWEEN] = {'units': {'USD': between}, 'unknown': {*(out[FLOW_TAGS['ebit'][0]].get('unknown') or ()), *(e for tag in FLOW_TAGS['pretax'] for e in (out.get(tag) or {}).get('unknown') or ())} - same}
     net, other = ({(k, e.get('filed')): e for e in ((out.get(tag) or {}).get('units') or {}).get('USD') or [] if (k := _span(e))} for tag in BANK_PARTS)
     total = [{**e, 'val': e['val'] + other[k]['val']} for k, e in net.items() if k in other]
     if total:
@@ -510,6 +514,13 @@ def _quarters(flow, years, original=None, skipped=False):
                     continue
                 nine = next((v for (s, e), v in original.items() if s == fs and 260 <= _days(s, e) <= 290), None) if end == fe else None
                 value = ytd - before if nine is None else original.get((fs, end), ytd) - nine
+                # Two totals to date, one restated since without a business and the other not (Baxter's September of 2023).
+                last = next((d for d in mine if place(d) == at - 1 and 75 <= _days(d, end) <= 125), None)
+                if nine is None and last and (fs, end) in original and (fs, last) in original:
+                    moved = [abs(mine[d] - original[fs, d]) > 0.05 * abs(original[fs, d]) for d in (end, last)]
+                    first, pace = original[fs, end] - original[fs, last], lambda v, whole: abs(v - whole / at) / (abs(whole) / at or 1)
+                    if moved[0] != moved[1] and pace(value, ytd) > 0.4 and pace(first, original[fs, end]) < 0.1:
+                        value = first
             else:
                 continue
             out[end] = value
@@ -571,14 +582,14 @@ def _with_extra(cik, facts):
 def _put_together(facts, tag, other):
     """The entries of a line that its cash flow states in two (Texas Instruments' amortization of acquired intangibles and of
     software), added up: "with" in sec_extra.json says which two. Reports that put both under the first tag count as they are,
-    and a period without the first counts only when the year it is in has nothing there."""
+    and a period without the first counts only when no longer one has something there."""
     first, second = ({k: e for e in sorted(((facts.get(t) or {}).get('units') or {}).get('USD') or [], key=lambda e: e.get('filed') or '')
                       if (k := _span(e))} for t in (tag, other))
-    years = {k: e['val'] for k, e in first.items() if _days(*k) >= 340}
+    apart = [k for k, e in first.items() if e['val'] and not (k in second and second[k]['val'] == e['val'])]
     out = []
     for key, e in second.items():
         value = first[key]['val'] if key in first else 0
-        if key in first or not any(v and s <= key[0] and key[1] <= end for (s, end), v in years.items()):
+        if key in first or not any(s <= key[0] and key[1] <= end for s, end in apart):
             out.append({**e, 'val': e['val'] + (0 if value == e['val'] else value)})
     return out + [e for k, e in first.items() if k not in second]
 
@@ -645,12 +656,33 @@ def _whole_revenue(each, parts):
     return out
 
 
+def _by_quarter(flow, quarters):
+    """A flow with those quarters, where it has only the years to date around them (Jacobs' depreciation)."""
+    out = dict(flow)
+    for s, e in quarters:
+        if _days(s, e) <= 100 and (s, e) not in out:
+            before = next((v for (b, d), v in flow.items() if 0 <= _days(d, s) <= 5 and (b, e) in flow), None)
+            whole = next((flow[b, e] for b, d in flow if 0 <= _days(d, s) <= 5 and (b, e) in flow), None)
+            if before is not None:
+                out[s, e] = whole - before
+    return out
+
+
 def _both_parts(depreciation, amortization):
     """Depreciation plus amortization by period. Depreciation alone stands for both only when the last full year's
     amortization was small beside it, or the company states none."""
     year = lambda flow: max(((e, v) for (s, e), v in flow.items() if _days(s, e) >= 340), default=(None, 0))[1]
+    whole = _by_quarter(depreciation, amortization)
     alone = year(amortization) <= 0.1 * year(depreciation)
-    return {k: v + amortization.get(k, 0) for k, v in depreciation.items() if k in amortization or alone}
+    out = {k: v + amortization.get(k, 0) for k, v in whole.items() if k in amortization or alone}
+    for s, e in whole.keys() - depreciation.keys():
+        # Such a quarter counts where it is nearer to the year's pace than the totals to date less one another are.
+        begun, before = next(((b, d) for b, d in depreciation if 0 <= _days(d, s) <= 5 and (b, e) in depreciation), (None, None))
+        if (begun, e) in out and (begun, before) in out:
+            pace = out[begun, e] * _days(s, e) / _days(begun, e)
+            if abs(out[begun, e] - out[begun, before] - pace) <= abs(out[s, e] - pace) + 0.05 * abs(pace):
+                del out[s, e]
+    return out
 
 
 def _with_amortization(other, depreciation, amortization):
@@ -665,8 +697,13 @@ def _with_amortization(other, depreciation, amortization):
 def _amortization(facts, original):
     """The amortization of intangibles, to the million where the note rounds it (AMD's "$2.4 billion") and the cash flow doesn't."""
     note, cash = (_series(facts, (tag,), False, original=original) for tag in FLOW_TAGS['amortization'])
+    if any(v < 0 for v in cash.values()) and any(v > 0 and _days(*k) >= 340 for k, v in cash.items()):
+        # Tyson files its months below zero (Ford's amortization, always so, isn't of intangibles), and a note on a part of
+        # the line for the year alone, 239 million beside the 268 of its cash flow.
+        cash = {k: abs(v) for k, v in cash.items()}
+        note = {k: v for k, v in note.items() if _days(*k) < 340 or k not in cash or not any(s == k[0] and (s, e) not in note for s, e in cash)}
     # A note on a part of it (Solstice's, 3 million of the 42 in its cash flow) doesn't count.
-    return {**cash, **{k: cash[k] if k in cash and (abs(cash[k] - v) <= 0.05 * abs(v) or v < 0.25 * cash[k]) else v for k, v in note.items()}}
+    return {**cash, **{k: cash[k] if k in cash and (abs(cash[k] - v) <= 0.05 * abs(v) or v <= 0.5 * cash[k]) else v for k, v in note.items()}}
 
 
 def _whole_da(each, depreciation, amortization, first_filed=None, latest=None):
@@ -698,7 +735,7 @@ def _whole_da(each, depreciation, amortization, first_filed=None, latest=None):
             split = {k for k in was.keys() & now.keys() & amortization.keys() if amortization[k] > 0.02 * was[k] and near(now[k] + amortization[k], was[k], 0.005)}
             old = lambda p: p in was and near(flow[p], was[p], 0.001) and (p in split or p not in amortization and any(s == p[0] for s, _ in split))
             holds = lambda p: any(s <= p[0] and p[1] <= e for s, e in both) or small and p[1] <= begun[0] or old(p)
-            out.append({p: v if holds(p) else v + amortization[p] for p, v in flow.items() if holds(p) or p in amortization})
+            out.append({p: v if holds(p) else v + amortization[p] for p, v in _by_quarter({p: v for p, v in flow.items() if near(v, was.get(p, v), 0.001)}, [p for p in amortization if not holds(p)]).items() | flow.items() if holds(p) or p in amortization})
         else:
             out.append({} if 0 < flow[last] < 0.98 * added else flow)
     for i, tag in enumerate(FLOW_TAGS['da']):
@@ -730,6 +767,12 @@ def _flow(facts, field, years, beside=None):
             if original:  # first filed as the whole line and relabelled since (AMD's 2024): the amortization isn't added to it twice
                 each[-1] = {k: latest[k] if k in latest and abs(v - parts[1][k] - latest[k]) <= 0.02 * latest[k] else v for k, v in each[-1].items()}
             latest = each[-1]
+            if not original:  # the line restated since without a business, and its parts in the notes not (Global Payments' 2024)
+                for was, now in zip(filed[True], filed[False]):
+                    if not any(_days(*k) < 340 and abs(now[k] - was[k]) > 0.05 * abs(was[k]) for k in now):
+                        continue
+                    alone = lambda k: any(k in part and abs(now[k] - part[k]) <= 0.02 * abs(part[k]) for part in parts)  # the name given to one of them since
+                    each[-2] = {k: now[k] if k in was and k in now and abs(was[k] - v) <= 0.002 * abs(v) and not alone(k) else v for k, v in each[-2].items()}
         if field == 'revenue':  # sales with the taxes on them stand in only where the filing doesn't state them without
             net, taxed = (each[FLOW_TAGS[field].index(f'RevenueFromContractWithCustomer{x}cludingAssessedTax')] for x in ('Ex', 'In'))
             for k in net.keys() & taxed.keys():
@@ -1175,8 +1218,16 @@ def _add_up(read, facts, years):
                 and abs(sum(revenue[e] for e in mine) - sales[fe]) <= 0.005 * abs(sales[fe]):
             ends[fs, fe] = mine
     moved_sales = {end for tag in FLOW_TAGS['revenue'] for end in (facts.get(tag) or {}).get('rebased') or ()}
+    def new_before(fs):
+        """Whether the year before was restated in its revenue or its profit."""
+        for tag in (*FLOW_TAGS['revenue'], *FLOW_TAGS['ebit'], *FLOW_TAGS['pretax'], *FLOW_TAGS['netIncome'][:1]):
+            now, was = (_series(facts, (tag,), False, original=original) for original in (False, True))
+            if any(_days(*k) >= 340 and 0 <= _days(k[1], fs) <= 8 and abs(now[k] - was[k]) > 0.002 * abs(was[k]) for k in now):
+                return True
+        return False
     for field in ('ebit', 'pretax', 'between', 'da', 'interestExpense', 'netInterest', 'taxes'):
         quarters, full = read[field][:2]
+        fresh = {}
 
         def restated_by(key, day):
             """Whether what was last filed for a period, or for the revenue or the profit of its last quarter, is on another
@@ -1207,6 +1258,8 @@ def _add_up(read, facts, years):
             for flow, first_filed, dates in flows:
                 own = lambda e: next((v for (s, d), v in flow.items() if d == e and _days(s, d) <= 100 and s > fs or d == e == first and s == fs), None)
                 year, nine, half = flow.get((fs, fe)), flow.get((fs, third)), flow.get((fs, second))
+                if field == 'da' and own(third) is None and None not in (half, nine, own(first)):  # a cash flow, stated only to date
+                    own = {first: own(first), second: half - own(first), third: nine - half}.get
                 if None in (year, nine, own(second), own(third)) or abs(year - full[fe]) > 0.001 * size(fe):
                     continue
                 moved = lambda k: abs(flow[k] - first_filed[k]) > 0.002 * abs(first_filed[k])
@@ -1215,15 +1268,25 @@ def _add_up(read, facts, years):
                 # The other way round, the year was on the new basis from the start when a later report leaves it as it was, when
                 # its own restated its months or the year before (Alnylam's 2025, Tesla's 2024), or when the revenue was put on
                 # one; not when only the months were (CBRE's 2025), as their depreciation shows.
-                if moved((fs, third)) and not moved((fs, fe)) and dates[fs, fe] < dates[fs, third] and fe not in moved_sales \
+                if (fs, third) in first_filed and moved((fs, third)) and not moved((fs, fe)) and dates[fs, fe] < dates[fs, third]:
+                    fresh.setdefault(fs, fe in moved_sales or new_before(fs))
+                    if field == 'da':
+                        fresh[fs] = fe in moved_sales
+                if moved((fs, third)) and not moved((fs, fe)) and dates[fs, fe] < dates[fs, third] and not fresh[fs] \
                         and not restated_by((fs, third), dates[fs, fe]) and not any(moved(k) for k in flow if _days(*k) >= 340 and 0 <= _days(k[1], fs) <= 8) \
                         and not (field == 'da' and year - nine <= 1.5 * max(own(second), own(third))):
                     continue
                 opening = next((v for v in (own(first), half - own(second) if half is not None else None) if v is not None and abs(v + own(second) + own(third) - nine) <= 0.003 * size(fe)), None)
+                closing = [opening, own(second), own(third), year - nine]
+                if field == 'da' and opening is not None and not 0 < max(closing) <= 2.5 * min(closing):
+                    continue  # the year holds an amortization that its months leave out (IDEX's 2022)
                 if opening is not None:
                     quarters.update({first: opening, second: own(second), third: own(third), last: year - nine})
                     break
             else:
+                if not fresh.get(fs) and any(None not in (a := first_filed.get((fs, fe)), b := first_filed.get((fs, third))) and alike(a) and abs(a - b - shown[3]) <= 0.002 * size(fe)
+                                                                  for _, first_filed, _ in flows) and field != 'da':
+                    continue  # the year less its nine months, both as first filed (Eastman's taxes of 2025)
                 if field in ('da', 'interestExpense') and 0 < max(shown) <= 2.5 * min(shown) \
                         and (abs(sum(shown) - full[fe]) <= 0.25 * size(fe) or not any((fs, fe) in flow and abs(flow[fs, fe] - first_filed[fs, fe]) > 0.05 * abs(flow[fs, fe]) for flow, first_filed, _ in flows)):
                     continue  # the year's note counts a little more or less than the quarters' cash flows, which agree (Apple, Lowe's)
@@ -1232,6 +1295,14 @@ def _add_up(read, facts, years):
                         del quarters[e]
                 elif not any(e == last and _days(s, e) <= 100 for flow, _, _ in flows for s, e in flow):
                     del quarters[last]
+    for (fs, fe), mine in ends.items():  # Global Payments' 2025: the year on the new basis, less its nine months on it too
+        for tag in FLOW_TAGS['revenue']:
+            flow, first_filed = (_series(facts, (tag,), False, original=original) for original in (False, True))
+            year, nine = flow.get((fs, fe)), flow.get((fs, mine[2]))
+            if None not in (year, nine) and year == sales[fe] == first_filed[fs, fe] and nine != first_filed[fs, mine[2]] \
+                    and any(_days(*k) >= 340 and 0 <= _days(k[1], fs) <= 8 and abs(flow[k] - first_filed[k]) > 0.002 * first_filed[k] for k in flow) \
+                    and abs(sum(revenue[e] for e in mine[:3]) - nine) <= 0.001 * year and abs(sum(revenue[e] for e in mine) - year) > 0.002 * year:
+                revenue[fe] = year - nine
     da = read['da'][0]
     for mine in ends.values():  # a last quarter below zero: the year has left out a business its months still hold (Teleflex's 2024)
         if any((da.get(e) or 0) < 0 for e in mine):
