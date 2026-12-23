@@ -1,0 +1,41 @@
+/* The company search: the field on Home and the panel that opens over the asset page. */
+.search { position: relative; display: flex; align-items: center; max-width: 580px; height: 52px; margin: 0 auto; border: 1px solid #e5e5e3; border-radius: 14px; background: #fff; box-shadow: 0 8px 26px rgba(0,0,0,.16), 0 2px 5px rgba(0,0,0,.06); }
+.search:focus-within { box-shadow: 0 8px 26px rgba(0,0,0,.16), 0 0 0 3px #bae6fd; }
+.label { display: flex; flex: 1; min-width: 0; align-items: center; height: 100%; }
+.label svg { margin-left: 20px; flex: none; color: #a3a3a3; }
+.label input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; padding: 0 8px 0 12px; font-size: 16px; color: #0f172a; outline: none; }
+.label input::placeholder { color: #a3a3a3; }
+.kbd { margin-right: 16px; padding: 2px 8px; border: 1px solid #e5e5e5; border-radius: 8px; background: #fafafa; color: #a3a3a3; font-size: 14px; }
+.go { display: flex; flex: none; width: 36px; height: 36px; margin-right: 10px; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: #f1f5f9; color: #334155; cursor: pointer; }
+.go:hover { background: #e0f2fe; }
+.list { position: absolute; left: 0; right: 0; top: 100%; z-index: 30; margin: 8px 0 0; padding: 4px 0; list-style: none; border: 1px solid #e7e7e6; border-radius: 12px; background: #fff; box-shadow: 0 8px 30px rgba(0,0,0,.1); text-align: left; overflow: hidden; }
+.option { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 16px; cursor: pointer; font-size: 14px; font-weight: 500; }
+.option:hover, .active { background: #f0f9ff; }
+.name { flex: 1; min-width: 0; font-weight: 400; color: #525252; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ticker { padding: 2px 8px; border-radius: 6px; background: #f0f9ff; color: #0369a1; font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.list ul { margin: 0; padding: 0; list-style: none; max-height: 320px; overflow-y: auto; }
+.empty { display: flex; align-items: center; gap: 8px; margin: 0; padding: 12px 16px; font-size: 14px; color: #737373; }
+.market { flex-shrink: 0; font-size: 12px; font-weight: 400; color: #9a9aa6; }
+.go:focus-visible, .close:focus-visible, .trigger:focus-visible { outline: 2px solid #0369a1; }
+
+/* Over the asset page the field and its list are one card, at the top so a phone's keyboard never covers them. */
+.dialog { width: min(580px, calc(100vw - 24px)); max-width: none; max-height: none; margin: 12px auto auto; padding: 0; border: 0; border-radius: 14px; background: #fff; color: #0f172a; box-shadow: 0 16px 48px rgba(0,0,0,.28); overflow: hidden; }
+.dialog::backdrop { background: rgb(30 30 42 / .45); }
+@media (min-width: 768px) { .dialog { margin-top: 12vh; } }
+.panel, .panel:focus-within { flex-wrap: wrap; max-width: none; height: auto; border: 0; border-radius: 0; box-shadow: none; }
+.panel .label { height: 56px; }
+.panel .go { margin-right: 0; }
+.panel .list { position: static; width: 100%; margin: 0; border: 0; border-top: 1px solid #ededf0; border-radius: 0; box-shadow: none; }
+.panel .list ul { max-height: min(320px, 42svh); }
+.close { display: grid; flex: none; width: 44px; height: 44px; margin: 0 6px 0 2px; place-items: center; border: 0; border-radius: 999px; background: none; color: #70707d; cursor: pointer; }
+.close:hover { background: #f0f0f3; }
+
+/* Its button in the asset bar: only the magnifier where the section tabs need the room. */
+.trigger { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 8px; min-width: 40px; height: 40px; border: 1px solid #e6e6eb; border-radius: 10px; background: #fff; color: #4a4a57; font-size: 14px; cursor: pointer; }
+.trigger:hover { background: #f7f7f9; }
+.trigger span, .trigger kbd { display: none; }
+@media (min-width: 1440px) {
+  .trigger { padding: 0 10px 0 12px; }
+  .trigger span { display: inline; }
+  .trigger kbd { display: inline; padding: 0 6px; border: 1px solid #e5e5e5; border-radius: 6px; color: #70707d; font-size: 12px; }
+}
