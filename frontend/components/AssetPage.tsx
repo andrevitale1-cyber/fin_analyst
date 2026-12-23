@@ -10,6 +10,7 @@ import AssetCharts from "./AssetCharts";
 import CompanyLogo from "./CompanyLogo";
 import { AssetSearch } from "./CompanySearch";
 import HistoryChart from "./HistoryChart";
+import { useCellRange, VariationBubble } from "./StatementVariation";
 import TickerPicker from "./TickerPicker";
 import { FULL_REPORTS_ENABLED, publishedReportForCompany } from "../lib/publishedReports";
 import { reportMatches } from "../lib/reportMatch";
@@ -264,7 +265,7 @@ function formatMetric(id: Metric, v: number | null | undefined, en: boolean, cur
 
 function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbol: string; id: Metric; name: string; authorized: Authorized; en: boolean; currency: string }) {
   const [points, setPoints] = useState<{ time: string; value: number; current?: boolean }[] | null>(null), [failed, setFailed] = useState(false);
-  const [kind, setKind] = useState<"line" | "bar">("line");
+  const [kind, setKind] = useState<"line" | "bar">("bar");
   const auth = useRef(authorized);
   useEffect(() => { auth.current = authorized; }, [authorized]);
   useEffect(() => {
@@ -278,6 +279,8 @@ function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbo
     return () => { live = false; window.clearTimeout(timer); };
   }, [symbol, id]);
   const show = (v: number | null) => formatMetric(id, v, en, currency);
+  // Money over a column drops the currency and the decimals that don't fit; the figures below keep both.
+  const short = MULTIPLE_KIND[id] === "money" ? (v: number | null) => v == null ? "—" : new Intl.NumberFormat(en ? "en-US" : "pt-BR", { notation: "compact", maximumSignificantDigits: 3 }).format(v) : undefined;
   const values = (points ?? []).map(p => p.value), min = Math.min(...values), max = Math.max(...values), mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
   const sorted = [...values].sort((a, b) => a - b), half = Math.floor(sorted.length / 2);
   const median = sorted.length ? (sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2) : null;
@@ -294,7 +297,7 @@ function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbo
         : values.length < 2 ? <p className="mt-2 text-sm text-[#70707d]">{["dividendYield", "payout", "dps", "totalYield", "dividendYield5y"].includes(id) ? (en ? "This indicator shows today's value only for now." : "Por enquanto este indicador mostra só o valor de hoje.") : (en ? "Not enough history yet." : "Ainda não há histórico suficiente.")}</p>
           : <>
             <HistoryChart key={kind} en={en} mean={mean} median={median} label={`${name} ${en ? "history" : "série histórica"}`}
-              series={[{ points, color: "#5266eb", name, format: show, kind }]} />
+              series={[{ points, color: "#5266eb", name, format: show, tag: short, kind }]} />
             <dl className="mt-3 grid grid-cols-3 gap-x-4 gap-y-2 text-sm sm:grid-cols-5">{([[en ? "Current" : "Atual", values[values.length - 1]], [en ? "Minimum" : "Mínimo", min], [en ? "Average" : "Média", mean], [en ? "Median" : "Mediana", median], [en ? "Maximum" : "Máximo", max]] as [string, number | null][]).map(([label, v]) => <div key={label}><dt className="text-xs text-[#70707d]">{label}</dt><dd className="tabular-nums">{show(v)}</dd></div>)}</dl>
             <p className="mt-3 text-xs text-[#70707d]">{en ? "Each point uses that fiscal year's results and the closing price at its end; the last one is today's value. Touch or hover the chart to see each year." : "Cada ponto usa os resultados do ano fiscal e o preço de fechamento no fim dele; o último é o valor de hoje. Toque ou passe o dedo no gráfico para ver cada ano."}{kind === "line" ? (en ? " The dashed blue line is the average and the dotted orange one the median." : " A linha tracejada azul é a média, e a pontilhada laranja, a mediana.") : ""}</p>
           </>}
@@ -730,6 +733,10 @@ function StatementsTable({ symbol, authorized, en, onUpgrade }: { symbol: string
     if (id === "netDebtEbitda") return v <= 2 ? "text-[#1f8a4c]" : v <= 3 ? "text-[#a68a00]" : v <= 5 ? "text-[#d4650f]" : "text-[#b83535]";
     return v < 0 ? "text-[#b83535]" : kind === "m" ? "text-[#1f8a4c]" : "text-[#2c2c38]";
   };
+  // Dragging over a column, or picking two of its periods, shows how much the metric changed between them.
+  const rowIds = rows.map(r => `${key}:${r.end}${r.ttm ? ":ttm" : ""}`), { box, range, span, body, cellProps } = useCellRange(rowIds, columns.map(([id]) => id));
+  const metric = columns.find(([id]) => id === range?.col);
+  const reading = (i: number | undefined) => i === undefined || !metric ? null : { end: rows[i].end, label: label(rows[i]), value: value(rows[i], metric[0]) };
   const seg = "inline-flex h-8 items-center rounded-md px-3 text-sm transition focus-visible:outline-2 focus-visible:outline-[#5266eb]";
   return <div>
     <div className="flex flex-wrap items-center gap-3">
@@ -759,17 +766,21 @@ function StatementsTable({ symbol, authorized, en, onUpgrade }: { symbol: string
     {!data || (data.pending && data.rows.length === 0) ? <p className="mt-4 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{data?.pending ? (en ? "Reading the statements filed with CVM. The table fills in on its own." : "Lendo os balanços entregues à CVM. A tabela aparece sozinha.") : (en ? "Loading…" : "Carregando…")}</p>
       : data.rows.length === 0 ? <p className="mt-4 text-sm text-[#70707d]">{data.stalled ? (en ? "Reading CVM's statements is taking longer than usual. Open the page again in a few minutes." : "A leitura dos balanços na CVM está demorando mais que o normal. Abra a página de novo em alguns minutos.") : data.failed ? (en ? "Could not load the results table right now." : "Não foi possível carregar a tabela agora.") : (en ? "No statements available for this company yet." : "Ainda não há demonstrativos disponíveis desta empresa.")}</p>
       : <>
-        <div className="mt-4 overflow-x-auto no-scrollbar">
-          <table className="w-full border-separate border-spacing-0 text-right text-sm tabular-nums">
+        <p className="mt-3 text-xs text-[#70707d]">{en ? "Drag down a column to see how much the metric changed and its yearly rate. On a phone, hold a value and slide, or tap two periods." : "Arraste sobre uma coluna para ver quanto a métrica variou e a taxa ao ano. No celular, segure um valor e deslize, ou toque em dois períodos."}</p>
+        <div ref={box} className="relative mt-3">
+        <div className="scroll-pl-28 overflow-x-auto no-scrollbar">
+          <table role="grid" aria-multiselectable="true" aria-label={en ? "Statements" : "Demonstrativos"} className="w-full border-separate border-spacing-0 text-right text-sm tabular-nums">
             <thead><tr>
               <th scope="col" className="sticky left-0 z-10 border-b border-r border-[#ededf0] bg-white px-3 py-2 text-left text-xs font-medium text-[#70707d]">{period === "annual" ? (en ? "Year" : "Ano") : (en ? "Quarter" : "Trimestre")}</th>
               {columns.map(([id, pt, enName, , group]) => <th key={id} scope="col" className={`whitespace-nowrap border-b border-[#ededf0] px-3 py-2 text-xs font-semibold ${GROUP_COLOR[group]}`}>{en ? enName : pt}</th>)}
             </tr></thead>
-            <tbody>{rows.map(row => <tr key={`${row.end}-${row.ttm ? "ttm" : ""}`} className="group">
+            <tbody {...body}>{rows.map((row, i) => <tr key={rowIds[i]} data-row={rowIds[i]} className="group">
               <th scope="row" className="sticky left-0 z-10 whitespace-nowrap border-b border-r border-[#f4f4f7] border-r-[#ededf0] bg-white px-3 py-2 text-left font-medium group-hover:bg-[#fafafb]">{label(row)}{period !== "annual" && !row.ttm && row.fiscalQuarter ? <span className="ml-1.5 text-xs font-normal text-[#9a9aa6]">{ended(row)}</span> : null}</th>
-              {columns.map(([id, , , kind]) => { const v = value(row, id); return <td key={id} className={`whitespace-nowrap border-b border-[#f4f4f7] px-3 py-2 group-hover:bg-[#fafafb] ${tone(v, kind, id)}`}>{cell(v, kind)}</td>; })}
+              {columns.map(([id, , , kind]) => { const v = value(row, id), at = cellProps(rowIds[i], id); return <td key={id} {...at.props} className={`whitespace-nowrap border-b border-[#f4f4f7] px-3 py-2 ${at.className} ${tone(v, kind, id)}`}>{cell(v, kind)}</td>; })}
             </tr>)}</tbody>
           </table>
+        </div>
+        <VariationBubble box={box} range={range} id={metric?.[0] ?? ""} name={metric?.[en ? 2 : 1] ?? ""} kind={metric?.[3] ?? "m"} older={reading(span?.[0])} newer={reading(span?.[1])} format={cell} quarterly={period === "quarterly"} en={en} />
         </div>
         {/* The free plan sees the newest periods only; the full table comes with Premium. */}
         {data.limited && <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f3f4fe] px-3 py-2.5 text-sm text-[#3b4bc8]">
@@ -939,7 +950,7 @@ export default function AssetPage({ symbol, onBack, onOpenAsset, onOpenAnalysis,
   return <div className="-mx-4 -mb-4 min-h-full bg-white p-4 text-[#1e1e2a] md:-m-8 md:p-8">
     <div className="mx-auto max-w-[1600px] pb-20">
       {/* The bar sticks to the very top of the scrolling area, whose padding would otherwise leave a strip of page above it. */}
-      <nav aria-label={en ? "Asset sections" : "Seções do ativo"} className="sticky -top-4 z-10 -mx-4 -mt-4 border-b border-[#ededf0] bg-white px-4 md:-top-8 md:-mx-8 md:-mt-8 md:px-8">
+      <nav aria-label={en ? "Asset sections" : "Seções do ativo"} className="sticky -top-4 z-20 -mx-4 -mt-4 border-b border-[#ededf0] bg-white px-4 md:-top-8 md:-mx-8 md:-mt-8 md:px-8">
         <div className="flex items-center gap-3 overflow-x-auto no-scrollbar sm:gap-4">
           <button type="button" onClick={onBack} aria-label={en ? `Back to ${backLabel ?? "Portfolio"}` : `Voltar para ${backLabel ?? "Carteira"}`} title={en ? `Back to ${backLabel ?? "Portfolio"}` : `Voltar para ${backLabel ?? "Carteira"}`} className="-ml-1 grid h-10 w-10 shrink-0 place-items-center rounded-full text-[#1e1e2a] transition hover:bg-[#f0f0f3] focus-visible:outline-2 focus-visible:outline-[#5266eb]"><ArrowLeft size={20} aria-hidden="true" /></button>
           <h1 className="flex shrink-0 items-center gap-2.5 py-2"><Avatar symbol={symbol} large flag /><span className="rounded-lg bg-[#f0f0f3] px-2.5 py-1 text-sm font-semibold tracking-wide">{symbol}</span></h1>
