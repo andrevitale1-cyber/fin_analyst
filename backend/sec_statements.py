@@ -47,6 +47,11 @@ FLOW_TAGS = {
     'financialResult': ('NonoperatingIncomeExpense',),
     'pretax': ('IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments',
                'IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest'),
+    # For companies that name the income before taxes their own way (P&G, Oracle, McDonald's): see _before_taxes.
+    'profit': ('ProfitLoss',),
+    'equityMethod': ('IncomeLossFromEquityMethodInvestments',),
+    'domestic': ('IncomeLossFromContinuingOperationsBeforeIncomeTaxesDomestic',),
+    'foreign': ('IncomeLossFromContinuingOperationsBeforeIncomeTaxesForeign',),
     'netInterest': ('InterestIncomeExpenseNonoperatingNet', 'InterestIncomeExpenseNet'),
     'taxes': ('IncomeTaxExpenseBenefit',),
     'discontinued': ('IncomeLossFromDiscontinuedOperationsNetOfTax',),
@@ -79,6 +84,7 @@ FLOW_TAGS = {
     'netCommon': (COMMON,),
 }
 PARTS = ('depreciation', 'amortization')
+MINORITY = ('MinorityInterest', 'NetIncomeLossAttributableToNoncontrollingInterest', 'NetIncomeLossAttributableToRedeemableNoncontrollingInterest')
 # The lines a company states over again, without a business it sold, in the years and months of later reports.
 RESTATED = ('revenue', 'grossProfit', 'costOfSales', 'ebit', 'pretax')
 BREAK = 0.03  # two figures for one period further apart than this are on two bases, and their changes over a year mislead
@@ -910,6 +916,8 @@ def rows(symbol, period):
         last = date.fromisoformat(years[-1][1])
         under_way = [((last + timedelta(days=1)).isoformat(), (last + timedelta(days=371)).isoformat())]
     read = {k: _flow(facts, k, years + under_way) for k in FLOW_TAGS if k not in PARTS}
+    _before_taxes(read, max((e['end'] for tag in facts if tag.startswith(MINORITY) for e in ((facts[tag].get('units') or {}).get('USD') or [])
+                             if isinstance(e, dict) and e.get('end') and e.get('val')), default=''))
     _derived(read, bool(_series(facts, STOCK_TAGS['currentLiabilities'], True)), cik in INTEREST_IN_OTHER)
     # A small restatement of the D&A may be a large part of it and still nothing beside the EBITDA (eBay): then only the
     # EBITDA has a number.
@@ -1016,6 +1024,55 @@ def rows(symbol, period):
     return out
 
 
+def _before_taxes(read, minority):
+    """The income before taxes where no filing tags it: the net income plus the taxes, in place; it leaves the lines it uses.
+
+    What companies put between the two differs (their part in other companies' profit, a business sold), so the way that
+    gives every income before taxes the company did state, or its home and foreign parts added up, is the one used. A
+    company with none to check against needs neither line nor, with other owners in its subsidiaries, a net income of its own
+    alone. And the filed "other income", alone or less the interest, has to agree, or something else stands between them
+    (Amazon's part in Rivian, TTM's sold business). minority: the last date it had such
+    owners."""
+    profit, apart, home, abroad = (read.pop(k) for k in ('profit', 'equityMethod', 'domestic', 'foreign'))
+    pretax, own, taxes, sold = (read[k] for k in ('pretax', 'netIncome', 'taxes', 'discontinued'))
+    known = lambda values, e: values.get(e) is not None and not math.isnan(values[e])
+    or_none = lambda values, e: values[e] if known(values, e) else 0
+
+    def whole(i, e):
+        if known(profit[i], e):
+            return profit[i][e]
+        return own[i][e] if known(own[i], e) and e > minority else None
+
+    ways = [lambda i, e: or_none(sold[i], e) + or_none(apart[i], e), lambda i, e: or_none(sold[i], e)]
+    for e in home[1]:
+        if known(home[1], e) and known(abroad[1], e):
+            pretax[1].setdefault(e, home[1][e] + abroad[1][e])
+    checks = [(i, e) for i in (0, 1) for e in pretax[i] if known(pretax[i], e) and known(taxes[i], e) and whole(i, e) is not None]
+    right = lambda way: all(abs(whole(i, e) + taxes[i][e] - way(i, e) - pretax[i][e]) <= 0.005 * max(abs(pretax[i][e]), abs(or_none(read['ebit'][i], e))) for i, e in checks)
+    if checks:
+        way = next((w for w in ways if right(w)), None)
+    else:
+        way = None if any(apart[i] or any(sold[i].values()) for i in range(3)) else ways[1]
+    if not way:
+        return
+    other, spent, net, ebit = (read[k] for k in ('financialResult', 'interestExpense', 'netInterest', 'ebit'))
+
+    def agrees(i, e, value):
+        if not known(ebit[i], e):
+            return bool(checks)
+        if not known(other[i], e):
+            return True
+        beside = (0, -abs(or_none(spent[i], e)), or_none(net[i], e))  # some file an expense with no minus sign
+        return any(abs(value - ebit[i][e] - o - b) <= 0.01 * max(abs(value), abs(ebit[i][e])) for b in beside for o in (other[i][e], -other[i][e]))
+
+    for i in range(3):
+        for e in taxes[i]:
+            if not known(pretax[i], e) and known(taxes[i], e) and whole(i, e) is not None:
+                value = whole(i, e) + taxes[i][e] - way(i, e)
+                if agrees(i, e, value):
+                    pretax[i][e] = value
+
+
 def _derived(read, classified, interest_in_other):
     """Fill the operating income and the financial result from the income before taxes, in place; it leaves read.
 
@@ -1023,23 +1080,25 @@ def _derived(read, classified, interest_in_other):
     The filed "other income" is that for most companies, and leaves the interest out for the rest (Walmart, Netflix, Comcast):
     it stands in for a period without the income before taxes only when the two agree where both are known.
 
-    A company that never states an operating income (Nike, J&J, Merck) gets its earnings before interest and taxes: the
+    A company that has stated no operating income for a year (Nike, J&J, Merck) gets its earnings before interest and taxes: the
     income before taxes plus the interest. classified: whether its balance sheet has current liabilities; one without is
     a lender's or a lessor's (Deere, banks), for whom interest is a cost of the business."""
     pretax, net, spent, other, ebit = (read[k] for k in ('pretax', 'netInterest', 'interestExpense', 'financialResult', 'ebit'))
     del read['pretax'], read['netInterest']
     known = lambda values, e: values.get(e) is not None and not math.isnan(values[e])
     close = lambda a, b, size: abs(a - b) <= 0.01 * max(abs(a), abs(b), abs(size))
-    last = max(pretax[1], default=None)
-    since = (date.fromisoformat(last) - timedelta(days=365 * YEARS)).isoformat() if last else ''
+    last = max((e for i in (0, 1) for e in pretax[i] if known(pretax[i], e)), default=None)
+    since = (date.fromisoformat(last) - timedelta(days=370)).isoformat() if last else ''
+    gross = any(known(spent[i], last) for i in (0, 1)) or not any(known(net[i], last) for i in (0, 1))
     if last and classified and not any(known(ebit[i], e) for i in (0, 1) for e in ebit[i] if e > since):
         for i in range(3):
+            ebit[i].clear()  # one meaning for the whole series, for who stopped stating it too (TJX, Eaton)
             for e in pretax[i]:
                 if not known(pretax[i], e):
                     continue
                 if interest_in_other:
                     interest = -other[i][e] if known(other[i], e) else None
-                elif known(spent[1], last):  # one meaning for the whole series: the expense, or the net for who states only that
+                elif gross:  # one meaning for the whole series: the expense, or the net for who states only that
                     interest = spent[i][e] if known(spent[i], e) else None
                 else:
                     interest = -net[i][e] if known(net[i], e) else None

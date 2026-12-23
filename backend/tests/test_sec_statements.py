@@ -442,9 +442,28 @@ def test_a_company_without_operating_income_gets_its_earnings_before_interest_an
     # Lilly's "other income" holds the interest: 26,302 in its own release for 2025.
     row = filer(monkeypatch, cik=59478, InterestExpenseNonoperating=895, NonoperatingIncomeExpense=-571, **{PRETAX: 25731})[0]
     assert (row['ebit'], row['financialResult']) == (26302, -571)
-    # One that stopped stating it keeps its years, and the others stay blank: they would not compare.
+    # One that stopped stating it (TJX, Eaton) gets one meaning for every year, so they compare; a year late is not a stop.
+    three = (('2023-01-01', '2023-12-31'), ('2024-01-01', '2024-12-31'), YEAR)
+    lines = {'InterestExpense': [30, 30, 30], PRETAX: [140, 150, 130]}
+    assert [r['ebit'] for r in filer(monkeypatch, periods=three, OperatingIncomeLoss=[190, None, None], **lines)] == [170, 180, 160]
+    assert [r['ebit'] for r in filer(monkeypatch, periods=three, OperatingIncomeLoss=[190, 195, None], **lines)] == [190, 195, None]
+
+
+def test_the_income_before_taxes_is_the_net_income_plus_the_taxes_where_no_filing_tags_it(monkeypatch):
     two = (('2024-01-01', '2024-12-31'), YEAR)
-    assert [r['ebit'] for r in filer(monkeypatch, periods=two, OperatingIncomeLoss=[190, None], InterestExpense=[30, 30], **{PRETAX: [150, 130]})] == [190, None]
+    result = lambda **lines: [r['financialResult'] for r in filer(monkeypatch, periods=two, OperatingIncomeLoss=[200, 200], IncomeTaxExpenseBenefit=[30, 30], **lines)]
+    assert result(NetIncomeLoss=[90, 100]) == [-80, -70]  # PayPal, with nothing in between
+    assert result(NetIncomeLoss=[90, 100], NonoperatingIncomeExpense=[5, -40]) == [5, -40]  # something is in between: the filed line stays
+    assert result(NetIncomeLoss=[90, 100], NonoperatingIncomeExpense=[-20, 60], InterestExpense=[60, 10]) == [-80, -70]  # McDonald's: less the interest, or an expense with no minus
+    # Its part in other companies' profit comes after the taxes for some and before for others: only a year that shows which settles it.
+    assert result(NetIncomeLoss=[90, 100], IncomeLossFromEquityMethodInvestments=[7, 8]) == [None, None]
+    assert result(NetIncomeLoss=[90, 100], IncomeLossFromEquityMethodInvestments=[7, 8], **{PRETAX: [120, None]}) == [-80, -70]
+    assert result(NetIncomeLoss=[90, 100], IncomeLossFromEquityMethodInvestments=[7, 8], **{PRETAX: [113, None]}) == [-87, -78]
+    home, abroad = 'IncomeLossFromContinuingOperationsBeforeIncomeTaxesDomestic', 'IncomeLossFromContinuingOperationsBeforeIncomeTaxesForeign'
+    assert result(NetIncomeLoss=[90, 100], IncomeLossFromEquityMethodInvestments=[7, 8], **{home: [50, None], abroad: [70, None]}) == [-80, -70]
+    # The net income of a company with other owners in its subsidiaries is not the whole one.
+    assert result(NetIncomeLoss=[90, 100], NetIncomeLossAttributableToNoncontrollingInterest=[4, 5]) == [None, None]
+    assert result(NetIncomeLoss=[90, 100], ProfitLoss=[94, 105], NetIncomeLossAttributableToNoncontrollingInterest=[4, 5]) == [-76, -65]
 
 
 def test_da_without_the_amortization_takes_it(monkeypatch):
