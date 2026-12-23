@@ -98,7 +98,7 @@ function Chart({ title, note, labels, values, changes, noChange, unit, currency,
       {tall && setOptions && <div className="max-sm:order-last max-sm:mt-3 max-sm:w-full"><OptionChips options={options} setOptions={setOptions} quarterly={quarterly} en={en} /></div>}
       {button}
     </div>
-    <PeriodChart label={title} labels={labels} values={values} color={color} en={en} full={values.map(tag)} short={short.texts} units={units} tagged={options.values || values.length <= 4 || alike} changes={lines} at={at} onPick={setAt} tall={tall} />
+    <PeriodChart label={title} labels={labels} values={values} color={color} en={en} full={values.map(tag)} short={short.texts} units={units} percent={points} tagged={options.values || values.length <= 4 || alike} changes={lines} at={at} onPick={setAt} tall={tall} />
     {why && <p className="mt-2 text-xs leading-5 text-[#70707d]">{why}</p>}
     {note && <p className="mt-2 text-xs leading-5 text-[#70707d]">{note}</p>}
   </>;
