@@ -63,7 +63,7 @@ const ICON = "-mr-3 -mt-3 inline-flex h-11 w-11 shrink-0 items-center justify-ce
 
 // A large card over the blurred page. The browser's own full screen doesn't exist for this on iPhones; a modal dialog does.
 // The backdrop's colors are literal: before Safari 17.4 and Chrome 122, the theme's variables don't reach it.
-function Expanded({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+export function Expanded({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   const box = useRef<HTMLDialogElement>(null), outside = useRef(false);
   useEffect(() => { const el = box.current; if (el && !el.open) el.showModal(); }, []);
   // A drag from the chart to the backdrop also ends in a click on the dialog, so where the press began decides.
