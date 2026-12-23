@@ -1133,7 +1133,14 @@
     "name": "Honeywell",
     "only": {"ebit": "IncomeLossBeforeInterestAndTaxes"},
     "DepreciationDepletionAndAmortization": [
+      {"start": "2024-10-01", "end": "2024-12-31", "val": 331000000, "form": "10-Q", "quote": "Depreciation 126 + Amortization 205 = 331 (three months ended December 31, 2024, US$ millions, without the Advanced Materials business)", "url": "https://investor.honeywell.com/news-releases/news-release-details/honeywell-reports-fourth-quarter-2025-results-adjusted-sales-and"},
       {"start": "2025-10-01", "end": "2025-12-31", "val": 367000000, "form": "10-Q", "quote": "Depreciation 134 e Amortization 233 = 367 (three months ended December 31, 2025, US$ millions)", "url": "https://www.honeywell.com/content/dam/honeywellbt/en/documents/downloads/press-releases/hon-corp-4q25-financial-release-tables-en.pdf"}
+    ],
+    "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest": [
+      {"start": "2024-10-01", "end": "2024-12-31", "val": 1336000000, "form": "10-Q", "quote": "Income before taxes: 1,336 (three months ended December 31, 2024, US$ millions, without the Advanced Materials business)", "url": "https://investor.honeywell.com/news-releases/news-release-details/honeywell-reports-fourth-quarter-2025-results-adjusted-sales-and"}
+    ],
+    "InterestAndDebtExpense": [
+      {"start": "2024-10-01", "end": "2024-12-31", "val": 289000000, "form": "10-Q", "quote": "Interest and other financial charges: 289 (three months ended December 31, 2024, US$ millions, without the Advanced Materials business)", "url": "https://investor.honeywell.com/news-releases/news-release-details/honeywell-reports-fourth-quarter-2025-results-adjusted-sales-and"}
     ]
   },
   "79879": {
@@ -1282,5 +1289,24 @@
   "9389": {
     "name": "Ball",
     "only": {"interestExpense": "InterestExpenseDebt"}
+  },
+  "23217": {
+    "name": "Conagra Brands",
+    "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest": [
+      {"start": "2023-02-27", "end": "2023-05-28", "val": 18000000, "form": "10-Q", "quote": "Income (loss) before income taxes: 18.0 (thirteen weeks ended May 28, 2023, US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/23217/000155837024009749/tmb-20240711xex99d1.htm"},
+      {"start": "2024-02-26", "end": "2024-05-26", "val": -601800000, "form": "10-Q", "quote": "Income (loss) before income taxes: (601.8) (thirteen weeks ended May 26, 2024, US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/23217/000155837024009749/tmb-20240711xex99d1.htm"}
+    ],
+    "OperatingIncomeLoss": [
+      {"start": "2023-02-27", "end": "2023-05-28", "val": 57000000, "form": "10-Q", "quote": "Operating profit: 57.0 (thirteen weeks ended May 28, 2023, US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/23217/000155837024009749/tmb-20240711xex99d1.htm"},
+      {"start": "2024-02-26", "end": "2024-05-26", "val": -556100000, "form": "10-Q", "quote": "Operating profit (loss): (556.1) (thirteen weeks ended May 26, 2024, US$ millions)", "url": "https://www.sec.gov/Archives/edgar/data/23217/000155837024009749/tmb-20240711xex99d1.htm"}
+    ]
+  },
+  "91142": {
+    "name": "A. O. Smith",
+    "only": {"ebit": "IncomeLossBeforeInterestAndTaxes"}
+  },
+  "97476": {
+    "name": "Texas Instruments",
+    "with": {"AmortizationOfIntangibleAssets": "CapitalizedComputerSoftwareAmortization1"}
   }
 }

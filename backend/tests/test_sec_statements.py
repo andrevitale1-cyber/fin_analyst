@@ -526,13 +526,79 @@ def test_the_financial_result_takes_both_lines_from_one_report(monkeypatch):
     assert [rows[m]['financialResult'] for m in ('03', '06', '09', '12')] == [-10, -10, -10, -10]
 
 
+def said(*q):
+    return {(1, 1): q[0], (2, 2): q[1], (3, 3): q[2], (1, 2): q[0] + q[1], (1, 3): sum(q[:3]), (1, 4): sum(q)}
+
+
+def test_a_year_restated_alone_leaves_its_quarters_as_filed(monkeypatch):
+    # Cleveland-Cliffs' 2023: the next annual report changes the year, and no report its nine months.
+    rows = quarters_of(monkeypatch, Revenues=(said(5295, 5984, 5605, 5112), {}), OperatingIncomeLoss=(said(2, 503, 272, -100), {(1, 4): 659}))
+    assert [rows[m]['ebit'] for m in ('03', '06', '09', '12')] == [2, 503, 272, -100]
+
+
+def test_nine_months_restated_after_the_year_are_not_taken_off_it(monkeypatch):
+    # CBRE's 2025: the reports of 2026 state less depreciation for its months, and nothing says that the year has less too.
+    da = said(180, 182, 178, 189), {(1, 1): 142, (2, 2): 145, (3, 3): 145, (1, 2): 287, (1, 3): 432}
+    rows = quarters_of(monkeypatch, Revenues=(said(100, 100, 100, 100), {}), OperatingIncomeLoss=(said(9, 9, 9, 9), {}), DepreciationAndAmortization=da)
+    assert rows['12']['da'] == 189
+
+
+def test_a_pretax_tag_in_another_currency_alone_does_not_stop_the_page(monkeypatch):
+    facts = {'Revenues': {'units': {'USD': [entry(*YEAR, 100, '10-K')]}}, 'OperatingIncomeLoss': {'units': {'USD': [entry(*YEAR, 10, '10-K')]}},
+             'NetCashProvidedByUsedInOperatingActivities': {'units': {'USD': [entry(*YEAR, 1, '10-K')]}}, PRETAX: {'units': {'CNY': [entry(*YEAR, 70, '10-K')]}}}
+    monkeypatch.setattr(sec_statements, '_facts', lambda cik: {'us-gaap': facts})
+    monkeypatch.setitem(sec_statements.company_financials._KNOWN_CIKS, 'ABC', 1)
+    assert sec_statements.rows('ABC', 'annual')[0]['ebit'] == 10
+
+
+def test_a_line_split_in_two_since_keeps_its_first_quarter_whole():
+    # Home Depot's fiscal 2023: the reports of 2024 take the amortization out of the half and the nine months, and say nothing of the first quarter.
+    q1, half, nine, whole = (('2023-01-30', e) for e in ('2023-04-30', '2023-07-30', '2023-10-29', '2024-01-28'))
+    first = {q1: 793, half: 1588, nine: 2415, whole: 3247}
+    latest = {q1: 793, half: 1500, nine: 2279, whole: 3061}
+    apart = {half: 88, nine: 136, whole: 186, ('2024-01-29', '2025-02-02'): 420}
+    for flow in (first, latest):
+        flow['2024-01-29', '2025-02-02'] = 3341
+    tag = sec_statements.FLOW_TAGS['da'].index('DepreciationDepletionAndAmortization')
+    each = lambda flow: [flow if i == tag else {} for i in range(len(sec_statements.FLOW_TAGS['da']))]
+    for flow in (first, latest):
+        assert sec_statements._whole_da(each(flow), {whole: 3020, ('2024-01-29', '2025-02-02'): 3300}, apart, each(first), each(latest))[tag] == {**first, ('2024-01-29', '2025-02-02'): 3761}
+
+
+def test_a_quarter_filed_with_the_figure_of_the_half_is_not_one():
+    # SAIC's July of 2024: the amortization of six months, also as that of three. News Corp's two quarters of 114 million are both right.
+    at = lambda s, e, v, filed: entry(s, e, v * 1e6, filed=filed)
+    spans = lambda entries: {(e['start'], e['end'], e['val'] / 1e6) for e in sec_statements._well_dated(entries)}
+    saic = [at('2024-02-03', '2024-05-03', 29, '2024-06-03'), at('2024-02-03', '2024-08-02', 58, '2024-09-05'), at('2024-05-04', '2024-08-02', 58, '2024-09-05')]
+    assert ('2024-05-04', '2024-08-02', 58) not in spans(saic) and len(spans(saic)) == 2
+    news = [at('2024-01-01', '2024-03-31', 192, '2024-05-09'), at('2024-01-01', '2024-03-31', 114, '2025-05-09'), at('2025-01-01', '2025-03-31', 114, '2025-05-09')]
+    assert ('2024-01-01', '2024-03-31', 114) in spans(news)
+
+
+def test_one_tag_a_thousand_times_off_the_other_gives_way():
+    year = lambda y: (f'{y}-01-01', f'{y}-12-31')
+    tags = {'Revenues': [entry(*year(2025), 4_033_000), entry(*year(2024), 3_961_000_000)],
+            'RevenueFromContractWithCustomerExcludingAssessedTax': [entry(*year(2025), 4_033_000_000)]}
+    kept = sec_statements._one_scale(tags)
+    assert [e['val'] for entries in kept.values() for e in entries] == [3_961_000_000, 4_033_000_000]
+
+
+def test_an_amortization_stated_in_two_lines_is_added_up(monkeypatch):
+    # Texas Instruments: that of software apart; a report that puts it under the other name isn't added to itself.
+    two = (('2024-01-01', '2024-12-31'), YEAR)
+    extra = {'1': {'name': 'ABC', 'with': {'AmortizationOfIntangibleAssets': 'CapitalizedComputerSoftwareAmortization1'}}}
+    rows = filer(monkeypatch, extra=extra, periods=two, OperatingIncomeLoss=[190, 200], Depreciation=[100, 110], AmortizationOfIntangibleAssets=[142, 81],
+                 CapitalizedComputerSoftwareAmortization1=[60, 81])
+    assert [r['da'] for r in rows] == [302, 191]
+
+
 def test_the_published_figures_file_is_sound():
     seen = 0
     for cik, company in sec_statements._extra().items():
         assert cik.isdigit() and company['name']
         assert set(company.get('only') or {}) <= set(sec_statements.FLOW_TAGS)
         for tag, entries in company.items():
-            if tag in ('name', 'only', 'plain'):
+            if tag in ('name', 'only', 'with', 'plain'):
                 continue
             assert any(tag in tags for tags in sec_statements.FLOW_TAGS.values()), tag
             assert len({(e['start'], e['end']) for e in entries}) == len(entries)

@@ -677,6 +677,7 @@ def statement_table(symbol, period, shares, ratio=None):
         if flows['revenue'] is not None or flows['netIncome'] is not None:
             line = _table_row(recent[-1], flows, cap_at(recent[-1]))
             line['ttm'] = True
+            line.pop('yearAgo', None)  # that of its last quarter alone
             out.append(line)
     # Banks and insurers split their balance sheet by no term and have no EBITDA; a company that only lacks the EBITDA isn't one.
     financial = not any(r.get('currentAssets') is not None or r.get('ebitda') is not None for r in (*found, *(recent or [])))
