@@ -77,7 +77,7 @@ export function Avatar({ symbol, large = false, flag = false }: { symbol: string
   const sources = companyLogoSources(symbol, symbol);
   return <span aria-hidden="true" className="relative inline-flex shrink-0">
     <LogoCircle key={sources.join("|")} symbol={symbol} sources={sources} large={large} />
-    {flag && <Flag country={countryOf(symbol)} size={large ? 15 : 12} className="absolute -bottom-0.5 -right-0.5" />}
+    {flag && <Flag country={countryOf(symbol)} size={large ? 15 : 12} className="absolute -bottom-0.5 -right-0.5 ring-2 ring-white" />}
   </span>;
 }
 
@@ -384,7 +384,7 @@ export default function Portfolio({ onOpenAnalysis, onNewAnalysis, onUpgrade, on
             <section>
               <h2 className="mb-3 text-xl">{en ? "My holdings" : "Meus ativos"} <span className="text-base text-[#70707d]">({data.positions.length})</span></h2>
               <div className="grid grid-cols-[minmax(0,1fr)] gap-3">{groups.map(g => { const Icon = CLASSES[g.key].icon; return <button key={g.key} type="button" onClick={() => { setClassFilter(g.key); setTab("positions"); }} className="w-full rounded-xl border border-[#e6e6eb] bg-white p-4 text-left transition hover:border-[#c9cdf5] sm:p-5">
-                <span className="flex items-center gap-3"><span aria-hidden="true" className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#f0f0f3] text-[#5a5a68]"><Icon size={17} /><Flag country={g.key === "stocks" ? "US" : "BR"} size={15} className="absolute -bottom-0.5 -right-0.5" /></span><span className="flex-1 text-base">{label(g.key)} <span className="text-[#70707d]">({g.rows.length} {g.rows.length === 1 ? (en ? "asset" : "ativo") : (en ? "assets" : "ativos")})</span></span><ChevronRight size={18} className="text-[#70707d]" aria-hidden="true" /></span>
+                <span className="flex items-center gap-3"><span aria-hidden="true" className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#f0f0f3] text-[#5a5a68]"><Icon size={17} /><Flag country={g.key === "stocks" ? "US" : "BR"} size={15} className="absolute -bottom-0.5 -right-0.5 ring-2 ring-white" /></span><span className="flex-1 text-base">{label(g.key)} <span className="text-[#70707d]">({g.rows.length} {g.rows.length === 1 ? (en ? "asset" : "ativo") : (en ? "assets" : "ativos")})</span></span><ChevronRight size={18} className="text-[#70707d]" aria-hidden="true" /></span>
                 <span className="mt-4 grid grid-cols-3 gap-2 text-sm">
                   <span><span className="block text-xs text-[#70707d]">{en ? "Total value" : "Valor total"}</span><Money value={g.value} compact className="text-base" /></span>
                   <span><span className="block text-xs text-[#70707d]">{en ? "Return" : "Rentabilidade"}</span><Pill value={g.gainPercent} /></span>
