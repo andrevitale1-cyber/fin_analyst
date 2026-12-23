@@ -674,7 +674,11 @@ def _quarter_rows(ytd, stocks, shares, earlier_flows, earlier_stocks):
     stocks = _add_missing(stocks, {end: v for end, v in earlier_stocks.items() if end in flows})
     # A balance older than the first quarter read says nothing on its own.
     rows = _build(flows, {end: v for end, v in stocks.items() if end >= min(flows, default='')}, shares)
-    return _twelve_months(_year_ago(rows, own, stated), flows, ytd, earlier_flows)[-QUARTERS:]
+    rows = _twelve_months(_year_ago(rows, own, stated), flows, ytd, earlier_flows)
+    for row in rows:  # a last quarter on its year's new basis, against one no filing restates: no change to show
+        if bases.get(row['end'].isoformat()):
+            row['yearAgo'] = {**row.get('yearAgo', {}), 'revenue': None, 'ebitda': None}
+    return rows[-QUARTERS:]
 
 
 def _collect(issuer, archives):

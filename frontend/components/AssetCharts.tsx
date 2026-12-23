@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Maximize2, X } from "lucide-react";
 import PeriodChart, { LineKey, type ChangeLine } from "./PeriodChart";
-import { change, earlier, everyPeriod, firstShown, gap, known, restated, shortValues, unevenQuarters, yearBefore, type Gap } from "../lib/periodChange";
+import { change, earlier, everyPeriod, firstShown, gap, known, newBasis, restated, shortValues, unevenQuarters, yearBefore, type Gap } from "../lib/periodChange";
 
 type Authorized = (path: string, init?: RequestInit) => Promise<Response>;
 type Period = "annual" | "quarterly";
@@ -20,7 +20,7 @@ const RESULTS: [ResultId, string, string, Unit, string][] = [["revenue", "Receit
 const SHOWN: Record<Period, number> = { annual: 10, quarterly: 12 };
 // Each metric has its color, in every company. The KPIs take theirs by order, in deeper tones that no result uses.
 export const KPI_COLORS = ["#26398c", "#12739f", "#802d66", "#5b7020"];
-type Change = { value: number | null; gap: Gap; restated?: string };  // restated: the period compared with, as the company restated it
+type Change = { value: number | null; gap: Gap; restated?: string; broken?: boolean };  // restated: the period compared with, as the company restated it; broken: on another basis
 type Options = { values: boolean; yoy: boolean; qoq: boolean };
 const TWELVE = ["12m", "LTM"];
 const NONE: Options = { values: false, yoy: false, qoq: false };
@@ -94,6 +94,7 @@ function Chart({ title, note, labels, values, changes, noChange, unit, currency,
   // Why a line is missing, or has holes.
   const why = missing.length > 0 && noChange ? noChange
     : wanted.some(id => changes[id]!.some(c => !known(c.value) && c.gap !== "none")) ? (en ? "No change is shown from or into a negative number: the percentage would mislead." : "Sem variação quando um dos números é negativo: o percentual enganaria.")
+    : wanted.some(id => changes[id]!.some(c => c.broken)) ? (en ? "No change is shown where the company changed what it counts, as when it sells a business: the two numbers don't compare." : "Sem variação onde a empresa mudou o que entra na conta, como ao vender um negócio: os dois números não se comparam.")
     : late > begun && begun >= 0 && options.yoy && !limited ? (en ? `No YoY before ${labels[late]}: the number of a year earlier is missing.` : `Sem YoY antes ${quarterly ? "do" : "de"} ${labels[late]}: falta o número de um ano antes.`)
     : missing.length > 0 ? (en ? `No earlier period to compare for ${missing.join(" and ")}.` : `Sem período anterior para comparar no ${missing.join(" e no ")}.`) : null;
   const again = known(changes.yoy[i]?.value) ? changes.yoy[i].restated : undefined;
@@ -173,8 +174,8 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
   const labels = rows.map(label);
   // Compared with every row the server sent, so the first columns have their changes too.
   const since = (back: "yoy" | "qoq", id: ResultId, unit: Unit): Change[] => rows.map(r => {
-    const row = earlier(data?.rows ?? [], r, back), before = back === "yoy" ? yearBefore(r, row, id) : row?.[id];
-    return { value: change(r[id], before, unit === "pct"), gap: gap(r[id], before), restated: row && restated(r[id], before, row[id], unit === "pct") ? label(row) : undefined }; });
+    const row = earlier(data?.rows ?? [], r, back), before = back === "yoy" ? yearBefore(r, row, id) : newBasis(data?.rows ?? [], r, id) ? null : row?.[id];
+    return { value: change(r[id], before, unit === "pct"), gap: gap(r[id], before), broken: known(r[id]) && known(row?.[id]) && !known(before), restated: row && restated(r[id], before, row[id], unit === "pct") ? label(row) : undefined }; });
   const start = (id: ResultId) => firstShown(full.map(r => r[id]), full.map(r => known(r[id]) && known(yearBefore(r, earlier(data?.rows ?? [], r, "yoy"), id))));
   const weeks = period === "quarterly" ? unevenQuarters(rows.filter(r => !r.gap)) : null;
   // A bank's cash flow is its clients' money coming and going, not a result, so it stays out there.

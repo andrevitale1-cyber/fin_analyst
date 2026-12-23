@@ -891,7 +891,9 @@ def test_the_last_quarter_is_never_a_year_less_nine_months_of_another_basis():
     own, stated = motiva()
     rows = {r['end'].isoformat()[:7]: r for r in cvm_fundamentals._quarter_rows(own, {}, {}, stated, {})}
     assert rows['2025-12']['revenue'] == pytest.approx(18850.6 - 13605.0)  # and not 3,245.3, beside quarters of 5,000
-    assert 'yearAgo' not in rows['2025-12']  # 18,115.9 less 15,571 is no quarter either
+    # 18,115.9 less 15,571 is no quarter either, and the 6,212.8 filed for 4Q24 still has the airports: -15.6% would be false.
+    assert rows['2025-12']['yearAgo'] == {'revenue': None, 'ebitda': None}
+    assert cvm_fundamentals._decode(json.loads(cvm_fundamentals._encode([rows['2025-12']])))[0]['yearAgo'] == {'revenue': None, 'ebitda': None}
     assert rows['2024-12']['revenue'] == pytest.approx(21783.8 - 15571.0)
     # Twelve months: the year as filed, then the year to date with the part of 2025 the same filing compares it with.
     twelve = lambda month: asset_market._ttm(list(rows.values()), list(rows).index(month), 'revenue')
