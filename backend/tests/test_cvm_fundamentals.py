@@ -618,3 +618,68 @@ def test_a_series_left_in_thousands_follows_todays_count_from_the_quote_provider
     assert asset_market.statement_table('MMAQ4', 'annual', 36_000_000)['rows'][0]['eps'] == pytest.approx(41 / 37)
     assert annual[0]['shares'] == 37_000  # the cached rows stay as read
     assert asset_market.in_shares(annual, 37_000)[0]['shares'] == 37_000  # a count that matches is left alone
+
+
+def before(rows):
+    """The same period a year earlier, as a filing states it for comparison."""
+    out = []
+    for row in rows:
+        cells = row.split(';')
+        for i in (9, 10):
+            cells[i] = cells[i] and str(int(cells[i][:4]) - 1) + cells[i][4:]
+        out.append(';'.join(cells).replace('ÚLTIMO', 'PENÚLTIMO'))
+    return out
+
+
+def test_twelve_quarters_and_the_ones_a_year_before(archives):
+    def itr(y):
+        refs = [(f'{y}-{d}', (y - 2020) * n) for n, d in enumerate(('03-31', '06-30', '09-30'), 1)]
+        rows = [x for ref, value in refs for x in net(ref, value)]
+        return archive('itr', y, rows + before(rows), *balance(f'{y}-09-30', 8000, 900), [])
+    archives['itr'] = {y: itr(y) for y in range(2022, 2027)}
+    year = lambda y: net(f'{y}-12-31', (y - 2020) * 4)
+    archives['dfp'] = {y: archive('dfp', y, year(y) + before(year(y)), *balance(f'{y}-12-31', 9000, 1010), []) for y in range(2022, 2026)}
+    rows, _ = cvm_fundamentals.quarters(None, CNPJ, date(2026, 12, 16))
+    ends = [r['end'] for r in rows]
+    assert len(rows) == 20 and ends[0] == date(2021, 12, 31) and ends[-1] == date(2026, 9, 30)
+    assert all(shown.replace(year=shown.year - 1) in ends for shown in ends[-12:])
+    # The oldest one is only in the next year's filings, as the year before; every other comes from its own.
+    assert [r['netIncome'] for r in rows] == [2000] + [(r['end'].year - 2020) * 1000 for r in rows[1:]]
+
+
+def test_a_quarter_never_filed_comes_whole_from_the_next_years_comparison(archives):
+    # Listed in the second half of 2025: its first own filing is September's, on another basis than 2026 states 2025.
+    itr26 = [x for ref, value in (('2026-03-31', 110), ('2026-06-30', 230), ('2026-09-30', 360)) for x in net(ref, value)]
+    stated = [x for ref, value in (('2026-03-31', 80), ('2026-06-30', 170), ('2026-09-30', 270)) for x in before(net(ref, value))]
+    archives['itr'] = {2025: archive('itr', 2025, net('2025-09-30', 300), *balance('2025-09-30', 8000, 900), []),
+                       2026: archive('itr', 2026, itr26 + stated, *balance('2026-09-30', 9000, 1000), [])}
+    archives['dfp'] = {2025: archive('dfp', 2025, net('2025-12-31', 400), *balance('2025-12-31', 9000, 1010), [])}
+    rows, _ = cvm_fundamentals.quarters(None, CNPJ, date(2026, 12, 16))
+    # September is 270 less 170, both as stated in 2026, never 300 less 170; December is 400 less 300, both as first filed.
+    assert [(r['end'].isoformat(), r['netIncome']) for r in rows[:4]] == [
+        ('2025-03-31', 80000), ('2025-06-30', 90000), ('2025-09-30', 100000), ('2025-12-31', 100000)]
+
+
+def test_a_year_that_closes_in_february_has_its_quarters():
+    # Camil: March to February, and May of 2026 is its first quarter of 2026.
+    ytd = {'2026-02-28': {'_start': '2025-03-01', 'revenue': 100.0}, '2025-11-30': {'_start': '2025-03-01', 'revenue': 70.0},
+           '2026-05-31': {'_start': '2026-03-01', 'revenue': 30.0}, '2026-08-31': {'_start': '2026-03-01', 'revenue': 65.0}}
+    rows = cvm_fundamentals._build(cvm_fundamentals._quarterly(ytd), {}, {})
+    assert [(r['revenue'], r['fiscalYear'], r['fiscalQuarter']) for r in rows] == [(30, 2025, 4), (30, 2026, 1), (35, 2026, 2)]
+
+
+def test_a_year_filed_as_its_last_month_is_not_a_quarter():
+    assert cvm_fundamentals._quarterly({'2024-12-31': {'_start': '2024-12-01', 'revenue': 8909.0}}) == {}
+
+
+def test_a_line_is_zero_only_near_a_filing_that_states_it():
+    ytd = {f'{y}-03-31': {'operatingCash': 5.0} for y in (2022, 2024, 2026)}
+    ytd['2022-03-31']['capex'] = -1.0
+    out = cvm_fundamentals._quarterly(ytd)
+    assert out['2024-03-31']['capex'] == 0 and 'capex' not in out['2026-03-31']
+
+
+def test_the_oldest_of_ten_years_has_one_to_compare_with():
+    assert cvm_fundamentals._oldest_year(date(2026, 12, 16)) == 2015  # 2016 to 2025 shown
+    assert cvm_fundamentals._oldest_year(date(2027, 2, 1)) == 2015  # 2026's filings aren't out yet
+    assert cvm_fundamentals._oldest_year(date(2027, 4, 1)) == 2016

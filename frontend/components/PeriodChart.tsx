@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { axisScale, tickTexts } from "../lib/chartScale";
 import { known } from "../lib/periodChange";
 
-export type ChangeLine = { name: string; color: string; dashed?: boolean; values: (number | null)[]; digits: number; points: boolean };
+export type ChangeLine = { name: string; color: string; dashed?: boolean; values: (number | null)[]; digits: number; points: boolean;
+  gaps: (string | null)[] };  // what stands on the line, in words, where a percentage would mislead or a number is missing
 type Props = {
   label: string; labels: string[]; values: (number | null)[]; color: string; en: boolean;
   full: string[]; short: string[];  // each value as text: with its unit, and just the digits for narrow columns
@@ -69,13 +70,13 @@ export default function PeriodChart({ label, labels, values, color, en, full, sh
   const cy = (v: number) => size + 7 + (to - v) / (to - from) * (strip - 2 * (size + 7));
   const locale = en ? "en-US" : "pt-BR";
   const say = (c: ChangeLine, v: number | null, points: string) => !known(v) ? "" : `${new Intl.NumberFormat(locale, { signDisplay: "exceptZero", minimumFractionDigits: c.digits, maximumFractionDigits: c.digits }).format(v)}${c.points ? points : "%"}`;
-  const moved = (points: string) => changes.map(c => c.values.map(v => say(c, v, points)));
+  const moved = (points: string) => changes.map(c => c.values.map((v, i) => known(v) ? say(c, v, points) : c.gaps[i] ?? ""));
   // Text at either end stays inside the drawing, and clear of the gutter unless it is below it.
   const within = (i: number, text: string, em = size, start = left) => Math.max(start + ems(text) * em / 2, Math.min(w - ems(text) * em / 2, x(i)));
   // Every change carries its unit. Where they don't all fit side by side, the newest, the highest and the lowest keep
   // their numbers first, then the others from the newest back; the way of writing them that keeps the most wins.
   const spelled = moved(en ? " pp" : " p.p."), tight = moved("pp"), where = (v: number) => changes.map(c => c.values.indexOf(v)).find(i => i >= 0) ?? -1;
-  const order = [...new Set([Math.max(...changes.map(c => c.values.findLastIndex(known))), where(Math.max(...moves)), where(Math.min(...moves)), ...labels.map((_, i) => n - 1 - i)])];
+  const order = [...new Set([...labels.map((_, i) => i).filter(i => changes.some(c => c.gaps[i] && !known(c.values[i]))), Math.max(...changes.map(c => c.values.findLastIndex(known))), where(Math.max(...moves)), where(Math.min(...moves)), ...labels.map((_, i) => n - 1 - i)])];
   const { said, font, kept } = ([[spelled, size], [spelled, size - 1], [tight, size], [tight, size - 1]] as [string[][], number][]).map(([said, font]) => {
     const kept = new Map<number, [number, number]>();  // each period's number, from its left to its right
     for (const i of order) {
@@ -90,6 +91,15 @@ export default function PeriodChart({ label, labels, values, color, en, full, sh
     else if (acc[acc.length - 1].length) acc.push([]);
     return acc;
   }, [[]]).filter(r => r.length > 1);
+  // Where the line has no number it goes on in dots, straight to the next one, so it isn't cut and claims no height there.
+  const level = (vs: (number | null)[], i: number) => {
+    const before = vs.findLastIndex((v, j) => j <= i && known(v)), after = vs.findIndex((v, j) => j >= i && known(v)), a = vs[before] ?? vs[after]!, b = vs[after] ?? a;
+    return cy(a) + (before >= 0 && after > before ? (cy(b) - cy(a)) * (i - before) / (after - before) : 0);
+  };
+  const spot = (c: ChangeLine | undefined, i: number) => c && (known(c.values[i]) ? cy(c.values[i]!) : c.gaps[i] ? level(c.values, i) : undefined);
+  // Two lines: what belongs to the lower one goes below it, and what belongs to the upper one above.
+  const under = (k: number, i: number) => { const mine = spot(changes[k], i)!, other = spot(changes[1 - k], i); return other == null ? null : mine > other || (mine === other && k === 1); };
+  const bridges = (c: ChangeLine) => labels.flatMap((_, i) => i && (known(c.values[i]) || c.gaps[i]) && (known(c.values[i - 1]) || c.gaps[i - 1]) && !(known(c.values[i]) && known(c.values[i - 1])) ? [i] : []);
   const pick = (e: React.PointerEvent) => {
     const r = box.current?.getBoundingClientRect();
     if (r && n) onPick(Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left - left) / step))));
@@ -111,19 +121,22 @@ export default function PeriodChart({ label, labels, values, color, en, full, sh
         {values.map((v, i) => { if (!known(v)) return null;
           const bar = { x: x(i) - step * 0.31, width: step * 0.62, y: Math.min(y(0), y(v)), height: Math.max(Math.abs(y(0) - y(v)), 0.8), rx: Math.min(2, step * 0.1) };
           return <g key={i}><rect {...bar} fill="#fff" /><rect {...bar} fill={color} opacity={muted(i) ? 0.45 : 0.9} /></g>; })}
+        {values.map((v, i) => !known(v) && <text key={i} x={x(i)} y={y(0) - 5} textAnchor="middle" fill="#70707d" style={halo}>{en ? "n/a" : "n/d"}</text>)}
         {tagged && values.map((v, i) => { if (!known(v)) return null;
           const under = v < 0, edge = y(v) + (under ? 4 : -4);
           return upright ? <text key={i} transform={`translate(${x(i) + 3.5} ${edge}) rotate(-90)`} textAnchor={under ? "end" : "start"} fill="#4a4a57" opacity={muted(i) ? 0.5 : 1} style={halo}>{texts[i]}</text>
             : <text key={i} x={within(i, texts[i])} y={under ? edge + size - 3 : edge} textAnchor="middle" fill="#4a4a57" opacity={muted(i) ? 0.5 : 1} style={halo}>{texts[i]}</text>; })}
-        {changes.map(c => <g key={c.name}>
+        {changes.map((c, k) => <g key={c.name}>
           {runs(c.values, cy).map((run, j) => <polyline key={j} points={run.join(" ")} fill="none" stroke={c.color} strokeWidth={2} strokeLinejoin="round" strokeDasharray={c.dashed ? "4 3" : undefined} />)}
+          {bridges(c).map(i => <line key={`gap-${i}`} x1={x(i - 1)} y1={level(c.values, i - 1)} x2={x(i)} y2={level(c.values, i)} stroke={c.color} strokeWidth={2} strokeLinecap="round" strokeDasharray="0.1 5" opacity={0.6} />)}
+          {/* The word sits on the dots where it fits between the two points, and under them where it doesn't; said once for both lines. */}
+          {c.values.map((v, i) => !known(v) && c.gaps[i] && kept.has(i) && !(k && !known(changes[0].values[i]) && changes[0].gaps[i] === c.gaps[i]) && <text key={`word-${i}`} x={within(i, said[k][i], font)} y={level(c.values, i) + (under(k, i) == null ? (ems(said[k][i]) * font < 2 * step - 16 ? 3.5 : size + 5) : under(k, i) ? size + 5 : -7)} textAnchor="middle" fontSize={font} fill="#70707d" style={{ ...halo, strokeWidth: 5 }}>{said[k][i]}</text>)}
           {c.values.map((v, i) => known(v) && <circle key={i} cx={x(i)} cy={cy(v)} r={at === i ? 4.5 : 3} fill={c.color} stroke="#fff" strokeWidth={1.5} />)}
         </g>)}
         {/* The numbers come after both lines, so neither line crosses them. */}
         {changes.map((c, k) => c.values.map((v, i) => { if (!known(v) || !kept.has(i)) return null;
-            // Two lines: the lower one's number goes below it.
-            const other = changes[1 - k]?.values[i], under = known(other) ? v < other || (v === other && k === 1) : dips(c.values, i);
-            return <text key={`${k}-${i}`} x={within(i, said[k][i], font)} y={cy(v) + (under ? size + 5 : -7)} textAnchor="middle" fontSize={font} fill="#4a4a57" style={halo}>{said[k][i]}</text>; }))}
+            const below = under(k, i) ?? dips(c.values, i);
+            return <text key={`${k}-${i}`} x={within(i, said[k][i], font)} y={cy(v) + (below ? size + 5 : -7)} textAnchor="middle" fontSize={font} fill="#4a4a57" style={halo}>{said[k][i]}</text>; }))}
         {labels.map((l, i) => (n - 1 - i) % skip === 0 && <text key={i} x={within(i, l, 12, 0)} y={h - 4} textAnchor="middle" fontSize={11} fontWeight={400} fill="#70707d">{l}</text>)}
       </svg>}
     </div>

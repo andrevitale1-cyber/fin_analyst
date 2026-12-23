@@ -345,3 +345,62 @@ def test_growth_needs_both_ends_on_one_scope():
     assert asset_market.metrics_at(rows, 1, None, None, None, annual=True)['cagrRevenue5y'] is None
     rows[0]['scope'] = 1
     assert round(asset_market.metrics_at(rows, 1, None, None, None, annual=True)['cagrRevenue5y'], 2) == 14.87
+
+
+def test_a_report_missing_from_the_secs_file_leaves_no_hole():
+    # United Rentals: no report for June of 2026, but September's states the nine months and its own quarter.
+    year = [('2026-01-01', '2027-01-06')]
+    flow = {('2026-01-01', '2026-03-31'): 531.0, ('2026-01-01', '2026-09-30'): 2204.0, ('2026-07-01', '2026-09-30'): 920.0}
+    assert sec_statements._quarters(flow, year, skipped=True) == {'2026-03-31': 531.0, '2026-06-30': 753.0, '2026-09-30': 920.0}
+    # Molson Coors: March's is the missing one.
+    flow = {('2026-01-01', '2026-06-30'): 372.0, ('2026-04-01', '2026-06-30'): 222.0}
+    assert sec_statements._quarters(flow, year, skipped=True) == {'2026-03-31': 150.0, '2026-06-30': 222.0}
+    # Two in a row can't be told apart: neither gets a number (Idacorp).
+    flow = {('2026-01-01', '2026-09-30'): 331.0, ('2026-07-01', '2026-09-30'): 160.0}
+    assert sec_statements._quarters(flow, year, skipped=True) == {'2026-09-30': 160.0}
+
+
+def test_the_quarter_before_a_company_went_public_comes_from_its_year():
+    # Waystar: the first quarter of 2023 was never filed, the nine months and the year were.
+    flow = {('2023-01-01', '2023-09-30'): -37.0, ('2023-07-01', '2023-09-30'): -15.0, ('2023-01-01', '2023-12-31'): -51.0}
+    years = [('2023-01-01', '2023-12-31')]
+    assert sec_statements._quarters(flow, years, skipped=True)['2023-12-31'] == -14
+    assert '2023-12-31' not in sec_statements._quarters({('2023-01-01', '2023-12-31'): -51.0}, years, skipped=True)
+
+
+def test_a_filed_figure_wins_over_one_worked_out_around_a_hole():
+    facts = {'NetIncomeLoss': {'units': {'USD': [entry('2025-01-01', '2025-06-30', 30), entry('2025-04-01', '2025-06-30', 20)]}},
+             'ProfitLoss': {'units': {'USD': [entry('2025-01-01', '2025-03-31', 11)]}}}
+    quarters = lambda: sec_statements._flow(facts, 'netIncome', [('2025-01-01', '2025-12-31')])[0]
+    assert quarters() == {'2025-03-31': 11, '2025-06-30': 20}
+    del facts['ProfitLoss']
+    assert quarters() == {'2025-03-31': 10, '2025-06-30': 20}
+
+
+def test_each_period_shows_once():
+    lines = {'revenue': {'2025-06-28': 771.0, '2025-06-30': 771.3, '2025-09-27': 800.0}, 'ebit': {'2025-06-28': None, '2025-06-30': 90.0}}
+    # Waters: a segment note dated June 30 for the quarter that closed on June 28.
+    assert sec_statements._distinct(['2025-06-28', '2025-06-30', '2025-09-27'], lines, {'2025-06-28'}, quarters=True) == ['2025-06-28', '2025-09-27']
+    assert lines['ebit']['2025-06-28'] == 90
+    # Two figures that contradict each other never mix.
+    lines = {'revenue': {'2020-06-28': 0.0, '2020-06-30': 2731.0}, 'netIncome': {'2020-06-28': -0.9}}
+    assert sec_statements._distinct(['2020-06-28', '2020-06-30'], lines, {'2020-06-28'}) == ['2020-06-30']
+    assert lines['netIncome'] == {'2020-06-28': -0.9}
+
+
+def test_a_moved_fiscal_year_does_not_double_the_quarters():
+    ends = ['2025-02-28', '2025-05-31', '2025-08-31', '2025-09-30', '2025-11-30', '2026-02-28', '2026-05-31', '2026-09-30']
+    lines = {'revenue': {e: 1.0 for e in ends}}
+    # FedEx: September of 2025, restated beside its old quarters, is what September of 2026 compares with.
+    assert sec_statements._distinct(ends, lines, set(), quarters=True) == [e for e in ends if e != '2025-08-31']
+
+
+def test_another_life_of_the_company_stays_out():
+    ends = ['2015-09-30', '2015-12-31', '2024-03-31', '2024-06-30']
+    assert sec_statements._distinct(ends, {'revenue': {}}, set(), quarters=True) == ['2024-03-31', '2024-06-30']
+
+
+def test_the_first_of_ten_years_has_one_to_compare_with(monkeypatch):
+    years = [(f'{y}-01-01', f'{y}-12-31', y, '40-F' if y < 2020 else '10-K') for y in range(2010, 2026)]
+    company(monkeypatch, {'Revenues': years, 'NetIncomeLoss': years}, {})
+    assert [r['end'].year for r in sec_statements.rows('X', 'annual')] == list(range(2015, 2026))

@@ -8,6 +8,10 @@ export function change(now: Value, before: Value, points: boolean): number | nul
   return points ? now - before : before > 0 && now >= 0 ? (now / before - 1) * 100 : null;
 }
 
+/** Why there is no percentage: a loss now, a loss before that is over, or a number that is missing. */
+export type Gap = "loss" | "turned" | "none";
+export const gap = (now: Value, before: Value): Gap => !known(now) || !known(before) || before === 0 && now >= 0 ? "none" : now < 0 ? "loss" : "turned";
+
 export type Row = { end: string; ttm?: boolean };
 const DAYS = { yoy: [350, 380], qoq: [70, 125] };  // retailers close quarters of 12 and 16 weeks
 
@@ -15,6 +19,29 @@ const DAYS = { yoy: [350, 380], qoq: [70, 125] };  // retailers close quarters o
 export function earlier<T extends Row>(rows: T[], row: T, back: "yoy" | "qoq"): T | undefined {
   const [min, max] = DAYS[back];
   return row.ttm ? undefined : rows.find(r => { const gap = (Date.parse(row.end) - Date.parse(r.end)) / 864e5; return !r.ttm && gap >= min && gap <= max; });
+}
+
+/** Where a chart begins: at its first period with one of the year before to compare with, so the YoY line runs along
+ * every column. The periods before it are only what it is compared with. When fewer than four would be left, it begins
+ * at the first number instead. */
+export function firstShown(values: Value[], compared: boolean[]): number {
+  const from = compared.indexOf(true);
+  return from >= 0 && values.length - from >= 4 ? from : Math.max(0, values.findIndex(known));
+}
+
+/** The rows with an empty one for every period missing between two of them, so a gap shows instead of closing. */
+export function everyPeriod<T extends Row & { fiscalYear?: number; fiscalQuarter?: number }>(rows: T[], quarterly: boolean): (T | Row & { fiscalYear?: number; fiscalQuarter?: number; gap: true })[] {
+  const length = quarterly ? 365.25 / 4 : 365.25;
+  return rows.flatMap((row, i) => {
+    const before = rows[i - 1], start = before ? Date.parse(before.end) : 0, gap = before ? (Date.parse(row.end) - start) / 864e5 : 0;
+    // A retailer's longest quarter has 17 weeks, and a year that changes its last month is not a missing one.
+    const missing = gap > (quarterly ? 125 : 550) ? Math.round(gap / length) - 1 : 0;
+    return [...Array.from({ length: missing }, (_, k) => {
+      const end = new Date(start + (k + 1) * gap / (missing + 1) * 864e5).toISOString().slice(0, 10), { fiscalYear: year, fiscalQuarter: quarter } = before;
+      const at = year && quarter ? year * 4 + quarter + k : 0;  // the quarters go on counting from the row before
+      return { end, gap: true as const, ...(quarterly && at ? { fiscalYear: Math.floor(at / 4), fiscalQuarter: at % 4 + 1 } : {}) };
+    }), row];
+  });
 }
 
 /** Weeks in the shortest and the longest quarter, when they differ enough to move a quarter on quarter change. */

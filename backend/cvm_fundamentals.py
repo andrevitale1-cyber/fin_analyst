@@ -332,27 +332,29 @@ def _quarterly(ytd):
     """Quarter values from year-to-date ones: each quarter is its total less the quarter before it in the same year."""
     _settle(ytd)
     start = lambda end: ytd[end].get('_start') or end[:4] + '-01-01'
-    # A cash line the company states in some filings and not in this one was zero in it, since its cash flow statement was
-    # read; unless the same year's earlier filings had money there, which a year to date can't lose: it was renamed.
-    stated = [f for f in OPTIONAL if f != 'discontinued' and any(f in values for values in ytd.values())]
+    # A cash line the company states in other filings, up to two years away, and not in this one was zero in it, since its
+    # cash flow statement was read; unless the same year's earlier filings had money there, which a year to date can't
+    # lose: it was renamed.
+    stated = {f: [end for end, values in ytd.items() if f in values] for f in OPTIONAL if f != 'discontinued'}
     for end in sorted(ytd):
-        for f in stated:
-            if 'operatingCash' in ytd[end] and not any(ytd[d].get(f) for d in ytd if d < end and start(d) == start(end)):
+        for f, ends in stated.items():
+            if 'operatingCash' in ytd[end] and any(abs(_days(d, end)) <= 731 for d in ends) and not any(ytd[d].get(f) for d in ytd if d < end and start(d) == start(end)):
                 ytd[end].setdefault(f, 0.0)
     out = {}
     for end, values in ytd.items():
-        day = date.fromisoformat(end)
-        if day.month not in (3, 6, 9, 12):
-            continue
-        previous = None
-        if _days(start(end), end) > 100:  # not the fiscal year's first quarter
-            before = {3: f'{day.year - 1}-12-31', 6: f'{day.year}-03-31', 9: f'{day.year}-06-30', 12: f'{day.year}-09-30'}[day.month]
-            if before not in ytd or start(before) != start(end):
+        span, previous = _days(start(end), end), None
+        if span < 80:
+            continue  # a few weeks, or a year filed with its last month for a start (BRB): not a quarter
+        if span > 100:  # not the fiscal year's first quarter
+            before = next((d for d in ytd if start(d) == start(end) and 80 <= _days(d, end) <= 100), None)
+            if before is None:
                 continue
             previous = ytd[before]
         # A line must be in both filings (an optional one not reported was filled with zero above).
         out[end] = {f: (values[f] - previous.get(f, 0) if previous is not None else values[f])
                     for f in FLOWS if f in values and (previous is None or f in previous or f == 'discontinued')}
+        if int(end[5:7]) % 3:  # Camil's year starts in March, and it names its quarters by that year
+            out[end]['_fiscal'] = int(start(end)[:4]), max(1, min(4, round(span / 91.3)))
         if 'eps' in values:
             out[end]['_ytdEps'] = values['eps']
             out[end]['_ytdDiluted'] = values.get('epsDiluted')
@@ -366,22 +368,40 @@ def _issuer(cvm_code, cnpj):
     return (digits if len(digits) == 14 else '', code) if len(digits) == 14 or code else None
 
 
+# Quarters kept: the twelve the charts show, the same ones a year before, and three more for the oldest one's twelve months.
+QUARTERS = 20
+
+
+def _quarter_archives(today):
+    return [(kind, year) for year in range(today.year - 4, today.year + 1) for kind in ('dfp', 'itr')]
+
+
+def _quarter_rows(ytd, stocks, shares, earlier_flows, earlier_stocks):
+    """The last quarters, each from its own year's filings. One they don't give (a company not listed yet, a missing
+    filing) comes from the next year's, which state it for comparison: whole, never one's total less the other's."""
+    flows = {**_quarterly(earlier_flows), **_quarterly(ytd)}
+    stocks = {**{end: v for end, v in earlier_stocks.items() if end in flows}, **stocks}
+    # A balance older than the first quarter read says nothing on its own.
+    return _build(flows, {end: v for end, v in stocks.items() if end >= min(flows, default='')}, shares)[-QUARTERS:]
+
+
 def _collect(issuer, archives):
-    """Year-to-date flows, balances and share counts from the given (kind, year) archives, and whether all were read."""
+    """Year-to-date flows, balances and share counts from the given (kind, year) archives, the flows and balances they
+    state for the year before, and whether all were read."""
     from agents import cvm_itr
     import cvm_financials
     openers = {'dfp': cvm_financials.archive, 'itr': cvm_itr._archive}
-    ytd, stocks, shares, complete = {}, {}, {}, True
+    ytd, stocks, shares, earlier, complete = {}, {}, {}, ({}, {}), True
     for kind, year in archives:
         try:
             with openers[kind](year) as zipped:
-                _read(zipped, kind, year, issuer[0], issuer[1], ytd, stocks, shares)
+                _read(zipped, kind, year, issuer[0], issuer[1], ytd, stocks, shares, earlier)
         except (requests.RequestException, ValueError, OSError, zipfile.BadZipFile, csv.Error) as exc:
             # A year CVM hasn't published yet answers 404; anything else leaves the read incomplete.
             status = getattr(getattr(exc, 'response', None), 'status_code', None)
             complete = complete and status == 404
             logger.info('cvm_fundamentals kind=%s year=%s outcome=unavailable reason=%s', kind, year, status or type(exc).__name__)
-    return ytd, stocks, shares, complete
+    return ytd, stocks, shares, *earlier, complete
 
 
 def _debts(stocks):
@@ -458,26 +478,34 @@ def _build(flows, stocks, shares):
                      'interestExpense': interest, 'buyback': buyback,
                      'sbc': f.get('sbc'), 'rnd': None, 'dilution': _dilution(f.get('_ytdEps'), f.get('_ytdDiluted')),
                      'shares': count, 'sharesOn': classes.get('on'), 'sharesPn': classes.get('pn')})
+        if '_fiscal' in f:
+            rows[-1]['fiscalYear'], rows[-1]['fiscalQuarter'] = f['_fiscal']
     return _reconcile(rows)[0]
 
 
 def quarters(cvm_code, cnpj, today=None):
-    """Quarter rows in asset_market's shape, oldest first, from this and last year's ITR and DFP archives."""
+    """Quarter rows in asset_market's shape, oldest first, from the ITR and DFP archives of the last five years."""
     today = today or date.today()
     issuer = _issuer(cvm_code, cnpj)
     if not issuer:
         return [], True
-    ytd, stocks, shares, complete = _collect(issuer, [(k, y) for y in (today.year - 1, today.year) for k in ('dfp', 'itr')])
-    return _build(_quarterly(ytd), stocks, shares), complete
+    *read, complete = _collect(issuer, _quarter_archives(today))
+    return _quarter_rows(*read), complete
 
 
 YEARS = 10
 
 
-def years(cvm_code, cnpj, today=None):
-    """Full-year rows, oldest first, for the last ten years.
+def _oldest_year(today):
+    """The first year read: the one before the ten shown, for the first one's change over a year. The last year's annual
+    filings come out by the end of March."""
+    return today.year - YEARS - (1 if today.month > 3 else 2)
 
-    Each annual filing (DFP) also states the year before it, so every other archive is read: five downloads for ten
+
+def years(cvm_code, cnpj, today=None):
+    """Full-year rows, oldest first, for the last ten years and the one before.
+
+    Each annual filing (DFP) also states the year before it, so every other archive is read: six downloads for eleven
     years. A year's own filing wins over the comparative in the next one when both are read."""
     import cvm_financials
     today = today or date.today()
@@ -485,8 +513,8 @@ def years(cvm_code, cnpj, today=None):
     if not issuer:
         return [], True
     ytd, stocks, shares, earlier_flows, earlier_stocks, complete = {}, {}, {}, {}, {}, True
-    year, oldest = today.year, today.year - YEARS
-    while year > oldest:
+    year, oldest = today.year, _oldest_year(today)
+    while year >= oldest:
         try:
             with cvm_financials.archive(year) as zipped:
                 _read(zipped, 'dfp', year, issuer[0], issuer[1], ytd, stocks, shares, (earlier_flows, earlier_stocks))
@@ -503,7 +531,7 @@ def years(cvm_code, cnpj, today=None):
             year -= 1  # read the year before on its own, so the gap is one year at most
             continue
         year -= 2
-    return _full_years(ytd, stocks, shares, earlier_flows, earlier_stocks, oldest), complete
+    return _full_years(ytd, stocks, shares, earlier_flows, earlier_stocks, oldest)[-YEARS - 1:], complete
 
 
 def _full_years(ytd, stocks, shares, earlier_flows, earlier_stocks, oldest):
@@ -548,15 +576,14 @@ def read_all(cnpjs, today=None):
     out, complete = {}, {}
     for kind in ('quarterly', 'annual'):
         bags, complete[kind] = {}, True
+        bag = lambda key: bags.setdefault(key, ({}, {}, {}, ({}, {})))
         if kind == 'quarterly':
-            archives = [(k, y) for y in (today.year - 1, today.year) for k in ('dfp', 'itr')]
+            archives = _quarter_archives(today)
             opener = {'dfp': cvm_financials.archive, 'itr': cvm_itr._archive}
-            bag = lambda key: bags.setdefault(key, ({}, {}, {}, None))
         else:
             # Every year's own filing, newest first; the oldest year comes from its successor's comparative.
-            archives = [('dfp', y) for y in range(today.year, today.year - YEARS, -1)]
+            archives = [('dfp', y) for y in range(today.year, _oldest_year(today), -1)]
             opener = {'dfp': cvm_financials.archive}
-            bag = lambda key: bags.setdefault(key, ({}, {}, {}, ({}, {})))
         for archive_kind, year in archives:
             try:
                 with opener[archive_kind](year) as zipped:
@@ -568,8 +595,8 @@ def read_all(cnpjs, today=None):
                             _status(exc) or type(exc).__name__)
         found = {}
         for key, (ytd, stocks, shares, earlier) in bags.items():
-            rows = _build(_quarterly(ytd), stocks, shares) if kind == 'quarterly' else \
-                _full_years(ytd, stocks, shares, *earlier, today.year - YEARS)[-YEARS:]
+            rows = _quarter_rows(ytd, stocks, shares, *earlier) if kind == 'quarterly' else \
+                _full_years(ytd, stocks, shares, *earlier, _oldest_year(today))[-YEARS - 1:]
             if rows:
                 found[key] = rows
         out[kind] = found

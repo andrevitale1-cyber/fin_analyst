@@ -11,6 +11,8 @@ DATA = json.loads((Path(__file__).parent / 'data' / 'operating_kpis.json').read_
 _BY_ROOT = {symbol[:4]: symbol for symbol in DATA if B3.fullmatch(symbol)}
 FREE_QUARTERS = 3
 FIELDS = ('id', 'pt', 'en', 'unit', 'currency', 'unitLabel', 'chart', 'goodUp', 'rounded', 'notePt', 'noteEn')
+# A quarter the company never put a number on has none; yoy is the change over a year as the release states it.
+POINT = ('year', 'quarter', 'value')
 
 
 def source_symbol(symbol):
@@ -26,7 +28,13 @@ def series(symbol, premium):
     shown = set(quarters[-FREE_QUARTERS:] if held else quarters)
     kpis = []
     for kpi in found:
-        points = [{k: p[k] for k in ('year', 'quarter', 'value')} for p in kpi['points'] if (p['year'], p['quarter']) in shown]
+        points = [{k: p[k] for k in (*POINT, *(() if held else ('yoy',))) if k in p} for p in kpi['points'] if (p['year'], p['quarter']) in shown]
         if points:
             kpis.append({**{k: kpi.get(k) for k in FIELDS}, 'points': points})
     return {'kpis': kpis, 'limited': {'shown': FREE_QUARTERS, 'total': len(quarters)} if held else None}
+
+
+def document(symbol, quarter):
+    """Where a quarter's numbers were read, for one whose release isn't kept yet."""
+    points = [p for kpi in (DATA.get(source_symbol(symbol)) or {}).get('kpis') or [] for p in kpi['points']]
+    return next((p['url'] for p in points if (p['year'], p['quarter']) == quarter and p.get('url') and p.get('source') != 'call'), None)
