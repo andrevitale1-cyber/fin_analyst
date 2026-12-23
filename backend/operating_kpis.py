@@ -32,3 +32,9 @@ def series(symbol, premium):
         if points:
             kpis.append({**{k: kpi.get(k) for k in FIELDS}, 'points': points})
     return {'kpis': kpis, 'limited': {'shown': FREE_QUARTERS, 'total': len(quarters)} if held else None}
+
+
+def document(symbol, quarter):
+    """Where a quarter's numbers were read, for one whose release isn't kept yet."""
+    points = [p for kpi in (DATA.get(source_symbol(symbol)) or {}).get('kpis') or [] for p in kpi['points']]
+    return next((p['url'] for p in points if (p['year'], p['quarter']) == quarter and p.get('url') and p.get('source') != 'call'), None)

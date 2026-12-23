@@ -526,7 +526,8 @@ async def kpis(symbol: str, user: str = Depends(require_active_user)):
     table = operating_kpis.series(symbol, plan_for(user) == 'premium' or unlimited_analyses(user))
     if table['kpis']:
         links = await asyncio.to_thread(released, operating_kpis.source_symbol(symbol))
-        url = links.get(max((p['year'], p['quarter']) for kpi in table['kpis'] for p in kpi['points']))
+        newest = max((p['year'], p['quarter']) for kpi in table['kpis'] for p in kpi['points'])
+        url = links.get(newest) or operating_kpis.document(symbol, newest)
         table['releaseUrl'] = url if isinstance(url, str) and url.startswith('https://') else None
     return table
 

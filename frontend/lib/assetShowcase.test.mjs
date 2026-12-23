@@ -9,7 +9,7 @@ const near = (a, b, tolerance) => assert.ok(Math.abs(a - b) <= tolerance, `${a} 
 assert.equal(data.kpiCompanies, Object.keys(kpis).length);
 for (const { symbol, kpi } of data.kpis) {
   const source = kpis[symbol].kpis.find(k => k.id === kpi.id);
-  assert.deepEqual(kpi.points, source.points.map(({ year, quarter, value }) => ({ year, quarter, value })), symbol);
+  assert.deepEqual(kpi.points, source.points.map(({ year, quarter, value, yoy }) => ({ year, quarter, value, ...(yoy === undefined ? {} : { yoy }) })), symbol);
 }
 for (const row of [...data.annual, ...data.quarterly]) {
   near(row.ebitdaMargin, row.ebitda / row.revenue * 100, 0.001);

@@ -29,8 +29,37 @@ def test_every_number_is_in_the_sentence_it_came_from():
             assert kpi['pt'] and kpi['en'] and kpi['chart'] in ('bar', 'line') and kpi['unit'] in ('count', 'pct', 'money', 'volume'), where
             assert (kpi['unit'] == 'money') == bool(kpi['currency']), where
             for p in kpi['points']:
+                assert p['quote'] and re.fullmatch(r'\d{4}Q[1-4]', p['release']), f"{where} {p}"
+                assert 'yoy' not in p or abs(p['yoy']) in written(p['yoyQuote']), f"{where} {p}"
+                assert all(p[k].startswith('https://') for k in ('url', 'url2', 'yoyUrl', 'yoyUrl2') if k in p), f"{where} {p}"
+                if p.get('source') == 'call':  # said by the company's executives: two transcripts carry the sentence
+                    assert p['url'] != p['url2'], f"{where} {p}"
                 found = {n * s for n in written(p['quote']) for s in (SCALES if kpi['unit'] != 'pct' else (1,))}
                 assert any(abs(abs(p['value']) - n) <= max(1e-9, n * 1e-9) for n in found), f"{where} {p}"
+
+
+def quarter(p):
+    return p['year'] * 4 + p['quarter'] - 1
+
+
+def test_no_quarter_is_empty_and_no_yoy_is_missing_without_a_reason():
+    """New numbers that leave a hole, or that forget the year before, fail here. A quarter the company never published
+    goes under "missing", with the reason and the documents that were read."""
+    for symbol, company in operating_kpis.DATA.items():
+        for kpi in company['kpis']:
+            missing = {int(q[:4]) * 4 + int(q[5]) - 1: why for q, why in kpi.get('missing', {}).items()}
+            points = {quarter(p): p for p in kpi['points']}
+            assert all(why['pt'] and why['en'] and why['looked'] for why in missing.values()), f"{symbol} {kpi['id']}"
+            assert not missing.keys() & points.keys(), f"{symbol} {kpi['id']}"
+            slots = list(range(min(points), max(points) + 1))
+            compared = [q in points and ('yoy' in points[q] or not kpi.get('rounded') and q - 4 in points) for q in slots]
+            # As on the chart: the quarters before the first one with a year to compare with are only what it compares with.
+            start = compared.index(True) if True in compared and len(slots) - compared.index(True) >= 4 else 0
+            for q, has in list(zip(slots, compared))[start:]:
+                where = f"{symbol} {kpi['id']} {q // 4}Q{q % 4 + 1}"
+                assert q in points or q in missing, f'{where} is empty: find the number, or say under "missing" why there is none'
+                # A series can't be taken further back than a quarter that is missing.
+                assert has or q not in points or any(m >= q - 4 for m in missing), f'{where} has no YoY: add the same quarter of the year before'
 
 
 def test_every_share_class_shows_the_company_kpis():
@@ -52,6 +81,13 @@ def test_free_plan_sees_the_same_newest_quarters_in_every_kpi(monkeypatch):
     assert len(full['kpis']) == 2 and full['limited'] is None
 
 
+def test_the_growth_a_company_states_goes_to_premium_only(monkeypatch):
+    points = [{'year': 2026, 'quarter': q, 'value': 2.5e9, 'yoy': 20 + q, 'yoyQuote': '', 'quote': '', 'release': ''} for q in (1, 2, 3, 4)]
+    monkeypatch.setitem(operating_kpis.DATA, 'TEST', {'kpis': [{'id': 'arr', 'rounded': True, 'points': points}]})
+    assert operating_kpis.series('TEST', True)['kpis'][0]['points'][0] == {'year': 2026, 'quarter': 1, 'value': 2.5e9, 'yoy': 21}
+    assert 'yoy' not in operating_kpis.series('TEST', False)['kpis'][0]['points'][0]
+
+
 def test_route_cuts_only_the_free_plan_and_links_the_release(monkeypatch):
     monkeypatch.setattr(asset_page, 'unlimited_analyses', lambda user: False)
     monkeypatch.setattr(asset_page, 'released', lambda symbol: {(2026, 3): f'https://ri.example/{symbol}'})
@@ -59,4 +95,4 @@ def test_route_cuts_only_the_free_plan_and_links_the_release(monkeypatch):
     free = asyncio.run(asset_page.kpis('itub4', 'u'))
     assert free['limited'] and free['releaseUrl'] == 'https://ri.example/ITUB3'
     monkeypatch.setattr(asset_page, 'plan_for', lambda user: 'premium')
-    assert len(asyncio.run(asset_page.kpis('ITUB4', 'u'))['kpis'][0]['points']) == 8
+    assert len(asyncio.run(asset_page.kpis('ITUB4', 'u'))['kpis'][0]['points']) == len(operating_kpis.DATA['ITUB3']['kpis'][0]['points']) > 8

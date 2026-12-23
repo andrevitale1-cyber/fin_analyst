@@ -123,14 +123,15 @@ export default function PeriodChart({ label, labels, values, color, en, full, sh
           const under = v < 0, edge = y(v) + (under ? 4 : -4);
           return upright ? <text key={i} transform={`translate(${x(i) + 3.5} ${edge}) rotate(-90)`} textAnchor={under ? "end" : "start"} fill="#4a4a57" opacity={muted(i) ? 0.5 : 1} style={halo}>{texts[i]}</text>
             : <text key={i} x={within(i, texts[i])} y={under ? edge + size - 3 : edge} textAnchor="middle" fill="#4a4a57" opacity={muted(i) ? 0.5 : 1} style={halo}>{texts[i]}</text>; })}
-        {changes.map(c => <g key={c.name}>
+        {changes.map((c, k) => <g key={c.name}>
           {runs(c.values, cy).map((run, j) => <polyline key={j} points={run.join(" ")} fill="none" stroke={c.color} strokeWidth={2} strokeLinejoin="round" strokeDasharray={c.dashed ? "4 3" : undefined} />)}
           {bridges(c).map(i => <line key={`gap-${i}`} x1={x(i - 1)} y1={level(c.values, i - 1)} x2={x(i)} y2={level(c.values, i)} stroke={c.color} strokeWidth={2} strokeLinecap="round" strokeDasharray="0.1 5" opacity={0.6} />)}
+          {/* The word sits on the dots where it fits between the two points, and under them where it doesn't. */}
+          {c.values.map((v, i) => !known(v) && c.gaps[i] && kept.has(i) && <text key={`word-${i}`} x={within(i, said[k][i], font)} y={level(c.values, i) + (ems(said[k][i]) * font < 2 * step - 16 ? 3.5 : size + 5)} textAnchor="middle" fontSize={font} fill="#70707d" style={{ ...halo, strokeWidth: 5 }}>{said[k][i]}</text>)}
           {c.values.map((v, i) => known(v) && <circle key={i} cx={x(i)} cy={cy(v)} r={at === i ? 4.5 : 3} fill={c.color} stroke="#fff" strokeWidth={1.5} />)}
         </g>)}
         {/* The numbers come after both lines, so neither line crosses them. */}
-        {changes.map((c, k) => c.values.map((v, i) => { if (!kept.has(i)) return null;
-            if (!known(v)) return c.gaps[i] && <text key={`${k}-${i}`} x={within(i, said[k][i], font)} y={level(c.values, i) + 3.5} textAnchor="middle" fontSize={font} fill="#70707d" style={{ ...halo, strokeWidth: 5 }}>{said[k][i]}</text>;
+        {changes.map((c, k) => c.values.map((v, i) => { if (!known(v) || !kept.has(i)) return null;
             // Two lines: the lower one's number goes below it.
             const other = changes[1 - k]?.values[i], under = known(other) ? v < other || (v === other && k === 1) : dips(c.values, i);
             return <text key={`${k}-${i}`} x={within(i, said[k][i], font)} y={cy(v) + (under ? size + 5 : -7)} textAnchor="middle" fontSize={font} fill="#4a4a57" style={halo}>{said[k][i]}</text>; }))}
