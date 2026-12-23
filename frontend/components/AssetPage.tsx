@@ -6,10 +6,12 @@ import { useLocale } from "next-intl";
 import { AlertTriangle, ArrowLeft, ChartColumn, Heart, BookOpen, Building2, CalendarDays, ChevronRight, ExternalLink, Globe2, Landmark, MapPin, Plus, ScrollText, Star, Table2, Columns3, UserRound, Users, Coins, DollarSign, Download, FileText, LayoutGrid, Loader2, Mic, Percent as PercentIcon, Sparkles, TrendingUp, X } from "lucide-react";
 import { Avatar, Card, Money, Pill, message } from "./Portfolio";
 import styles from "./AssetPage.module.css";
-import AssetCharts from "./AssetCharts";
+import AssetCharts, { Expanded } from "./AssetCharts";
 import CompanyLogo from "./CompanyLogo";
 import { AssetSearch } from "./CompanySearch";
 import HistoryChart from "./HistoryChart";
+import { Flag } from "./Flag";
+import { flagOf } from "../lib/countryFlag";
 import { useCellRange, VariationBubble } from "./StatementVariation";
 import TickerPicker from "./TickerPicker";
 import { FULL_REPORTS_ENABLED, publishedReportForCompany } from "../lib/publishedReports";
@@ -288,7 +290,7 @@ function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbo
   const sorted = [...values].sort((a, b) => a - b), half = Math.floor(sorted.length / 2);
   const median = sorted.length ? (sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2) : null;
   const seg = "inline-flex h-7 items-center rounded-md px-2.5 text-xs transition focus-visible:outline-2 focus-visible:outline-[#5266eb]";
-  return <div>
+  return <div className="flex flex-1 flex-col">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-sm text-[#70707d]">{en ? "Yearly history, last 10 years" : "Série histórica anual, últimos 10 anos"}</p>
       <div role="group" aria-label={en ? "Chart type" : "Tipo de gráfico"} className="inline-flex rounded-lg bg-[#f4f4f7] p-0.5">
@@ -299,7 +301,7 @@ function MultipleHistory({ symbol, id, name, authorized, en, currency }: { symbo
       : !points ? <p className="mt-2 text-sm text-[#70707d]">{en ? "Loading…" : "Carregando…"}</p>
         : values.length < 2 ? <p className="mt-2 text-sm text-[#70707d]">{["dividendYield", "payout", "dps", "totalYield", "dividendYield5y"].includes(id) ? (en ? "This indicator shows today's value only for now." : "Por enquanto este indicador mostra só o valor de hoje.") : (en ? "Not enough history yet." : "Ainda não há histórico suficiente.")}</p>
           : <>
-            <HistoryChart key={kind} en={en} mean={mean} median={median} label={`${name} ${en ? "history" : "série histórica"}`}
+            <HistoryChart key={kind} tall en={en} mean={mean} median={median} label={`${name} ${en ? "history" : "série histórica"}`}
               series={[{ points, color: "#5266eb", name, format: show, tag: short, kind }]} />
             <dl className="mt-3 grid grid-cols-3 gap-x-4 gap-y-2 text-sm sm:grid-cols-5">{([[en ? "Current" : "Atual", values[values.length - 1]], [en ? "Minimum" : "Mínimo", min], [en ? "Average" : "Média", mean], [en ? "Median" : "Mediana", median], [en ? "Maximum" : "Máximo", max]] as [string, number | null][]).map(([label, v]) => <div key={label}><dt className="text-xs text-[#70707d]">{label}</dt><dd className="tabular-nums">{show(v)}</dd></div>)}</dl>
             <p className="mt-3 text-xs text-[#70707d]">{en ? "Each point uses that fiscal year's results and the closing price at its end; the last one is today's value. Touch or hover the chart to see each year." : "Cada ponto usa os resultados do ano fiscal e o preço de fechamento no fim dele; o último é o valor de hoje. Toque ou passe o dedo no gráfico para ver cada ano."}{kind === "line" ? (en ? " The dashed blue line is the average and the dotted orange one the median." : " A linha tracejada azul é a média, e a pontilhada laranja, a mediana.") : ""}</p>
@@ -422,28 +424,15 @@ function YearLines({ en, label, times, current, lines, format }: { en: boolean; 
   </div>;
 }
 
-function MultipleSheet({ name, help, en, onClose, children }: { name: string; help: string; en: boolean; onClose: () => void; children: React.ReactNode }) {
-  const box = useRef<HTMLDivElement>(null), close = useRef(onClose);
-  useEffect(() => { close.current = onClose; }, [onClose]);
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null, overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    box.current?.focus();
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close.current(); };
-    window.addEventListener("keydown", key);
-    return () => { window.removeEventListener("keydown", key); document.body.style.overflow = overflow; before?.focus?.(); };
-  }, []);
-  return <div className={styles.sheet}>
-    <div className={styles.sheetBg} aria-hidden="true" onClick={() => close.current()} />
-    <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="multiple-sheet-title" className={styles.sheetBox}>
-      <div className={styles.grip} aria-hidden="true" />
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0"><h3 id="multiple-sheet-title" className="text-xl">{name}</h3><p className="mt-1 text-sm text-[#70707d]">{help}</p></div>
-        <button type="button" onClick={() => close.current()} aria-label={en ? "Close" : "Fechar"} className={styles.close}><X size={18} aria-hidden="true" /></button>
-      </div>
-      <div className="mt-4">{children}</div>
+// The history of a multiple, in the same large card that a chart expands to.
+function MultipleSheet({ name, help, en, onClose, children }: { name: string; help: string; en: boolean; onClose: () => void; children: ReactNode }) {
+  return <Expanded title={name} onClose={onClose}>
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0"><h3 className="text-xl">{name}</h3><p className="mt-1 text-sm text-[#70707d]">{help}</p></div>
+      <button type="button" onClick={e => e.currentTarget.closest("dialog")?.close()} aria-label={en ? "Close" : "Fechar"} className={styles.close}><X size={20} aria-hidden="true" /></button>
     </div>
-  </div>;
+    <div className="mt-4 flex flex-1 flex-col">{children}</div>
+  </Expanded>;
 }
 
 function MultiplesCard({ asset, symbol, authorized, en }: { asset: Asset; symbol: string; authorized: Authorized; en: boolean }) {
@@ -570,26 +559,27 @@ export function Stars({ value, en, size = 14, label = true }: { value: number | 
 // Market value, founding, country and the rest, each in its own card under the About card.
 function aboutFacts(profile: Profile | null | undefined, en: boolean, marketCap: number | null | undefined, currency: string) {
   const locale = en ? "en-US" : "pt-BR", year = new Date().getFullYear();
-  const facts: [typeof Landmark, string, string, string | null][] = [];
-  if (marketCap != null && Number.isFinite(marketCap)) facts.push([DollarSign, new Intl.NumberFormat(locale, { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }).format(marketCap), en ? "Market value" : "Valor de mercado", new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date())]);
-  if (profile?.segment) facts.push([Landmark, profile.segment, en ? "Listing" : "Segmento de listagem", null]);
-  if (profile?.founded) facts.push([CalendarDays, String(profile.founded), en ? "Founded" : "Fundação", year > profile.founded ? (en ? `${year - profile.founded} years ago` : `há ${year - profile.founded} anos`) : null]);
-  if (profile?.headquarters) facts.push([MapPin, profile.headquarters, en ? "Headquarters" : "Sede", null]);
-  if (profile?.registrar) facts.push([ScrollText, profile.registrar, en ? "Share registrar" : "Escriturador", null]);
-  if (profile?.employees) facts.push([Users, new Intl.NumberFormat(locale).format(profile.employees), en ? "Employees" : "Funcionários", null]);
-  if (profile?.ceo) facts.push([UserRound, profile.ceo, "CEO", null]);
-  if (profile?.country) facts.splice(Math.min(3, facts.length), 0, [Globe2, profile.country, en ? "Country" : "País", null]);
+  const facts: [typeof Landmark, string, string, string, string | null][] = [];  // icon, its color, value, label, detail
+  if (marketCap != null && Number.isFinite(marketCap)) facts.push([DollarSign, "#5266eb", new Intl.NumberFormat(locale, { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }).format(marketCap), en ? "Market value" : "Valor de mercado", new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date())]);
+  if (profile?.segment) facts.push([Landmark, "#7e38a4", profile.segment, en ? "Listing" : "Segmento de listagem", null]);
+  if (profile?.founded) facts.push([CalendarDays, "#1f8a4c", String(profile.founded), en ? "Founded" : "Fundação", year > profile.founded ? (en ? `${year - profile.founded} years ago` : `há ${year - profile.founded} anos`) : null]);
+  if (profile?.headquarters) facts.push([MapPin, "#c2452d", profile.headquarters, en ? "Headquarters" : "Sede", null]);
+  if (profile?.registrar) facts.push([ScrollText, "#c45597", profile.registrar, en ? "Share registrar" : "Escriturador", null]);
+  if (profile?.employees) facts.push([Users, "#0f6e65", new Intl.NumberFormat(locale).format(profile.employees), en ? "Employees" : "Funcionários", null]);
+  if (profile?.ceo) facts.push([UserRound, "#a86b00", profile.ceo, "CEO", null]);
+  if (profile?.country) facts.splice(Math.min(3, facts.length), 0, [Globe2, "#12739f", profile.country, en ? "Country" : "País", null]);
   return facts;
 }
 
 function AboutFacts({ profile, en, marketCap, currency }: { profile: Profile | null | undefined; en: boolean; marketCap: number | null | undefined; currency: string }) {
   const facts = profile === undefined ? [] : aboutFacts(profile, en, marketCap, currency);
   if (!facts.length) return null;
-  return <ul aria-label={en ? "Company facts" : "Dados da empresa"} className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{facts.map(([Icon, value, label, sub]) => <li key={label} className="min-w-0 rounded-2xl border border-[#ededf0] bg-white p-4 shadow-[0_1px_2px_rgba(20,20,40,0.04)]">
-    <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-lg bg-[#f3f4fe] text-[#5266eb]"><Icon size={16} /></span>
+  return <ul aria-label={en ? "Company facts" : "Dados da empresa"} className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{facts.map(([Icon, color, value, label, sub]) => { const flag = Icon === Globe2 ? flagOf(value) : null; return <li key={label} className="min-w-0 rounded-2xl border border-[#ededf0] bg-white p-4 shadow-[0_1px_2px_rgba(20,20,40,0.04)]">
+    {flag ? <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-full border border-[#e6e6eb]"><Flag country={flag} size={30} /></span>
+      : <span aria-hidden="true" className="grid h-8 w-8 place-items-center rounded-lg" style={{ color, background: `${color}14` }}><Icon size={16} /></span>}
     <span className="mt-2 block text-base font-medium leading-6 [overflow-wrap:anywhere] sm:text-lg">{value}</span>
     <span className="block text-xs leading-5 text-[#70707d]">{label}{sub ? ` · ${sub}` : ""}</span>
-  </li>)}</ul>;
+  </li>; })}</ul>;
 }
 
 function About({ symbol, profile, en, rating, favorite }: { symbol: string; profile: Profile | null | undefined; en: boolean; rating: ReactNode; favorite: ReactNode }) {
@@ -940,7 +930,7 @@ export default function AssetPage({ symbol, onBack, onOpenAsset, onOpenAnalysis,
     </div>;
   });
 
-  return <div className="-mx-4 -mb-4 min-h-full bg-white p-4 text-[#1e1e2a] md:-m-8 md:p-8">
+  return <div className="-mx-4 -mb-4 min-h-full bg-page p-4 text-[#1e1e2a] md:-m-8 md:p-8">
     {/* The bar sticks to the very top of the scrolling area, whose padding would otherwise leave a strip of page above it. */}
     <nav aria-label={en ? "Asset sections" : "Seções do ativo"} className="sticky -top-4 z-20 -mx-4 -mt-4 border-b border-[#ededf0] bg-white px-4 md:-top-8 md:-mx-8 md:-mt-8 md:px-8">
       <div className={`${WIDTH} flex items-center gap-3 overflow-x-auto no-scrollbar sm:gap-4`}>
@@ -955,7 +945,7 @@ export default function AssetPage({ symbol, onBack, onOpenAsset, onOpenAnalysis,
 
     <div className={`${WIDTH} pb-20`}>
       {error && <p role="alert" className="mt-6 rounded-xl border border-[#f3c9c9] bg-[#fdf3f3] p-4 text-sm text-[#a12b2b]">{error} <button type="button" onClick={load} className="ml-2 font-medium underline">{en ? "Try again" : "Tentar de novo"}</button></p>}
-      {!asset && !error && <p className="mt-10 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>}
+      {!asset && !error && <p className="mt-10 flex items-center gap-2 text-sm text-[#5c5c69]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>}
 
       {asset && <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 md:mt-10">
         <div id="sec-about" className="grid scroll-mt-24 grid-cols-1 gap-3"><Card title={en ? "About" : "Sobre"}><About symbol={symbol} profile={profile} en={en} rating={<UserRating key={symbol} symbol={symbol} authorized={authorized} en={en} />} favorite={<FavoriteButton key={symbol} symbol={symbol} name={displayName(profile?.name) || symbol} authorized={authorized} en={en} />} /></Card>
