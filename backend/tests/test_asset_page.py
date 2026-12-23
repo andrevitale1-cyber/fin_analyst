@@ -333,6 +333,9 @@ def test_the_free_plan_sees_the_last_two_years_or_three_quarters():
     assert [r['end'] for r in asset_page.free_view(quarters, 'quarterly')['rows']] == ['2026-03-31', '2026-06-30', '2026-09-30']
     short = {'rows': [{'end': '2025-12-31'}]}
     assert asset_page.free_view(short, 'annual') is short  # nothing held back, nothing to say
+    # What a filing says of a year before that the plan doesn't show stays out with it.
+    held = {'rows': [{'end': f'{y}-12-31', 'yearAgo': {'revenue': y}} for y in (2023, 2024, 2025)]}
+    assert [r.get('yearAgo') for r in asset_page.free_view(held, 'annual')['rows']] == [None, {'revenue': 2025}]
 
 
 def test_statements_hold_back_only_for_the_free_plan(monkeypatch):

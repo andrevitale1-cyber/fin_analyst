@@ -21,6 +21,20 @@ export function earlier<T extends Row>(rows: T[], row: T, back: "yoy" | "qoq"): 
   return row.ttm ? undefined : rows.find(r => { const gap = (Date.parse(row.end) - Date.parse(r.end)) / 864e5; return !r.ttm && gap >= min && gap <= max; });
 }
 
+/** The number of a year before to compare with: the one this period's own filing states, when the company restated that
+ * year (it sold a business, or changed how it accounts), or the one that year was filed with. */
+export function yearBefore<K extends string>(row: Partial<Record<K, Value>> & { yearAgo?: Partial<Record<K, Value>> }, before: Partial<Record<K, Value>> | undefined, id: K): Value {
+  const own = row.yearAgo?.[id];
+  return before && known(own) ? own : before?.[id];
+}
+
+/** Whether that choice moves the change by more than a point, so the chart says what it compares with. */
+export function restated(now: Value, used: Value, filed: Value, points: boolean): boolean {
+  if (used === filed) return false;
+  const a = change(now, used, points), b = change(now, filed, points);
+  return a !== null && (b === null || Math.abs(a - b) > 1);
+}
+
 /** Where a chart begins: at its first period with one of the year before to compare with, so the YoY line runs along
  * every column. The periods before it are only what it is compared with. When fewer than four would be left, it begins
  * at the first number instead. */
