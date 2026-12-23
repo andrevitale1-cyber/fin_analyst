@@ -1,4 +1,5 @@
 import asyncio
+import itertools
 import re
 
 import asset_page
@@ -60,6 +61,21 @@ def test_no_quarter_is_empty_and_no_yoy_is_missing_without_a_reason():
                 assert q in points or q in missing, f'{where} is empty: find the number, or say under "missing" why there is none'
                 # A series can't be taken further back than a quarter that is missing.
                 assert has or q not in points or any(m >= q - 4 for m in missing), f'{where} has no YoY: add the same quarter of the year before'
+
+
+def test_no_kpi_repeats_what_the_others_show():
+    """Every card already draws its YoY, so the growth of an amount shown, or the plain sum of two, tells nothing new."""
+    for symbol, company in operating_kpis.DATA.items():
+        amounts = {k['id']: {quarter(p): p['value'] for p in k['points']} for k in company['kpis'] if k['unit'] != 'pct'}
+        rates = {k['id']: {quarter(p): p['value'] for p in k['points']} for k in company['kpis'] if k['unit'] == 'pct'}
+        for name, amount in amounts.items():
+            growth = {q: (v / amount[q - 4] - 1) * 100 for q, v in amount.items() if amount.get(q - 4)}
+            for rate, values in rates.items():
+                gaps = [abs(growth[q] - values[q]) for q in growth.keys() & values.keys()]
+                assert len(gaps) < 3 or max(gaps) > 1.5, f'{symbol} {rate} is the YoY of {name}'
+            for a, b in itertools.combinations([k for k in amounts if k != name], 2):
+                both = amount.keys() & amounts[a].keys() & amounts[b].keys()
+                assert len(both) < 4 or any(abs(amounts[a][q] + amounts[b][q] - amount[q]) > abs(amount[q]) * .005 for q in both), f'{symbol} {name} = {a} + {b}'
 
 
 def test_every_share_class_shows_the_company_kpis():
