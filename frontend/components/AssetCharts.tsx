@@ -3,16 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Maximize2, X } from "lucide-react";
 import PeriodChart, { LineKey, type ChangeLine } from "./PeriodChart";
-import { change, earlier, known, shortValues, unevenQuarters } from "../lib/periodChange";
+import { change, earlier, everyPeriod, firstShown, known, shortValues, unevenQuarters } from "../lib/periodChange";
 
 type Authorized = (path: string, init?: RequestInit) => Promise<Response>;
 type Period = "annual" | "quarterly";
 type Unit = "money" | "pct" | "count" | "volume";
 type Limited = { shown: number; total: number } | null | undefined;
 type ResultId = "revenue" | "ebitda" | "netIncome" | "freeCash" | "ebitdaMargin" | "netMargin" | "roe" | "equity";
-type Row = { end: string; ttm?: boolean; fiscalYear?: number; fiscalQuarter?: number } & Partial<Record<ResultId, number | null>>;
+type Row = { end: string; ttm?: boolean; gap?: boolean; fiscalYear?: number; fiscalQuarter?: number } & Partial<Record<ResultId, number | null>>;
 type Statements = { key: string; rows: Row[]; currency: string; pending: boolean; financial?: boolean; failed?: boolean; limited?: Limited };
-export type Kpi = { id: string; pt: string; en: string; unit: Unit; currency: string | null; unitLabel: string | null; goodUp: boolean | null; rounded: boolean | null; notePt: string | null; noteEn: string | null; points: { year: number; quarter: number; value: number }[] };
+export type Kpi = { id: string; pt: string; en: string; unit: Unit; currency: string | null; unitLabel: string | null; goodUp: boolean | null; rounded: boolean | null; notePt: string | null; noteEn: string | null; points: { year: number; quarter: number; value: number | null; yoy?: number }[] };
 type Kpis = { symbol: string; kpis: Kpi[]; limited?: Limited; releaseUrl?: string | null };
 
 // In order of interest: the first six the company has are shown, so a bank without EBITDA gets ROE and equity instead.
@@ -80,8 +80,10 @@ function Chart({ title, note, labels, values, changes, noChange, unit, currency,
   const lines: ChangeLine[] = wanted.filter(id => changes[id]!.some(known)).map(id => ({ name: id === "yoy" ? "YoY" : "QoQ", color: LINES[id], dashed: id === "qoq", values: changes[id]!, digits: places, points }));
   const missing = wanted.filter(id => !changes[id]!.some(known)).map(id => id === "yoy" ? "YoY" : "QoQ");
   // Why a line is missing, or has holes.
+  const late = changes.yoy.findIndex(known), begun = values.findIndex(known);
   const why = missing.length > 0 && noChange ? noChange
     : wanted.length > 0 && !points && values.some(v => known(v) && v <= 0) ? (en ? "No change is shown from or into a negative number: the percentage would mislead." : "Sem variação quando um dos números é negativo: o percentual enganaria.")
+    : late > begun && begun >= 0 && options.yoy ? (en ? `No YoY before ${labels[late]}: the number of a year earlier is missing.` : `Sem YoY antes do ${labels[late]}: falta o número de um ano antes.`)
     : missing.length > 0 ? (en ? `No earlier period to compare for ${missing.join(" and ")}.` : `Sem período anterior para comparar no ${missing.join(" e no ")}.`) : null;
   const short = points ? { texts: values.map(v => known(v) ? plain.format(v) : ""), scale: "" } : shortValues(values, en);
   // Few columns have room for their numbers, and columns of almost the same height say nothing without them.
@@ -108,11 +110,13 @@ const GRID = "mt-3 grid grid-cols-[repeat(auto-fill,minmax(min(100%,max(260px,30
 const quarterName = (year: number, quarter: number, en: boolean) => en ? `Q${quarter} ${String(year).slice(2)}` : `${quarter}T${String(year).slice(2)}`;
 
 // Every quarter from the first to the last, so one without a number leaves a gap instead of closing the ranks. A figure
-// the company rounds hard (2.5 billion) gives no change: it would differ from the one in the release.
+// the company rounds hard (2.5 billion) gives no change of ours: it would differ from the one in the release. Where the
+// release states the change over a year itself, that is the one shown.
 export function KpiCard({ kpi, held = null, options = NONE, setOptions, en }: { kpi: Kpi; held?: string | null; options?: Options; setOptions?: (o: Options) => void; en: boolean }) {
   const at = new Map(kpi.points.map(p => [p.year * 4 + p.quarter - 1, p.value])), first = Math.min(...at.keys()), last = Math.max(...at.keys());
-  const slots = Array.from({ length: last - first + 1 }, (_, i) => first + i);
-  const since = (back: number) => slots.map(s => kpi.rounded ? null : change(at.get(s), at.get(s - back), kpi.unit === "pct"));
+  const stated = new Map(kpi.points.map(p => [p.year * 4 + p.quarter - 1, p.yoy])), every = Array.from({ length: last - first + 1 }, (_, i) => first + i);
+  const slots = every.slice(firstShown(every.map(s => at.get(s)), every.map(s => known(stated.get(s)) || (!kpi.rounded && known(at.get(s)) && known(at.get(s - 4))))));
+  const since = (back: number) => slots.map(s => back === 4 && known(stated.get(s)) ? stated.get(s)! : kpi.rounded ? null : change(at.get(s), at.get(s - back), kpi.unit === "pct"));
   // Percentages keep the decimals the company publishes, so 1.02% and 0.97% don't both read as 1.0%.
   const digits = Math.min(2, Math.max(1, ...kpi.points.map(p => String(p.value).split(".")[1]?.length ?? 0)));
   return <ChartCard title={en ? kpi.en : kpi.pt} note={en ? kpi.noteEn : kpi.notePt} labels={slots.map(s => quarterName(Math.floor(s / 4), s % 4 + 1, en))} values={slots.map(s => at.get(s) ?? null)} changes={{ yoy: since(4), qoq: since(1) }} noChange={kpi.rounded ? (en ? "The company rounds this number, so its change would not be exact." : "A empresa arredonda este número, então a variação não seria exata.") : held}
@@ -151,11 +155,12 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
   }, [authorized, symbol, period, key]);
 
   const kpis = operating?.symbol === symbol ? operating : null, data = statements?.key === key ? statements : null;
-  const full = (data?.rows ?? []).filter(r => !r.ttm).slice(-SHOWN[period]), rows = [...full, ...(data?.rows ?? []).filter(r => r.ttm)];
+  const full: Row[] = everyPeriod((data?.rows ?? []).filter(r => !r.ttm), period === "quarterly").slice(-SHOWN[period]), rows = [...full, ...(data?.rows ?? []).filter(r => r.ttm)];
   const labels = rows.map(r => r.ttm ? (en ? "LTM" : "12m") : period === "annual" ? r.end.slice(0, 4) : r.fiscalQuarter && r.fiscalYear ? quarterName(r.fiscalYear, r.fiscalQuarter, en) : `${r.end.slice(5, 7)}/${r.end.slice(2, 4)}`);
   // Compared with every row the server sent, so the first columns have their changes too.
   const since = (back: "yoy" | "qoq", id: ResultId, unit: Unit) => rows.map(r => change(r[id], earlier(data?.rows ?? [], r, back)?.[id], unit === "pct"));
-  const weeks = period === "quarterly" ? unevenQuarters(rows) : null;
+  const start = (id: ResultId) => firstShown(full.map(r => r[id]), full.map(r => known(r[id]) && known(earlier(data?.rows ?? [], r, "yoy")?.[id])));
+  const weeks = period === "quarterly" ? unevenQuarters(rows.filter(r => !r.gap)) : null;
   // A bank's cash flow is its clients' money coming and going, not a result, so it stays out there.
   const bank = data?.financial ?? !rows.some(r => known(r.ebitda));
   const ownRoe = kpis?.kpis.some(k => /\bROA?E\b/.test(k.pt));  // the company's own, computed its way, is enough
@@ -178,7 +183,7 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
       </div>
       {!data || !kpis || (data.pending && !rows.length) ? <p className="mt-4 flex items-center gap-2 text-sm text-[#70707d]"><Loader2 size={16} className="animate-spin" aria-hidden="true" />{en ? "Loading…" : "Carregando…"}</p>
         : !cards.length ? <p className="mt-4 text-sm text-[#70707d]">{data.failed ? (en ? "Could not load the charts right now." : "Não foi possível carregar os gráficos agora.") : (en ? "Not enough history for charts yet." : "Ainda não há histórico suficiente para os gráficos.")}</p>
-        : <ul className={GRID}>{cards.map(([id, pt, enName, unit]) => <ChartCard key={id} title={en ? enName : pt} noChange={period === "quarterly" && data.limited && options.yoy ? held : null} labels={labels} values={rows.map(r => r[id] ?? null)} changes={{ yoy: since("yoy", id, unit), qoq: period === "quarterly" ? since("qoq", id, unit) : null }} unit={unit} currency={data.currency} color={RESULT_COLOR} options={options} setOptions={setOptions} en={en} />)}</ul>}
+        : <ul className={GRID}>{cards.map(([id, pt, enName, unit]) => ({ id, pt, enName, unit, from: start(id) })).map(({ id, pt, enName, unit, from }) => <ChartCard key={id} title={en ? enName : pt} noChange={period === "quarterly" && data.limited && options.yoy ? held : null} labels={labels.slice(from)} values={rows.slice(from).map(r => r[id] ?? null)} changes={{ yoy: since("yoy", id, unit).slice(from), qoq: period === "quarterly" ? since("qoq", id, unit).slice(from) : null }} unit={unit} currency={data.currency} color={RESULT_COLOR} options={options} setOptions={setOptions} en={en} />)}</ul>}
       {weeks && options.qoq && <p className="mt-3 text-xs text-[#70707d]">{en ? `This company's quarters run from ${weeks[0]} to ${weeks[1]} weeks, which moves the QoQ change.` : `Os trimestres desta empresa têm de ${weeks[0]} a ${weeks[1]} semanas, e isso mexe na variação QoQ.`}</p>}
     </section>
     {limited && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f3f4fe] px-3 py-2.5 text-sm text-[#3b4bc8]">

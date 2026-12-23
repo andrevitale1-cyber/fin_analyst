@@ -98,6 +98,7 @@ export default function PeriodChart({ label, labels, values, color, en, full, sh
         {at != null && <line x1={x(at)} x2={x(at)} y1={0} y2={base} stroke="#c4c4cc" />}
         {strip > 0 && moves.length > 0 && from < 0 && to > 0 && <><line x1={0} x2={w} y1={cy(0)} y2={cy(0)} stroke="#e4e4ea" />{[...kept.values()].every(([l]) => l > 8) && <text x={0} y={cy(0) - 3} fill="#70707d" style={halo}>0</text>}</>}
         {values.map((v, i) => known(v) && <rect key={i} x={x(i) - step * 0.31} width={step * 0.62} y={Math.min(y(0), y(v))} height={Math.max(Math.abs(y(0) - y(v)), 0.8)} rx={Math.min(2, step * 0.1)} fill={color} opacity={muted(i) ? 0.45 : 0.9} />)}
+        {values.map((v, i) => !known(v) && <text key={i} x={x(i)} y={y(0) - 5} textAnchor="middle" fill="#70707d">{en ? "n/a" : "n/d"}</text>)}
         {lo < 0 && <line x1={0} x2={w} y1={y(0)} y2={y(0)} stroke="#d5d5dc" />}
         {tagged && values.map((v, i) => { if (!known(v)) return null;
           const under = v < 0, edge = y(v) + (under ? 4 : -4);
