@@ -1,0 +1,17 @@
+name: baixar
+on: push
+permissions:
+  contents: write
+jobs:
+  baixar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install lxml
+      - run: python baixar.py
+      - if: always()
+        run: |
+          cd saida && for f in *.tar; do xz -T0 -6 "$f"; split -b 45M "$f.xz" "$f.xz."; rm "$f.xz"; done; cd ..
+          git config user.name bot; git config user.email bot@users.noreply.github.com
+          for f in saida/*; do git add "$f"; git commit -qm "dados $(basename $f) [skip ci]"; git pull -q --rebase; git push -q || (sleep 10; git push -q); done
