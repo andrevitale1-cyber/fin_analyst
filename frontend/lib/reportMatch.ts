@@ -4,7 +4,7 @@
 const key = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 // Share classes of one company count as the same company.
-const CLASSES: Record<string, string> = { GOOG: "GOOGL", BRKA: "BRKB" };
+const CLASSES: Record<string, string> = { GOOG: "GOOGL", BRKA: "BRKB", FOX: "FOXA", NWS: "NWSA" };
 
 // Company names as analyses save them, by a ticker of the company (any class of a B3 company stands for all of them).
 const NAMES: Record<string, string> = {

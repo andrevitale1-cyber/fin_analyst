@@ -6,7 +6,7 @@ import re
 import unicodedata
 
 # Share classes of one company count as the same company.
-CLASSES = {'GOOG': 'GOOGL', 'BRKA': 'BRKB'}
+CLASSES = {'GOOG': 'GOOGL', 'BRKA': 'BRKB', 'FOX': 'FOXA', 'NWS': 'NWSA'}
 
 # Company names as analyses save them, by a ticker of the company (any class of a B3 company stands for all of them).
 NAMES = {
