@@ -6,12 +6,13 @@ import asset_page
 import operating_kpis
 
 SCALES = (1, 1e2, 1e3, 1e6, 1e9, 1e12)
+FLAT = re.compile(r'(?<!\S)\(?[-–—]{1,2}\)?(?=\s*%|\s*\||\s|$)|\b(flat|unchanged|stable|neutral|even|in line|none|zero)\b', re.I)  # how a release writes no change
 
 
 def written(quote):
     """Every number in a sentence, read with either decimal mark: 1.234,5 and 1,234.5."""
     out = set()
-    for raw in re.findall(r'\d[\d.,]*', quote):
+    for raw in re.findall(r'\d[\d.,]*|(?<![\d.])\.\d+', quote):
         raw = raw.rstrip('.,')
         for thousands, decimal in (('.', ','), (',', '.')):
             try:
@@ -19,6 +20,13 @@ def written(quote):
             except ValueError:
                 pass
     return out
+
+
+def stated(value, quote, unit):
+    """Whether the sentence carries the number: in thousands or millions for an amount, in basis points for a rate."""
+    scales = SCALES if unit in ('money', 'count') else (*SCALES, 1e-3, 1e-6) if unit == 'volume' else (1, .01) if re.search(r'basis points|bps', quote, re.I) else (1,)
+    found = {n * s for n in written(quote) for s in scales}
+    return any(abs(abs(value) - n) <= max(1e-9, n * 1e-9) for n in found) or value == 0 and bool(FLAT.search(quote))
 
 
 def test_every_number_is_in_the_sentence_it_came_from():
@@ -35,8 +43,7 @@ def test_every_number_is_in_the_sentence_it_came_from():
                 assert all(p[k].startswith('https://') for k in ('url', 'url2', 'yoyUrl', 'yoyUrl2') if k in p), f"{where} {p}"
                 if p.get('source') == 'call':  # said by the company's executives: two transcripts carry the sentence
                     assert p['url'] != p['url2'], f"{where} {p}"
-                found = {n * s for n in written(p['quote']) for s in (SCALES if kpi['unit'] != 'pct' else (1,))}
-                assert any(abs(abs(p['value']) - n) <= max(1e-9, n * 1e-9) for n in found), f"{where} {p}"
+                assert stated(p['value'], p['quote'], kpi['unit']), f"{where} {p}"
 
 
 def quarter(p):
@@ -71,6 +78,8 @@ def test_no_kpi_repeats_what_the_others_show():
         for name, amount in amounts.items():
             growth = {q: (v / amount[q - 4] - 1) * 100 for q, v in amount.items() if amount.get(q - 4)}
             for rate, values in rates.items():
+                if rate == 'sameStoreSales' and name in ('stores', 'salesPerStore'):
+                    continue  # asked for together: they part when the company opens stores
                 gaps = [abs(growth[q] - values[q]) for q in growth.keys() & values.keys()]
                 assert len(gaps) < 3 or max(gaps) > 1.5, f'{symbol} {rate} is the YoY of {name}'
             for a, b in itertools.combinations([k for k in amounts if k != name], 2):
@@ -81,6 +90,8 @@ def test_no_kpi_repeats_what_the_others_show():
 def test_every_share_class_shows_the_company_kpis():
     assert operating_kpis.source_symbol('ITUB4') == operating_kpis.source_symbol('ITUB3') == 'ITUB3'
     assert operating_kpis.source_symbol('GOOG') == 'GOOGL'
+    assert operating_kpis.source_symbol('FOX') == 'FOXA' and operating_kpis.source_symbol('NWS') == 'NWSA'
+    assert {operating_kpis.source_symbol(s) for s in ('BRK.B', 'BRK-B', 'BRK.A', 'BRK-A')} == {'BRK.B'}
     assert operating_kpis.source_symbol('RBRK') == 'RBRK' and operating_kpis.source_symbol('XXXX3') is None
     assert operating_kpis.series('XXXX3', True) == {'kpis': [], 'limited': None}
 

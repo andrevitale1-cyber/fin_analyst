@@ -51,12 +51,9 @@ export function restated(now: Value, used: Value, filed: Value, points: boolean)
   return a !== null && (b === null || Math.abs(a - b) > 1);
 }
 
-/** Where a chart begins: at its first period with one of the year before to compare with, so the YoY line runs along
- * every column. The periods before it are only what it is compared with. When fewer than four would be left, it begins
- * at the first number instead. */
-export function firstShown(values: Value[], compared: boolean[]): number {
-  const from = compared.indexOf(true);
-  return from >= 0 && values.length - from >= 4 ? from : Math.max(0, values.findIndex(known));
+/** Where a chart begins: at its first number. The YoY line starts later, where there is a year before to compare with. */
+export function firstShown(values: Value[]): number {
+  return Math.max(0, values.findIndex(known));
 }
 
 /** The rows with an empty one for every period missing between two of them, so a gap shows instead of closing. */

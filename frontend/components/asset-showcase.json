@@ -4,7 +4,7 @@
  "priceDate": "2026-12-21",
  "balanceDate": "2026-09-30",
  "indicators": 48,
- "kpiCompanies": 81,
+ "kpiCompanies": 548,
  "annual": [
   { "end": "2016-12-31", "revenue": 9367008000, "ebitda": 1406931000, "ebitdaMargin": 15.0201, "netIncome": 1117624000, "netMargin": 11.9315, "roe": 18.743, "netDebt": 1009663000, "netDebtEbitda": 0.7176, "operatingCash": 2130912000, "capex": -362625000, "freeCash": 1768287000 },
   { "end": "2017-12-31", "revenue": 9523830000, "ebitda": 1466287000, "ebitdaMargin": 15.396, "netIncome": 1142149000, "netMargin": 11.9925, "roe": 16.9939, "netDebt": 893757000, "netDebtEbitda": 0.6095, "operatingCash": 1290136000, "capex": -265777000, "freeCash": 1024359000 },

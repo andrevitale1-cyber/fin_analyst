@@ -2,6 +2,7 @@
 
 data/operating_kpis.json keeps the sentence every number came from, so it can be checked again."""
 import json
+import re
 from pathlib import Path
 
 from company_match import CLASSES
@@ -17,7 +18,10 @@ POINT = ('year', 'quarter', 'value')
 
 def source_symbol(symbol):
     """The ticker the company's KPIs are kept under: every class of share shows the same ones (ITUB3 and ITUB4)."""
-    return _BY_ROOT.get(symbol[:4]) if B3.fullmatch(symbol) else next((s for s in (symbol, CLASSES.get(symbol)) if s in DATA), None)
+    if B3.fullmatch(symbol):
+        return _BY_ROOT.get(symbol[:4])
+    plain = re.sub('[.-]', '', symbol)  # "BRK.B" and "BRK-B" are one ticker
+    return next((s for s in DATA if s.replace('.', '') in (plain, CLASSES.get(plain))), None)
 
 
 def series(symbol, premium):
