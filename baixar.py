@@ -2,7 +2,7 @@
 import json,re,io,os,sys,tarfile,threading,time,urllib.request,urllib.error,gzip
 from concurrent.futures import ThreadPoolExecutor
 from lxml import html,etree
-UA={'User-Agent':'kpi-research-script/1.0','Accept-Encoding':'gzip'}
+UA={'User-Agent':'FinAnalyser contact@finanalyser.com.br','Accept-Encoding':'gzip'}
 SINCE='2024-07-10'; lock=threading.Lock(); nxt=[0.]
 def get(u,tries=5):
     for i in range(tries):
