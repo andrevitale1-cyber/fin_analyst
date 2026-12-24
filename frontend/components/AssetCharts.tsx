@@ -129,7 +129,7 @@ const quarterName = (year: number, quarter: number, en: boolean) => en ? `Q${qua
 export function KpiCard({ kpi, color = KPI_COLORS[0], held = null, options = NONE, setOptions, en }: { kpi: Kpi; color?: string; held?: string | null; options?: Options; setOptions?: (o: Options) => void; en: boolean }) {
   const at = new Map(kpi.points.map(p => [p.year * 4 + p.quarter - 1, p.value])), first = Math.min(...at.keys()), last = Math.max(...at.keys());
   const stated = new Map(kpi.points.map(p => [p.year * 4 + p.quarter - 1, p.yoy])), every = Array.from({ length: last - first + 1 }, (_, i) => first + i);
-  const slots = every.slice(firstShown(every.map(s => at.get(s)), every.map(s => known(stated.get(s)) || (!kpi.rounded && known(at.get(s)) && known(at.get(s - 4))))));
+  const slots = every.slice(firstShown(every.map(s => at.get(s))));
   const since = (back: number): Change[] => slots.map(s => ({ value: back === 4 && known(stated.get(s)) ? stated.get(s)! : kpi.rounded ? null : change(at.get(s), at.get(s - back), kpi.unit === "pct"), gap: gap(at.get(s), at.get(s - back)) }));
   // Percentages keep the decimals the company publishes, so 1.02% and 0.97% don't both read as 1.0%.
   const digits = Math.min(2, Math.max(1, ...kpi.points.map(p => String(p.value).split(".")[1]?.length ?? 0)));
@@ -176,7 +176,7 @@ export default function AssetCharts({ symbol, authorized, en, onUpgrade }: { sym
   const since = (back: "yoy" | "qoq", id: ResultId, unit: Unit): Change[] => rows.map(r => {
     const row = earlier(data?.rows ?? [], r, back), before = back === "yoy" ? yearBefore(r, row, id) : newBasis(data?.rows ?? [], r, id, unit === "pct") ? null : row?.[id];
     return { value: change(r[id], before, unit === "pct"), gap: gap(r[id], before), broken: known(r[id]) && known(row?.[id]) && !known(before), restated: row && restated(r[id], before, row[id], unit === "pct") ? label(row) : undefined }; });
-  const start = (id: ResultId) => firstShown(full.map(r => r[id]), full.map(r => known(r[id]) && known(earlier(data?.rows ?? [], r, "yoy")?.[id])));
+  const start = (id: ResultId) => firstShown(full.map(r => r[id]));
   const weeks = period === "quarterly" ? unevenQuarters(rows.filter(r => !r.gap)) : null;
   // A bank's cash flow is its clients' money coming and going, not a result, so it stays out there.
   const bank = data?.financial ?? !rows.some(r => known(r.ebitda));
