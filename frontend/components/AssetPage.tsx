@@ -871,16 +871,21 @@ export default function AssetPage({ symbol, onBack, onOpenAsset, onOpenAnalysis,
     } finally { setJob(null); }
   };
 
+  // The transcript opens as a PDF in a new tab. The tab is opened on the click itself, before the request,
+  // because browsers block a tab opened later; if it is blocked anyway, the PDF downloads instead.
   const download = async (q: Quarter) => {
     if (job) return;
+    const tab = window.open("", "_blank");
+    if (tab) tab.document.title = en ? "Loading transcript…" : "Carregando a transcrição…";
     setJob({ key: keyOf(q), kind: "transcript" }); setJobError("");
     try {
       const response = await authorized(`/api/assets/${encodeURIComponent(symbol)}/transcript?year=${q.year}&quarter=${q.quarter}&format=pdf&locale=${en ? "en" : "pt"}`);
       if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(message(body.detail, en, en ? "The transcript could not be downloaded." : "Não foi possível baixar a transcrição.")); }
-      const url = URL.createObjectURL(await response.blob()), link = document.createElement("a");
-      link.href = url; link.download = `${symbol}-${label(q).replace(" ", "")}-${en ? "transcript" : "transcricao"}.pdf`; link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (e) { setJobError((e as Error).message); } finally { setJob(null); }
+      const url = URL.createObjectURL(new Blob([await response.blob()], { type: "application/pdf" }));
+      if (tab && !tab.closed) tab.location.href = url;
+      else { const link = document.createElement("a"); link.href = url; link.download = `${symbol}-${label(q).replace(" ", "")}-${en ? "transcript" : "transcricao"}.pdf`; link.click(); }
+      window.setTimeout(() => URL.revokeObjectURL(url), 5 * 60 * 1000);
+    } catch (e) { tab?.close(); setJobError((e as Error).message); } finally { setJob(null); }
   };
 
   // The official release, found by the same search New analysis runs; it opens in a new tab and its link stays on the quarter.

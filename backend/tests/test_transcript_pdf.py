@@ -66,3 +66,8 @@ def test_transcript_route_returns_a_pdf_when_asked(monkeypatch):
     assert 'MU-1T27-transcript.pdf' in pdf.headers['content-disposition']
     txt = asyncio.run(asset_page.transcript('MU', 2027, 1, format='txt', locale='pt', user='u'))
     assert txt.body.decode().startswith('Earnings Call Transcript')
+
+
+def test_pdf_header_carries_the_site_logo():
+    pdf = generate_transcript_pdf(SAMPLE, 'MU', '1T2027')
+    assert PdfReader(io.BytesIO(pdf)).pages[0].images, 'the logo should be drawn beside the site name'
