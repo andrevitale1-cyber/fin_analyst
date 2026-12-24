@@ -1,5 +1,7 @@
 # FinAnalyser
 
+Análise de resultados trimestrais de empresas com IA: **[finanalyser.com.br](https://finanalyser.com.br)**. Relatórios públicos e gratuitos em [finanalyser.com.br/pt/relatorios](https://finanalyser.com.br/pt/relatorios).
+
 ## Desenvolvimento local
 
 O frontend fica em `frontend/` e o backend em `backend/`. Instale as dependências do frontend com `npm install` dentro de `frontend/` e inicie a interface com `npm run dev`; ela abre em `http://localhost:3000/pt`.
