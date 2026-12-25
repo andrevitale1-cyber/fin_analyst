@@ -83,17 +83,20 @@ def test_reaction_window_uses_trading_sessions_and_separates_pre_release_move(mo
     assert data['calculatedChangesPercent'] == {
         'eveVsPrevious':2.0, 'releaseVsEve':-2.9412,
         'nextVsPrevious':4.0404, 'nextVsPreRelease':0.9804}
-    assert 'Não julgue o movimento' in prompt
+    assert 'Antes da Conclusão IA, inclua' in prompt
+    call = market_data.reaction_prompt('AMZN', 'October 30, 2026 Amazon announces results', True)
+    assert 'Ao fim da análise, inclua' in call and 'Conclusão IA' not in call
 
 
 @pytest.mark.parametrize('locale', ['pt','en'])
-def test_quarterly_prompt_describes_the_reaction_without_judging_it(locale):
+def test_quarterly_prompt_judges_the_reaction_only_in_the_conclusion(locale):
     from agents.prompt_builder import PromptBuilder
     prompt = PromptBuilder().build_prompt('AMZN','Quarterly release',locale=locale,periodo='3T/2026')
     assert '**Reação do mercado:** / **Market reaction:**' in prompt
-    assert 'Não julgue o movimento' in prompt and 'Não escreva conclusão, veredito' in prompt
-    for retired in ('queda exagerada', 'alta exagerada', 'reação justa', 'excessive sell-off', 'encerre com um único parágrafo'):
-        assert retired not in prompt
+    assert 'Nessa seção, não julgue o movimento' in prompt and 'Antes da Conclusão IA, inclua uma seção' in prompt
+    assert 'encerre com um único parágrafo iniciado por "Conclusão IA:" / "AI Conclusion:"' in prompt
+    assert 'O julgamento da reação aparece somente em uma frase da Conclusão IA' in prompt
+    assert 'Não escreva conclusão' not in prompt and 'Ao fim da análise' not in prompt
     assert 'nextVsPreRelease' in prompt and 'variação diária nextVsPrevious' in prompt
     assert 'Não mencione Twelve Data, brapi' in prompt
 

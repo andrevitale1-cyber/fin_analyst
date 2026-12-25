@@ -31,7 +31,13 @@ QUARTERLY_READING_RULES = """LEITURA ECONÔMICA DOS DESTAQUES TRIMESTRAIS:
 - Materialidade governa as ressalvas: não enumere dados ausentes nem acrescente um aviso genérico ao fim de cada parágrafo. Cite uma lacuna apenas quando impedir uma conclusão relevante ou a atribuição de uma nota, delimitando o que não se pode concluir. Falta de TIR numérica, SBC, payback ou rentabilidade isolada de uma iniciativa não é, por si só, contraponto ao desempenho observado. Não use ausência de informação como motivo para reduzir nota; use N/A quando uma dimensão inteira não puder ser avaliada.
 - Tabelas são condicionadas à existência de dados comparáveis úteis, mesmo quando as instruções gerais sugerirem uma tabela. Não crie tabelas repletas de 'não divulgado', não misture receita, prêmios, reservas e lucro como se fossem participações na mesma receita e não repita números sem função explicativa."""
 
-QUARTERLY_CONCLUSION_RULES = """Não escreva conclusão, veredito, síntese nem parágrafo de fechamento. A análise termina nos dados: depois dos destaques vem somente a reação de mercado, conforme as regras abaixo. Não escreva "Conclusão IA" / "AI Conclusion", não diga se o trimestre foi excelente, bom, regular ou ruim no texto e não explique a nota. Nos destaques, separe contratos, backlog e guidance da receita e do lucro já realizados. Na seção 6, imprima somente a nota geral e a classificação."""
+QUARTERLY_CONCLUSION_RULES = """Produza uma síntese econômica integrada e compacta, em vez de uma segunda passagem por todas as seções. Antes da reação de mercado, use no máximo um parágrafo curto de 60–100 palavras se houver um mecanismo importante que exija explicação adicional; caso contrário, vá diretamente à reação de mercado. Não crie blocos separados para expansão, digital, investimentos, balanço e riscos apenas para preencher tópicos.
+
+Depois do parágrafo de reação do mercado exigido abaixo, encerre com um único parágrafo iniciado por "Conclusão IA:" / "AI Conclusion:", com 150–190 palavras, ou menos quando a fonte for limitada. Só o rótulo deve ficar em negrito. Abra com um veredito direto (ex.: "entregou um resultado excelente/bom/regular/ruim no trimestre") e identifique a mensagem central; quando a nota não for 5 ou 1, explique em uma frase o que a impede de ser mais alta ou mais baixa, apoiada em um fato medido no trimestre. Diga o que o trimestre revelou sobre o negócio além da variação do lucro. Construa uma cadeia de raciocínio: principal motor operacional; como outros fatores absorveram, reforçaram ou compensaram esse motor; impacto na rentabilidade e no caixa; implicação para a execução futura. Sustente a interpretação com valores e variações ao longo do parágrafo: em um documento completo, selecione em geral 4 a 7 evidências numéricas materiais, sem transformar essa referência em cota quando faltarem dados. Combine o resultado central com os números que explicam seus motores, compensações e principal limitação; não deixe a conclusão composta apenas de afirmações qualitativas nem repita todos os destaques. Formate de modo compacto, com a unidade e a base da comparação: "R$ 2,43 bilhões (-5,1% a/a)", "prêmios -19,0% a/a", "margem de 7,8% (-0,1 p.p.)" ou "captação de R$ 1,7 bilhão, ante saída de R$ 3,9 bilhões". Esses exemplos são somente de redação, nunca dados para copiar: use exclusivamente os números do documento da empresa e período analisados. Não misture números do trimestre com acumulados sem identificá-los. Use a moeda original e, em inglês, adapte separadores e abreviações ao idioma. Valores e variações devem integrar a explicação econômica, sem fórmulas, páginas ou lista de indicadores.
+
+Dê peso proporcional aos fatos: distinga margem praticamente estável de deterioração relevante e explique efeitos de base, capital de giro e investimentos antes de julgar o caixa. Reconheça capacidade financeira quando comprovada, sem usá-la para apagar fraqueza operacional. Não force equilíbrio entre positivos e negativos nem termine com ressalvas genéricas sobre dados ausentes. Sustente a nota pelo desempenho e pelos riscos materiais, não por uma lista de indicadores não divulgados.
+
+Feche com a condição que mais importa para a evolução do negócio ou o principal fator que limita o resultado, quando houver evidência para isso. Diferencie sinais de maturação, contratos e guidance de receita ou lucro realizados, sem repetir essa advertência para cada iniciativa. Não invente metas, prazos, causalidade, vantagens competitivas ou expectativas de consenso. Retome o julgamento da reação de mercado em uma frase curta conforme as regras abaixo, sem usá-lo para alterar as notas. Use linguagem direta e proporcional, sem metáforas dramáticas, adjetivos promocionais ou recomendação de compra/venda. Na seção 6, imprima somente a nota geral e a classificação; toda justificativa deve estar na conclusão."""
 
 QUARTERLY_FIELDS = {'revenue': 'Analise Receita Líquida, Carteira de Crédito ou Volume de Vendas. Discuta preço versus volume e '
             'desconstrua o crescimento pelo mix de negócios: valor, participação de cada segmento na '
@@ -58,6 +64,11 @@ Descreva somente o que aconteceu: a data da divulgação, a variação nextVsPre
 Não julgue o movimento: não diga se foi exagerado, justo, coerente, merecido ou insuficiente, não diga se a ação está cara ou barata e não ligue a variação ao resultado, porque outras notícias também mexem no preço. Não faça previsão nem recomendação.
 Se publicationTimeVerified for false, descreva a comparação como janela ao redor da divulgação, pois ela pode conter negociação anterior à notícia no próprio dia do release. Se postReleasePending for true, apresente só o desempenho anterior e diga que ainda não há fechamento depois da divulgação. Se faltarem preços, omita a janela; não invente valores.
 Não mencione Twelve Data, brapi, Alpaca, nome do provedor, URL ou citação de fonte nessa seção."""
+
+# Quarterly analyses close with a conclusion that takes up the price reaction in one sentence; the section itself only describes it.
+QUARTERLY_REACTION_RULES = MARKET_REACTION_RULES.replace('Ao fim da análise, inclua', 'Antes da Conclusão IA, inclua').replace(
+    'Não julgue o movimento:', 'Nessa seção, não julgue o movimento:') + """
+O julgamento da reação aparece somente em uma frase da Conclusão IA: **queda exagerada** / **excessive sell-off** (movimento pessimista exagerado), **alta exagerada** / **excessive rally** (movimento otimista exagerado) ou **reação justa** / **fair reaction** (movimento coerente). Apoie essa frase nos fatos materiais do resultado, considerando também guidance, demanda, contratos/backlog, capex e financiamento, e apresente-a como avaliação da IA, não como recomendação de compra/venda. Não use a oscilação da ação para modificar as notas operacionais. Quando a reação posterior estiver pendente ou faltarem preços, não afirme na conclusão que o mercado já reagiu ao resultado."""
 
 
 METRIC_MENU_EN = 'Choose the metrics from how this company makes money; the examples below are a menu, not a checklist. Bring in any other operating metric management emphasizes, and never force or list metrics the call does not discuss. Typical examples: retail (same-store sales, stores opened/closed, ticket, digital share, mature vs. new stores); banks (NII, cost of risk, NPL, ROE, efficiency ratio, CET1); insurers (written premiums, loss ratio, combined ratio, solvency); software/internet (ARR, net retention, churn, RPO, users); industrials (volumes, price, utilization, backlog, orders); real estate developers (launches, net sales, cancellations, backlog margin); commodities (production, cash cost, realized price); utilities (tariffs, losses, regulatory asset base); healthcare (beneficiaries, medical loss ratio); airlines (RASK, CASK, load factor).'
@@ -225,22 +236,22 @@ include a page/table reference only when actually identifiable, never invent one
 
         english = locale == "en"
         language_instruction = (
-            "OUTPUT LANGUAGE: English. Write every part of the analysis in clear, idiomatic English, including the introduction, section headings, score labels, classification, and all prose. Keep the machine-readable labels exactly as specified in the English output template below. Do not mix Portuguese into the analysis.\n\n"
-            if english else "IDIOMA DA RESPOSTA: português brasileiro. Escreva toda a análise, incluindo introdução, títulos, notas e classificação, em português brasileiro, mesmo que o documento esteja em inglês. Preserve nomes próprios, siglas e dados financeiros. Não misture inglês no texto.\n\n"
+            "OUTPUT LANGUAGE: English. Write every part of the analysis in clear, idiomatic English, including the introduction, section headings, score labels, classification, conclusion, and all prose. Keep the machine-readable labels exactly as specified in the English output template below. Do not mix Portuguese into the analysis.\n\n"
+            if english else "IDIOMA DA RESPOSTA: português brasileiro. Escreva toda a análise, incluindo introdução, títulos, notas, classificação e conclusão, em português brasileiro, mesmo que o documento esteja em inglês. Preserve nomes próprios, siglas e dados financeiros. Não misture inglês no texto.\n\n"
         )
         section_labels = [
             "Section 1: Operating Performance and Top Line",
             "Section 2: Profitability and Margins",
             "Section 3: Capital Structure and Risk Management",
             "Section 4: Net Income Summary",
-            "Section 5: Market Reaction",
+            "Section 5: Strategic Conclusion and Outlook",
             "Section 6: Final Rating",
         ] if english else [
             "Seção 1: Evolução Operacional e Top Line",
             "Seção 2: Rentabilidade e Margens",
             "Seção 3: Estrutura de Capital e Gestão de Risco",
             "Seção 4: Sumário Executivo do Lucro Líquido",
-            "Seção 5: Reação do Mercado",
+            "Seção 5: Conclusão Estratégica e Outlook",
             "Seção 6: Nota Final",
         ]
         score_labels = [f"Section Score {i}: X/5" for i in range(1, 5)] if english else [f"Nota Seção {i}: X/5" for i in range(1, 5)]
@@ -285,7 +296,7 @@ REGRAS SETORIAIS PARA {sector.upper()}:
 
 ESTRUTURA OBRIGATÓRIA (USE OS NOMES DAS SEÇÕES ABAIXO):
 Comece exatamente com <!-- compact-quarterly -->. As etiquetas de seção e notas abaixo servem à extração de dados e serão removidas da apresentação. Não escreva introdução, tabelas, listas ou títulos adicionais. Esta regra específica prevalece sobre sugestões gerais de tabelas ou bullets.
-O texto público deve ter 4 a 6 parágrafos de destaques, de aproximadamente 60–90 palavras cada, seguidos da reação de mercado e da nota final, sem conclusão. Abra cada destaque com uma frase em negrito contendo indicador, valor e comparação; complete o mesmo parágrafo com as causas e a interpretação, sem subtítulos. Distribua os destaques entre atividade/receita, margens/resultado operacional, financeiro/lucro, caixa e dívida, conforme a relevância e os dados do negócio. Preserve as quatro etiquetas de notas, mesmo quando um destaque complementar tratar de resultado financeiro ou caixa.
+O texto público deve ter 4 a 6 parágrafos de destaques, de aproximadamente 60–90 palavras cada, seguidos de uma única Conclusão IA e da nota final. Abra cada destaque com uma frase em negrito contendo indicador, valor e comparação; complete o mesmo parágrafo com as causas e a interpretação, sem subtítulos. Distribua os destaques entre atividade/receita, margens/resultado operacional, financeiro/lucro, caixa e dívida, conforme a relevância e os dados do negócio. Preserve as quatro etiquetas de notas, mesmo quando um destaque complementar tratar de resultado financeiro ou caixa.
 
 {section_labels[0]}
 Escreva um parágrafo sobre atividade e receita, usando os indicadores adequados ao negócio. Explique crescimento, mix e comparação sem construir tabela nem demonstrar contas.
@@ -300,15 +311,15 @@ Escreva um parágrafo sobre lucro, separando reportado e ajustado (non-GAAP) com
 {score_labels[3]}
 
 {section_labels[2]}
-Quando divulgados e materiais, escreva um parágrafo próprio sobre fluxo de caixa operacional e livre, com valores e comparação, e outro sobre dívida e alavancagem. Explique capital de giro e investimentos e indique claramente quais componentes são somados ou abatidos da dívida ajustada. Para instituições financeiras, use capital/solvência e os indicadores adequados ao negócio.
+Quando divulgados e materiais, escreva um parágrafo próprio sobre fluxo de caixa operacional e livre, com valores e comparação, e outro sobre dívida e alavancagem. Não deixe a queda ou expansão relevante do caixa apenas implícita na conclusão. Explique capital de giro e investimentos e indique claramente quais componentes são somados ou abatidos da dívida ajustada. Para instituições financeiras, use capital/solvência e os indicadores adequados ao negócio.
 {score_labels[2]}
 
 {section_labels[4]}
 {QUARTERLY_CONCLUSION_RULES}
 
-FORMATO FINAL ESPECÍFICO: depois dos destaques e da reação de mercado, não escreva mais nada além da nota final. Não inclua páginas, tabelas de origem ou fórmulas em nenhuma parte.
+FORMATO FINAL ESPECÍFICO: não escreva parágrafo estratégico adicional. Depois dos destaques e da reação de mercado, escreva somente um parágrafo de Conclusão IA com 150–190 palavras, no máximo 190; use menos se a fonte for limitada. Não inclua páginas, tabelas de origem ou fórmulas em nenhuma parte. O parágrafo deve interpretar o conjunto, sem recapitular todos os indicadores. Termine pela principal condição ou limitação material da evolução do negócio; não acrescente ressalvas genéricas. Esta orientação de tamanho prevalece sobre os limites anteriores.
 
-{MARKET_REACTION_RULES}
+{QUARTERLY_REACTION_RULES}
 
 {section_labels[5]}
 {overall_label}

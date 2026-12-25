@@ -15,7 +15,7 @@ export default function MetaAnalysisSection({ locale }: { locale: string }) {
     { label: english ? "Net Debt" : "Dívida líquida", score: amznScores.debt, icon: CircleAlert, color: "#ff001f" },
     { label: english ? "Profitability" : "Rentabilidade", score: amznScores.profitability, icon: TrendingUp, color: "#008c63" },
   ];
-  const features = english ? ["Revenue growth", "Margins and profitability", "Cash flow and debt", "Quality of earnings", "Market reaction"] : ["Crescimento da receita", "Margens e rentabilidade", "Caixa e dívida", "Qualidade do lucro", "Reação do mercado"];
+  const features = english ? ["Revenue growth", "Margins and profitability", "Cash flow and debt", "Quality of earnings", "Market reaction", "AI conclusion"] : ["Crescimento da receita", "Margens e rentabilidade", "Caixa e dívida", "Qualidade do lucro", "Reação do mercado", "Conclusão da IA"];
 
   return <section className={styles.section} aria-labelledby="meta-analysis-heading">
     <div className={styles.layout}>

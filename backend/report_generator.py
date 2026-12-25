@@ -656,7 +656,7 @@ def generate_report_html(resultado: dict, locale: str = "pt") -> str:
           </div>
         </div>
       </div>"""
-        conclusion_title = "Summary" if en else "Resumo"
+        conclusion_title = "AI Conclusion" if en else "Conclusão IA"
         conclusion_body  = f'<div class="c-body">{tese_html}</div>'
 
     html_lang = "en" if en else "pt-BR"
