@@ -197,7 +197,7 @@ TURN_WAIT = AI_PICKS_PER_VISIT * AI_TIMEOUT + 10  # seconds a visit waits for an
 AI_RULES = {
     'results': ('Choose the up to 4 points of this quarterly results analysis that matter most to an investor: the numbers '
                 'that explain the quarter and what management said to expect next. '
-                'Then give the verdict of the analysis on the quarter in one sentence, without judging the share price move. Return JSON {"points": [...], "verdict": "..."}.'),
+                'Return JSON {"points": [...]}.'),
     'call': ('Choose up to 3 sentences that sum up this earnings call, or that matter most for the company\'s future: guidance, '
              'plans and what management committed to. Return JSON {"points": [...]}.'),
 }
