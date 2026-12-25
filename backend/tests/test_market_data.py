@@ -89,13 +89,15 @@ def test_reaction_window_uses_trading_sessions_and_separates_pre_release_move(mo
 
 
 @pytest.mark.parametrize('locale', ['pt','en'])
-def test_quarterly_prompt_judges_the_reaction_only_in_the_conclusion(locale):
+def test_quarterly_prompt_concludes_without_judging_the_reaction(locale):
     from agents.prompt_builder import PromptBuilder
     prompt = PromptBuilder().build_prompt('AMZN','Quarterly release',locale=locale,periodo='3T/2026')
     assert '**Reação do mercado:** / **Market reaction:**' in prompt
-    assert 'Nessa seção, não julgue o movimento' in prompt and 'Antes da Conclusão IA, inclua uma seção' in prompt
+    assert 'Não julgue o movimento' in prompt and 'Antes da Conclusão IA, inclua uma seção' in prompt
     assert 'encerre com um único parágrafo iniciado por "Conclusão IA:" / "AI Conclusion:"' in prompt
-    assert 'O julgamento da reação aparece somente em uma frase da Conclusão IA' in prompt
+    assert 'não comenta nem julga a variação da ação' in prompt
+    for retired in ('queda exagerada', 'alta exagerada', 'reação justa', 'excessive sell-off', 'Retome o julgamento'):
+        assert retired not in prompt
     assert 'Não escreva conclusão' not in prompt and 'Ao fim da análise' not in prompt
     assert 'nextVsPreRelease' in prompt and 'variação diária nextVsPrevious' in prompt
     assert 'Não mencione Twelve Data, brapi' in prompt
