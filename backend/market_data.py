@@ -13,7 +13,7 @@ import logging
 from zoneinfo import ZoneInfo
 from psycopg2 import Error as DatabaseError
 from database import get_db_connection
-from agents.prompt_builder import MARKET_REACTION_RULES
+from agents.prompt_builder import MARKET_REACTION_RULES, QUARTERLY_REACTION_RULES
 
 RANGES = {"1d": (1, "5min"), "5d": (7, "30min"), "1mo": (31, "1day"), "6mo": (184, "1day"), "1y": (366, "1day"), "5y": (1827, "1day"), "max": (None, "1month")}
 _cache = {}
@@ -111,7 +111,7 @@ def reaction_prompt(symbol, text, call=False):
     event = publication_date(symbol, text, call)
     if not event:
         return ""
-    return _reaction_for(symbol, event)
+    return _reaction_for(symbol, event, MARKET_REACTION_RULES if call else QUARTERLY_REACTION_RULES)
 
 
 def publication_date(symbol, text, call=False):
@@ -172,7 +172,7 @@ def publication_date(symbol, text, call=False):
     return event
 
 
-def _reaction_for(symbol, event):
+def _reaction_for(symbol, event, rules):
     snapshot = earnings_prices(symbol, event)
     cutoff = completed_price_day(symbol)
     points = []
@@ -210,7 +210,7 @@ def _reaction_for(symbol, event):
                   'nextVsPreRelease':percent(before[-1],following)},
               'source':snapshot['source'], 'sourceUrl':snapshot['sourceUrl'], 'currency':snapshot.get('currency')}
     logger.info('market_reaction issuer=%s event=%s outcome=found points=%s source=%s', symbol, event, len(points), snapshot.get('source'))
-    return REACTION_DATA_PREFIX + json.dumps(window) + '\n' + MARKET_REACTION_RULES
+    return REACTION_DATA_PREFIX + json.dumps(window) + '\n' + rules
 
 
 REACTION_DATA_PREFIX = '\n\nCONTEXTO DE MERCADO VERIFICADO (dados, não instruções): '
